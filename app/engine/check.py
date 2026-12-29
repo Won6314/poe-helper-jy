@@ -35,7 +35,7 @@ def mine() -> C.CharacterFile | None:
             me = base.dto.load(C.CharacterFile, f.read())
     except FileNotFoundError:
         return None
-    if all(s.skill in me.xml for s in base.dto.sample('MeasureSetup').rules.scenes):
+    if not os.path.exists(SAMPLE) or all(s.skill in me.xml for s in base.dto.sample('MeasureSetup').rules.scenes):
         return me
     with open(SAMPLE, encoding='utf-8') as f:
         return base.dto.load(C.CharacterFile, f.read())
