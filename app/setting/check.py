@@ -24,13 +24,14 @@ def check() -> ToolStatus:
             first = core.resolve()
             if core.resolve(put={'rules.always.multiplierRage': 31}).key == first.key or core.resolve(put={'boss.level': '82'}).key == first.key:
                 bad.append('수를 바꿔도 key가 같음')
-            if core.resolve(put={'boss.res.fire': '0.0'}).key != first.key:
+            if core.resolve(put={'boss.res.fire': str(float(core.get().boss.res.get('fire') or 0))}).key != first.key:
                 bad.append('같은 수인데 key가 다름')
             once = core.get(put={'score.wear_min_pct': '3', 'rules.always.multiplierRage': 31})
             if (once.score.wear_min_pct, once.rules.always['multiplierRage']) != (3, 31) or core.get().score.wear_min_pct == 3 or not _refused(core.get, core.MINE, {'score.wear': 'ㅁ'}):
                 bad.append('이번만 바꾸는 것이 안 되거나 저장됨')
+            one, two = core.get().rules.results[:2]
             for path, v in (('rules.always.enemyIsBoss', 'Pinnacle'), ('rules.groups.boss.enemyFireResist', 45), ('rules.lines', ['Enemies have -20% to Fire Resistance']),
-                            ('rules.results.ps.value', 'MainHand.AverageHit * EnemyDamageMult'), ('rules.results.ps.label', next(r.label for r in core.get().rules.results if r.key != 'ps')), ('score.wear_min_pcts', 3), ('content.expedition.지두', 6),
+                            (f'rules.results.{one.key}.value', 'MainHand.AverageHit * EnemyDamageMult'), (f'rules.results.{one.key}.label', two.label), ('score.wear_min_pcts', 3), ('content.expedition.지두', 6),
                             ('tree.enough', {'mana': 1}), ('tree.weight', {'mana': 1}), *((f'tree.{x}', {k: 0}) for k in core.get().tree.raise_keys[:1] for x in ('enough', 'weight')), ('tree.put', {'mob.ress.fire': 75}), ('tree.put', {'tree.set_points': 1})):
                 if not _refused(core.put, core.MINE, path, v):
                     bad.append(f'거절하지 않음: {path}')

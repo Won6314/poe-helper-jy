@@ -29,12 +29,16 @@ RUBY = 'Rarity: RARE\nCheck Ruby\nRuby\nImplicits: 0\n12% increased Armour'
 
 
 def mine() -> C.CharacterFile | None:
-    """재 볼 캐릭터 파일. 아직 받지 않았으면 None"""
+    """재 볼 캐릭터 파일. 아직 받지 않았으면 None. 빌드가 바뀌어 견본 조건의 스킬이 없으면 견본 캐릭터"""
     try:
         with open(base.var('characters', NOW + '.json'), encoding='utf-8') as f:
-            return base.dto.load(C.CharacterFile, f.read())
+            me = base.dto.load(C.CharacterFile, f.read())
     except FileNotFoundError:
         return None
+    if all(s.skill in me.xml for s in base.dto.sample('MeasureSetup').rules.scenes):
+        return me
+    with open(SAMPLE, encoding='utf-8') as f:
+        return base.dto.load(C.CharacterFile, f.read())
 
 
 def plain_setup() -> C.MeasureSetup:

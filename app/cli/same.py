@@ -161,8 +161,13 @@ def stage(spec, top):
     for d in ('var', 'settings'):
         shutil.copytree(os.path.join(src, d), os.path.join(top, d))
     mine = os.path.join(place.ROOT, 'helper', 'helper-autosave', 'characters', NOW + '.json')      # 시험을 돌리는 때의 내 캐릭터
-    now_file, note = os.path.join(top, 'var', 'characters', NOW + '.json'), None
+    now_file, note, why = os.path.join(top, 'var', 'characters', NOW + '.json'), None, '받은 캐릭터가 없어'
     if os.path.exists(mine):
+        with open(mine, encoding='utf-8') as f, open(os.path.join(top, 'settings', 'setting-내빌드.json'), encoding='utf-8') as g:
+            me, lost = f.read(), sorted({s['skill'] for s in json.load(g)['rules']['scenes']})
+        lost = [s for s in lost if s not in me]      # 시험 세팅은 굳혀 둔 것이라, 빌드를 바꾸면 거기 적힌 스킬이 없을 수 있다
+        why = f'지금 빌드에 시험 세팅의 {", ".join(lost)}이 없어'
+    if os.path.exists(mine) and not lost:
         shutil.copy(mine, now_file)
     else:
         stand = next(c for c in spec['캐릭터'] if c['이름'] != NOW)
@@ -170,7 +175,7 @@ def stage(spec, top):
             body = {**json.load(f), 'name': NOW}
         with open(now_file, 'w', encoding='utf-8') as f:
             json.dump(body, f, ensure_ascii=False)
-        note = f"받은 캐릭터가 없어 {stand['이름']}을 지금으로 썼다"
+        note = f"{why} {stand['이름']}을 지금으로 썼다"
     config = os.path.join(top, 'settings', 'config.json')
     if not os.path.exists(config):
         shutil.copy(os.path.join(place.ROOT, 'helper', 'helper-settings', 'config.json'), config)
