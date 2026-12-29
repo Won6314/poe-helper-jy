@@ -12,7 +12,7 @@ from app.base import ToolError
 
 PORT = 8080
 WALLS = ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '169.254.0.0/16')      # 막혀 있어야 여는 길. 게이트웨이는 규칙으로 막아 길 표에 안 보이므로 이어 보아 안다(refused)
-WALL_SEC = 20
+WALL_SEC = 75                              # 막기를 기다리는 초. 컴퓨터가 바쁘면 도커가 20초를 넘긴다(12-29). 도커를 부르는 제한 60초보다 길어야 그쪽의 까닭이 먼저 나온다
 TUNNEL_SEC, TUNNELS, NAMED_SEC = 30, 4, 100      # 임시 주소를 기다리는 초, 늦으면 새로 띄우는 횟수, 받은 주소가 퍼지기를 기다리는 초
 NAMES = ('kevin.ns.cloudflare.com', 'marjory.ns.cloudflare.com')      # trycloudflare.com의 정본 이름 서버
 WRONG = 5                                  # 이만큼 틀리면 꺼진다
