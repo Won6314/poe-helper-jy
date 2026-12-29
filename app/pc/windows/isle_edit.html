@@ -1,0 +1,161 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>대탐험 지도 고치기</title>
+<style>
+*{box-sizing:border-box}body{margin:0;height:100vh;height:100dvh;display:flex;background:#101114;color:#dfe1e6;font:14px/1.45 "Pretendard","Malgun Gothic","Noto Sans KR",sans-serif;overflow:hidden}
+#stage{flex:1;position:relative;min-width:0;min-height:0}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#bar{position:absolute;top:0;left:0;right:0;padding:7px 14px;background:#22252ce0;color:#ffcf6a;font-weight:600;pointer-events:none}#bar.bad{color:#ff8a7a}#bar:empty{display:none}
+aside{width:264px;padding:14px;background:#1a1c21;border-left:1px solid #2c2f37;overflow:auto;display:flex;flex-direction:column;gap:14px}
+h1{font-size:16px;margin:0}h2{font-size:12px;margin:0 0 6px;color:#9298a5;font-weight:600}
+.tools{display:grid;grid-template-columns:1fr 1fr;gap:6px}button{font:inherit;color:inherit;background:#2a2d35;border:1px solid #3a3e49;border-radius:6px;padding:8px;cursor:pointer}button:hover{background:#343843}button.on{background:#2563a8;border-color:#4b8ad0;color:#fff}button:disabled{opacity:.4;cursor:default}#undo{grid-column:span 2}
+#tip{color:#c9cdd6;background:#22252c;border-radius:6px;padding:8px;min-height:58px}
+.pick{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.pick button{padding:4px 2px;font-size:11px}.pick img{display:block;margin:auto;width:26px;height:26px}
+label{display:flex;gap:8px;align-items:center;margin:4px 0}label span{flex:1}input[type=number]{width:70px;font:inherit;color:inherit;background:#101114;border:1px solid #3a3e49;border-radius:5px;padding:5px}input[type=range]{flex:1}
+aside>*{flex-shrink:0}#state{font-weight:600}.bad{color:#ff8a7a}.good{color:#74d99a}.dim{color:#9298a5;font-weight:400}#go,#play{background:#b9790c;border-color:#d99a2b;color:#fff;font-weight:700;padding:11px}#play{background:#2563a8;border-color:#4b8ad0;width:100%}
+#state button{display:block;margin-top:6px;width:100%}#cards{display:grid;gap:6px}#cards button{text-align:left}#cards b{font-size:15px}#cards small{display:block;color:#c9cdd6}#cards button.on small{color:#e3eefb}
+#found:empty,#cards:empty{display:none}progress{width:100%;height:8px;accent-color:#d99a2b}
+@media(max-width:760px){body{flex-direction:column}aside{width:auto;height:46vh;border-left:0;border-top:1px solid #2c2f37}}
+</style>
+<div id="stage"><canvas id="c"></canvas><div id="bar">지도를 읽는 중입니다.</div></div>
+<aside><h1>지도 고치기</h1>
+<div><h2>도구</h2><div class="tools" id="tools"><button data-t="chunk">덩이 누르기</button><button data-t="pen">연필</button><button data-t="erase">지우개</button><button data-t="icon">아이콘</button><button data-t="bomb">폭탄 자리</button><button data-t="must">꼭 먹을 것</button><button id="undo" disabled>되돌리기</button></div></div>
+<div id="tip"></div>
+<div id="brush"><label><span>붓 굵기</span><input type="range" id="size" min="1" max="16" value="3"></label></div>
+<div id="iconbox"><h2>넣을 아이콘</h2><div class="pick" id="pick"></div></div>
+<div><h2>보기</h2><label><input type="checkbox" id="vI" checked><span>아이콘</span></label><label><input type="checkbox" id="vA" checked><span>갈 수 있는 곳(초록)</span></label><label><input type="checkbox" id="vH" checked><span>아이콘에 가려 모르는 곳(노랑)</span></label></div>
+<div><h2>섬 속성</h2><label><span>폭약 수</span><input type="number" id="n" min="1"></label><label><span>폭발 반경 증가 %</span><input type="number" id="radius" min="0" step="5"></label><label><span>설치 거리 증가 %</span><input type="number" id="reach" min="0" step="5"></label></div>
+<div id="state"></div><button id="go">이대로 찾기</button>
+<div id="found"></div><div id="cards"></div><button id="play" hidden>게임 위에 보기</button></aside>
+<script>
+const $=q=>document.querySelector(q),cv=$('#c'),g=cv.getContext('2d');
+// 자리는 모두 지도 좌표. 사람이 고친 픽셀은 지도가 새로 와도 그대로이도록 넓은 판 하나(code)에 자리로 적는다: 1 그은 벽, 2 지운 곳, 4 뺀 덩이
+const PW=4000,PH=3000,PX=1000,PY=1000,code=new Uint8Array(PW*PH);
+let M=null,W=0,H=0,OX=0,OY=0,E={add:[],del:[],bomb:null,must:[],n:15,radius:0,reach:0,sig:null},undos=[],icons=[],off=new Set,tool='chunk',kind='잔존물',z=1,ox=0,oy=0,hover=0,drag=null,cur=null;
+let wall,area,open=false,holes=[],layer=document.createElement('canvas'),S=null,sig=null,ready=false,gapAt=0;
+const TIP={chunk:'벽이 아닌 것을 <b>한 번 누르면</b> 이어진 덩이가 통째로 빠집니다. 다시 누르면 돌아옵니다.',pen:'가려져 끊긴 틈을 <b>그어서</b> 벽으로 잇습니다.',erase:'<b>문지른 곳만</b> 벽에서 지웁니다.',icon:'빈 곳을 누르면 고른 아이콘을 넣고, <b>있는 아이콘을 누르면</b> 뺍니다. 분홍 물음표는 모르는 아이콘입니다.',bomb:'시작 폭탄 자리를 누릅니다.',must:'꼭 먹을 <b>아이콘을 누릅니다.</b> 다시 누르면 빠집니다.'};
+const img=s=>new Promise((r,no)=>{const i=new Image;i.onload=()=>r(i);i.onerror=no;i.src=s}),IC={},near=(l,x,y,d=9)=>l.findIndex(v=>Math.hypot(v[v.length-2]-x,v[v.length-1]-y)<d);
+const get=async p=>{const r=await fetch(p);if(!r.ok)throw Error(p+' '+r.status);return r.json()},post=async(p,b)=>{const t=JSON.stringify(b),r=await fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},body:t,keepalive:t.length<60000}),j=await r.json();if(!r.ok)throw Error(j&&j.error||p);return j};
+function pixels(i,w,h){const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(i,0,0);return x.getImageData(0,0,w,h).data}
+function picture(w,h,f){const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),d=x.createImageData(w,h);f(d.data);x.putImageData(d,0,0);return c.toDataURL('image/png').split(',')[1]}
+const plane=(x,y)=>(y+OY+PY)*PW+x+OX+PX;                 // 보이는 판의 (x, y) -> code의 자리
+function edited(){let x0=PW,y0=PH,x1=-1,y1=-1;for(let i=0;i<code.length;i++)if(code[i]){const x=i%PW,y=i/PW|0;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}return x1<0?null:[x0-PX,y0-PY,x1-x0+1,y1-y0+1]}
+
+// ---- 지도 받기 ----
+async function setMap(m){
+ const[t,l,h]=await Promise.all([m.terrain,m.chunks,m.hidden].map(async b=>pixels(await img('data:image/png;base64,'+b),m.w,m.h)));
+ while(drag&&!drag.pan)await new Promise(r=>setTimeout(r,60));       // 긋는 도중에는 바꾸지 않는다
+ const b=edited(),x0=Math.min(m.origin[0],b?b[0]-15:1e9),y0=Math.min(m.origin[1],b?b[1]-15:1e9),x1=Math.max(m.origin[0]+m.w,b?b[0]+b[2]+15:-1e9),y1=Math.max(m.origin[1]+m.h,b?b[1]+b[3]+15:-1e9);
+ if(M){ox+=(x0-OX)*z;oy+=(y0-OY)*z}OX=x0;OY=y0;W=x1-x0;H=y1-y0;
+ const src=new Uint8Array(W*H*3),lab=new Uint16Array(W*H),hid=new Uint8Array(W*H),dx=m.origin[0]-OX,dy=m.origin[1]-OY;
+ for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){const i=y*m.w+x,j=(y+dy)*W+x+dx;src[j*3]=t[i*4];src[j*3+1]=t[i*4+1];src[j*3+2]=t[i*4+2];lab[j]=l[i*4]|l[i*4+1]<<8;hid[j]=h[i*4]>0}
+ M={src,lab,hid,icons:m.icons,unknown:m.unknown,bomb:m.bomb,version:m.version};layer.width=W;layer.height=H;hover=0;
+ const all=new Map,out=new Map;                           // 뺀 덩이는 번호가 아니라 자리로 안다: 반 넘게 겹치면 그 덩이다
+ for(let y=2;y<H-2;y++)for(let x=2;x<W-2;x++){const L=lab[y*W+x];if(!L)continue;all.set(L,(all.get(L)||0)+1);const p=plane(x,y);if(code[p]&4||code[p-2]&4||code[p+2]&4||code[p-2*PW]&4||code[p+2*PW]&4)out.set(L,(out.get(L)||0)+1)}
+ off=new Set;for(const[L,n]of out)if(n*2>=all.get(L))off.add(L);if(off.size)each(L=>off.has(L),p=>code[p]|=4);
+ changed(false)}
+function each(want,f){for(let y=0;y<H;y++)for(let x=0;x<W;x++){const L=M.lab[y*W+x];if(L&&want(L))f(plane(x,y))}}
+
+// ---- 벽과 갈 수 있는 곳 ----
+const bomb=()=>E.bomb||M.bomb;
+function flood(){wall=new Uint8Array(W*H);for(let y=0,i=0;y<H;y++)for(let x=0,p=plane(0,y);x<W;x++,i++,p++){const c=code[p];wall[i]=c&1||(!(c&6)&&M.lab[i])?1:0}
+ area=new Uint8Array(W*H);open=false;if(!bomb())return;const q=new Int32Array(W*H);let a=0,b=0;const X=Math.round(bomb()[0])-OX,Y=Math.round(bomb()[1])-OY;for(let y=Y-3;y<=Y+3;y++)for(let x=X-3;x<=X+3;x++){const i=y*W+x;if(x>=0&&y>=0&&x<W&&y<H&&!wall[i]&&!area[i]){area[i]=1;q[b++]=i}}
+ while(a<b){const i=q[a++],x=i%W,y=i/W|0;if(!x||!y||x==W-1||y==H-1){open=true;continue}for(const j of[i-1,i+1,i-W,i+W])if(!area[j]&&!wall[j]){area[j]=1;q[b++]=j}}}
+// 밖으로 새는 길목. 아이콘은 모두 섬 안에 있다는 것으로 안과 밖을 가른다: 벽을 r만큼 불려 아이콘들이 밖에서 떨어지는 가장 작은 r을 찾고, 그때 밖에서 온 물과 안에서 온 물이 만나는 자리를 준다.
+// 그래도 안 떨어지게 크게 열린 데가 있으면 거기를 먼저 표시하고 막은 셈 친 뒤 다시 찾는다. 오래 걸려서 따로 돈다
+function gaps(wall,W,H,seeds){
+ const P=70,w=W+2*P,h=H+2*P,N=w*h,d=new Uint8Array(N),of=new Uint8Array(N),q=new Int32Array(N),out=[],block=new Uint8Array(N);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++)block[(y+P)*w+x+P]=wall[y*W+x];
+ const low=(i,j)=>{if(d[j]+1<d[i])d[i]=d[j]+1},src=seeds.map(([x,y])=>(y+P)*w+x+P).filter(i=>!block[i]);
+ const flow=(b,f)=>{let a=0;while(a<b){const i=q[a++],x=i%w;if(x)b=f(i,i-1,b);if(x<w-1)b=f(i,i+1,b);if(i>=w)b=f(i,i-w,b);if(i<N-w)b=f(i,i+w,b)}};
+ function measure(){for(let i=0;i<N;i++)d[i]=block[i]?0:66;for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;low(i,i-1);low(i,i-w);low(i,i-w-1);low(i,i-w+1)}for(let y=h-2;y>0;y--)for(let x=w-2;x>0;x--){const i=y*w+x;low(i,i+1);low(i,i+w);low(i,i+w+1);low(i,i+w-1)}}
+ function meet(r,hard){                                  // of: 1 밖, 2 안. hard면 아이콘 자리에서도 물을 낸다
+  of.fill(0);let b=0;q[b++]=0;of[0]=1;flow(b,(i,j,b)=>{if(!of[j]&&d[j]>=r){of[j]=1;q[b++]=j}return b});
+  b=0;for(let i=0;i<N;i++){if(!of[i]&&d[i]>=r&&!hard)of[i]=2;if(of[i])q[b++]=i}if(hard)for(const i of src)if(!of[i]){of[i]=2;q[b++]=i}
+  const m=new Set;flow(b,(i,j,b)=>{if(block[j])return b;if(!of[j]){of[j]=of[i];q[b++]=j}else if(of[i]!=of[j])m.add(of[i]==2?i:j);return b});return m}
+ function inside(){                                       // 안쪽 물 가운데 아이콘에 닿는 것만 섬이다(바깥 만은 아이콘이 없다)
+  const s=new Uint8Array(N);let b=0;for(const i of src)if(of[i]==2&&!s[i]){s[i]=1;q[b++]=i}flow(b,(i,j,b)=>{if(of[j]==2&&!s[j]){s[j]=1;q[b++]=j}return b});return s}
+ function groups(m){const l=[];for(const i of m){m.delete(i);const c=[i];for(let k=0;k<c.length;k++)for(let y=-2;y<=2;y++)for(let x=-2;x<=2;x++){const j=c[k]+y*w+x;if(m.delete(j))c.push(j)}l.push(c)}return l}
+ function add(c){let X=0,Y=0,x0=w,x1=0,y0=h,y1=0;for(const j of c){const x=j%w,y=j/w|0;X+=x;Y+=y;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}out.push([X/c.length-P,Y/c.length-P,Math.max(x1-x0,y1-y0)+1])}
+ for(let turn=0;turn<4&&src.length;turn++){measure();let best=null;       // 갈라놓는 r 가운데 끊는 길이의 합이 가장 짧은 것. 구멍 위에 앉은 아이콘 하나 때문에 섬 안쪽 길을 끊지 않게 한다
+  for(const r of[2,3,5,8,12,18,26]){const m=meet(r,false);let n=0;for(const i of src)n+=of[i]==1;if(n>src.length*.05)continue;const s=inside(),c=new Set([...m].filter(i=>s[i]));if(c.size&&(!best||c.size<best.size))best=c}
+  if(best){for(const c of groups(best))add(c);break}
+  const wide=groups(meet(64,true)).filter(c=>c.length>26);if(!wide.length)break;for(const c of wide){add(c);for(const i of c)for(let y=-1;y<2;y++)for(let x=-1;x<2;x++)block[i+y*w+x]=1}}
+ return out}
+const MANY=8;let gapTimer=0,gapNo=0;const gapJob=new Worker(URL.createObjectURL(new Blob([gaps+';onmessage=e=>{const{no,wall,W,H,seeds,OX,OY}=e.data;postMessage({no,out:gaps(wall,W,H,seeds).map(([x,y,n])=>[x+OX,y+OY,n])})}'])));
+gapJob.onmessage=e=>{if(e.data.no===gapNo&&open){holes=e.data.out;say();draw()}};
+function look4gaps(){clearTimeout(gapTimer);gapNo++;if(!open){holes=[];return}gapTimer=setTimeout(()=>{const seeds=[...icons.map(v=>v.slice(1)),bomb()].map(([x,y])=>[Math.round(x)-OX,Math.round(y)-OY]).filter(([x,y])=>x>=0&&y>=0&&x<W&&y<H&&area[y*W+x]);gapJob.postMessage({no:gapNo,wall,W,H,seeds,OX,OY})},250)}
+
+// ---- 고친 뒤 ----
+function merge(){icons=M.icons.filter(v=>near(E.del,v[1],v[2])<0&&near(E.add,v[1],v[2])<0).concat(E.add)}
+function changed(byHand=true){merge();flood();look4gaps();paint();if(byHand||ready)save()}
+const must=()=>E.must.map(v=>near(icons,v[0],v[1])).filter(i=>i>=0);
+function ask(){return{bomb:bomb(),icons,must:must(),n:E.n,radius_pct:E.radius,reach_pct:E.reach}}
+function mark(){let h=7;for(let i=0;i<code.length;i++)if(code[i])h=Math.imul(h,31)+i*8+code[i]|0;const{sig,...e}=E;return h+JSON.stringify(e)}      // 사람이 고친 것이 그 뒤로 바뀌었는지
+const wallPng=()=>picture(W,H,p=>{for(let i=0;i<W*H;i++){const v=wall[i]*255;p[i*4]=p[i*4+1]=p[i*4+2]=v;p[i*4+3]=255}});
+let saveTimer=0,unsaved=false;function save(){unsaved=true;clearTimeout(saveTimer);saveTimer=setTimeout(send,250)}
+async function send(){if(!ready||!M)return;if(drag&&!drag.pan)return save();clearTimeout(saveTimer);unsaved=false;sig=mark();const b=edited();
+ const body={edit:{...E,box:b,png:b?picture(b[2],b[3],p=>{for(let y=0;y<b[3];y++)for(let x=0;x<b[2];x++){const i=(y*b[2]+x)*4;p[i]=code[(y+b[1]+PY)*PW+x+b[0]+PX];p[i+3]=255}}):null},look:{origin:[OX,OY],w:W,h:H,wall:wallPng(),must:must().map(i=>icons[i].slice(1))}};
+ try{await post('/edit',body)}catch(e){unsaved=true;setTimeout(()=>unsaved&&send(),2000)}found()}
+async function restore(){const e=await get('/edit');if(!e)return;const{png,box,...r}=e;E={...E,...r};if(png){const p=pixels(await img('data:image/png;base64,'+png),box[2],box[3]);for(let y=0;y<box[3];y++)for(let x=0;x<box[2];x++)code[(y+box[1]+PY)*PW+x+box[0]+PX]=p[(y*box[2]+x)*4]}}
+
+// ---- 그리기 ----
+function paint(){if(!M)return;const x=layer.getContext('2d'),d=x.createImageData(W,H),p=d.data,vA=$('#vA').checked,vH=$('#vH').checked;for(let i=0,y=0;y<H;y++)for(let X=0,q=plane(0,y);X<W;X++,i++,q++){const k=i*4,L=M.lab[i],c=code[q];if(c&1){p[k]=90;p[k+1]=225;p[k+2]=255;p[k+3]=255}else if(L&&!(c&2)){const o=c&4;p[k]=M.src[i*3];p[k+1]=M.src[i*3+1];p[k+2]=M.src[i*3+2];p[k+3]=o?70:255;if(L===hover&&tool=='chunk'){p[k]=255;p[k+1]=o?255:110;p[k+2]=o?255:110;p[k+3]=255}}else if(vH&&M.hid[i]){p[k]=255;p[k+1]=205;p[k+2]=60;p[k+3]=95}else if(vA&&area[i]){p[k]=60;p[k+1]=190;p[k+2]=110;p[k+3]=open?26:48}}
+ x.putImageData(d,0,0);say();$('#undo').disabled=!undos.length;draw()}
+function say(){const s=$('#state');if(!M)s.textContent='';else if(!bomb())s.innerHTML='<span class="bad">폭탄을 못 찾았습니다. [폭탄 자리]로 눌러 주세요.</span>';else if(!open)s.innerHTML='<span class="good">바깥 벽이 닫혔습니다.</span>';
+ else{s.innerHTML='<span class="bad">벽이 어딘가 뚫려 섬 밖까지 이어집니다.</span>'+(holes.length?`<br><span class="dim">${holes.length>MANY?'아직 덜 찬 곳이 많습니다. 더 걸으면 줄어듭니다.':'빨간 고리 자리입니다. 벽이면 연필로 그으세요.'}</span><button id="gap">새는 곳 보기 (${holes.length})</button>`:'');if(holes.length)$('#gap').onclick=()=>{const h=holes[gapAt++%holes.length];z=Math.max(z,4);centre(h[0],h[1]);draw()}}}
+const sx=x=>ox+(x-OX+.5)*z,sy=y=>oy+(y-OY+.5)*z;
+function ring(x,y,r,c,w=3){g.beginPath();g.arc(x,y,r,0,7);g.strokeStyle='#000a';g.lineWidth=w+3;g.stroke();g.strokeStyle=c;g.lineWidth=w;g.stroke()}
+function badge(x,y,r,fill,ink,t){g.beginPath();g.arc(x,y,r,0,7);g.fillStyle=fill;g.fill();g.strokeStyle='#fff';g.lineWidth=2;g.stroke();g.fillStyle=ink;g.font='bold 11px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(t,x,y)}
+function draw(){const r=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(cv.width!=Math.round(w*r)||cv.height!=Math.round(h*r)){cv.width=Math.round(w*r);cv.height=Math.round(h*r)}g.setTransform(r,0,0,r,0,0);g.fillStyle='#000';g.fillRect(0,0,w,h);if(!M)return;g.imageSmoothingEnabled=false;g.drawImage(layer,ox,oy,W*z,H*z);g.imageSmoothingEnabled=true;
+ const s=Math.max(17*z,13);if($('#vI').checked){for(const[k,x,y]of icons)if(IC[k])g.drawImage(IC[k],sx(x)-s/2,sy(y)-s/2,s,s);for(const[x,y]of M.unknown)if(near(icons,x,y)<0&&near(E.del,x,y)<0){ring(sx(x),sy(y),s*.62,'#ff60ff',2);g.fillStyle='#ff9dff';g.font='bold '+Math.round(s*.75)+'px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('?',sx(x),sy(y))}}
+ for(const i of must())ring(sx(icons[i][1]),sy(icons[i][2]),s*.7,'#ff60ff');
+ const pl=S&&S.job&&S.job.plans[S.pick];if(pl){g.lineJoin='round';for(const[c,l]of[['#000a',6],['#ffe000',3]]){g.beginPath();pl.points.forEach(([x,y],i)=>i?g.lineTo(sx(x),sy(y)):g.moveTo(sx(x),sy(y)));g.strokeStyle=c;g.lineWidth=l;g.stroke()}}
+ const b=bomb();if(b)badge(sx(b[0]),sy(b[1]),Math.max(9,8*z),'#d9342b','#fff','폭');if(pl)pl.points.forEach(([x,y],i)=>i&&badge(sx(x),sy(y),11,'#ffe000','#000',i));
+ for(const[x,y,n]of holes.length>MANY?[]:holes){const q=Math.min(60,Math.max(16,n*z/2+8));ring(sx(x),sy(y),q,'#ff3b30',4);g.font='bold 13px sans-serif';g.textAlign='center';g.textBaseline='bottom';g.lineWidth=4;g.strokeStyle='#000';g.strokeText('새는 곳',sx(x),sy(y)-q-4);g.fillStyle='#ff8a7a';g.fillText('새는 곳',sx(x),sy(y)-q-4)}
+ if(cur&&(tool=='pen'||tool=='erase')){g.beginPath();g.arc(cur[0],cur[1],(+$('#size').value)*z,0,7);g.strokeStyle=tool=='pen'?'#5ae1ff':'#ff7a6b';g.lineWidth=2;g.stroke()}}
+function fit(){const w=cv.clientWidth,h=cv.clientHeight;z=Math.min(w/W,h/H)*.96;ox=(w-W*z)/2;oy=(h-H*z)/2}
+function centre(x,y){ox=cv.clientWidth/2-(x-OX+.5)*z;oy=cv.clientHeight/2-(y-OY+.5)*z}
+
+// ---- 도구 ----
+const at=e=>{const b=cv.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top;return[x,y,Math.floor((x-ox)/z),Math.floor((y-oy)/z)]};
+function chunk(X,Y){const R=Math.max(2,Math.ceil(5/z));let best=0,bd=1e9;for(let y=Y-R;y<=Y+R;y++)for(let x=X-R;x<=X+R;x++)if(x>=0&&y>=0&&x<W&&y<H){const L=M.lab[y*W+x],d=(x-X)**2+(y-Y)**2;if(L&&!(code[plane(x,y)]&3)&&d<bd){bd=d;best=L}}return best}
+const put=(old,p,v)=>{if(!old.has(p))old.set(p,code[p]);code[p]=v},undoPixels=old=>undos.push(()=>{for(const[p,v]of old)code[p]=v;recount()});
+function recount(){const all=new Map,out=new Map;for(let y=0;y<H;y++)for(let x=0,p=plane(0,y);x<W;x++,p++){const L=M.lab[y*W+x];if(L){all.set(L,(all.get(L)||0)+1);if(code[p]&4)out.set(L,(out.get(L)||0)+1)}}off=new Set;for(const[L,n]of out)if(n*2>=all.get(L))off.add(L)}
+function undoMarks(){const o=JSON.stringify([E.add,E.del,E.bomb,E.must]);undos.push(()=>{[E.add,E.del,E.bomb,E.must]=JSON.parse(o)})}
+function dab(X,Y,PX_,PY_){const r=+$('#size').value,n=Math.max(1,Math.ceil(Math.hypot(X-PX_,Y-PY_))),v=tool=='pen'?1:2;for(let t=0;t<=n;t++){const cx=Math.round(PX_+(X-PX_)*t/n),cy=Math.round(PY_+(Y-PY_)*t/n);for(let y=cy-r;y<=cy+r;y++)for(let x=cx-r;x<=cx+r;x++)if(x>=0&&y>=0&&x<W&&y<H&&(x-cx)**2+(y-cy)**2<=r*r+.5){const p=plane(x,y);put(drag.old,p,code[p]&4|v)}}}
+cv.onpointerdown=e=>{if(!M)return;cv.setPointerCapture(e.pointerId);const[x,y,X,Y]=at(e),mx=X+OX,my=Y+OY;if(e.button){drag={pan:1,x,y};return}
+ if(tool=='chunk'){const L=chunk(X,Y);if(L){const h=off.has(L),old=new Map;each(l=>l===L,p=>put(old,p,h?code[p]&3:code[p]|4));h?off.delete(L):off.add(L);undoPixels(old);changed()}else drag={pan:1,x,y}}
+ else if(tool=='pen'||tool=='erase'){drag={X,Y,old:new Map};undoPixels(drag.old);dab(X,Y,X,Y);flood();paint()}
+ else if(tool=='bomb'){undoMarks();E.bomb=[mx,my];changed()}
+ else if(tool=='must'){const i=near(icons,mx,my,Math.max(9,9/z));if(i>=0){undoMarks();const[,a,b]=icons[i],k=near(E.must,a,b);k<0?E.must.push([a,b]):E.must.splice(k,1);changed()}else drag={pan:1,x,y}}
+ else{undoMarks();const i=near(icons,mx,my);if(i<0){const u=near(M.unknown,mx,my);E.add.push([kind,...(u<0?[mx,my]:M.unknown[u])])}else{const[,a,b]=icons[i],k=near(E.add,a,b);if(k>=0)E.add.splice(k,1);if(near(M.icons,a,b)>=0)E.del.push([a,b]);const q=near(E.must,a,b);if(q>=0)E.must.splice(q,1)}changed()}};
+cv.onpointermove=e=>{if(!M)return;const[x,y,X,Y]=at(e);cur=[x,y];if(drag&&drag.pan){ox+=x-drag.x;oy+=y-drag.y;drag.x=x;drag.y=y;draw()}else if(drag){dab(X,Y,drag.X,drag.Y);drag.X=X;drag.Y=Y;flood();paint()}else if(tool=='chunk'){const L=chunk(X,Y);if(L!==hover){hover=L;paint()}cv.style.cursor=L?'pointer':'grab'}else{cv.style.cursor=tool=='pen'||tool=='erase'?'none':tool=='must'?'pointer':'crosshair';draw()}};
+cv.onpointerup=cv.onpointercancel=()=>{const d=drag;drag=null;if(d&&!d.pan)changed()};cv.onpointerleave=()=>{cur=null;if(hover){hover=0;paint()}else draw()};cv.oncontextmenu=e=>e.preventDefault();
+cv.addEventListener('wheel',e=>{e.preventDefault();const[x,y]=at(e),k=Math.min(12,Math.max(.4,z*Math.exp(-e.deltaY*.0015)))/z;ox=x-(x-ox)*k;oy=y-(y-oy)*k;z*=k;draw()},{passive:false});
+function pickTool(t){tool=t;hover=0;document.querySelectorAll('[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t==t));$('#tip').innerHTML=TIP[t];$('#brush').style.display=t=='pen'||t=='erase'?'':'none';$('#iconbox').style.display=t=='icon'?'':'none';paint()}
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>pickTool(b.dataset.t));const undo=()=>{if(drag&&!drag.pan)return;const f=undos.pop();if(f){f();changed()}};$('#undo').onclick=undo;addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.code=='KeyZ'&&e.target.type!='number'){e.preventDefault();undo()}});
+for(const i of['#vI','#vA','#vH'])$(i).onchange=paint;let was=[0,0];addEventListener('resize',()=>{ox+=(cv.clientWidth-was[0])/2;oy+=(cv.clientHeight-was[1])/2;was=[cv.clientWidth,cv.clientHeight];draw()});
+for(const k of['n','radius','reach'])$('#'+k).oninput=e=>{const v=parseFloat(e.target.value);if(isFinite(v)&&v>=+e.target.min){E[k]=k=='n'?Math.round(v):v;if(M)save()}};
+for(const k of['n','radius','reach'])$('#'+k).onblur=e=>e.target.value=E[k];
+
+// ---- 배치 ----
+let trouble='',ver=-1;
+$('#go').onclick=async()=>{trouble='';if(!M)trouble='지도를 아직 읽는 중입니다.';else if(!bomb())trouble='폭탄 자리를 먼저 눌러 주세요.';if(trouble)return found();
+ try{await send();E.sig=sig;await post('/find',{...ask(),origin:[OX,OY],w:W,h:H,wall:wallPng()});save();await poll()}catch(e){trouble='찾기를 시작하지 못했습니다: '+e.message;found()}};
+$('#play').onclick=()=>post('/view',{view:'look'}).catch(e=>{trouble=e.message;found()});
+let shownJob='';function found(){const j=S&&S.job,f=$('#found'),c=$('#cards'),key=JSON.stringify([trouble,j,S&&S.pick,j&&sig&&E.sig!==sig]);if(key===shownJob)return;shownJob=key;f.textContent='';c.textContent='';$('#play').hidden=!(j&&S.pick!==null&&j.plans[S.pick]);
+ const line=(t,k)=>{const d=document.createElement('div');d.className=k;d.textContent=t;f.append(d)};if(trouble)line(trouble,'bad');if(!j)return;
+ if(j.error)line(j.error,'bad');else if(j.done<100){line(`배치를 찾는 중입니다. ${Math.round(j.done)}%`,'dim');const p=document.createElement('progress');p.max=100;p.value=j.done;f.append(p)}else line(j.plans.length?'배치를 고르세요.':'찾은 배치가 없습니다.','dim');
+ if(sig&&E.sig!==sig)line('찾은 뒤에 고친 것이 있습니다. 다시 찾으면 맞춰집니다.','dim');
+ j.plans.slice(0,3).forEach((p,i)=>{const b=document.createElement('button'),n={};p.got.forEach(k=>{const v=j.icons[k];if(v)n[v[0]]=(n[v[0]]||0)+1});b.classList.toggle('on',S.pick===i);const t=document.createElement('b'),s=document.createElement('small');t.textContent=`${i+1}. ${Math.round(p.value*10)/10}점`;s.textContent=`폭약 ${p.points.length-1} · `+Object.entries(n).sort((a,b)=>b[1]-a[1]).map(v=>v.join(' ')).join(', ')+(p.miss.length?` · 꼭 먹을 것 ${p.miss.length}개 못 넣음`:'');b.append(t,s);b.onclick=async()=>{S.pick=i;found();draw();try{await post('/pick',{pick:i})}catch(e){trouble=e.message;found()}};c.append(b)})}
+
+// ---- 엔진과 잇기 ----
+function bar(t,bad){const b=$('#bar');b.textContent=t;b.className=bad?'bad':''}
+let lost=0,mapAt=0,busy=false,lastView='edit';
+async function poll(){let s;try{s=await get('/page');lost=0}catch(e){if(++lost>3)bar('지도 엔진이 꺼졌습니다. 고친 것은 저장돼 있으니 이 창은 닫아도 됩니다.',true);return}
+ const old=S;S=s;bar(s.error?s.error:!M?'지도를 읽는 중입니다. 지도를 켠 채 걸어 주세요.':s.full||!s.left?'':s.left=='폭탄'?'폭탄 자리를 아직 못 찾았습니다.':`남은 곳: ${s.left} (지도 ${Math.floor(s.known*100)}%)`,!!s.error);
+ if(M&&s.view=='edit'&&lastView!='edit'&&s.here){centre(...s.here);draw()}lastView=s.view;found();if(old&&(JSON.stringify(old.job)!=JSON.stringify(s.job)||old.pick!==s.pick))draw();
+ if(!busy&&s.version!==ver&&Date.now()-mapAt>3000){busy=true;try{const m=await get('/map');mapAt=Date.now();if(m){const first=!M;await setMap(m);ver=m.version;if(first){was=[cv.clientWidth,cv.clientHeight];fit();if(s.here){z*=1.5;centre(...s.here)}draw()}}}catch(e){mapAt=Date.now()}finally{busy=false}}}
+addEventListener('pagehide',()=>{if(unsaved)send();navigator.sendBeacon('/bye','{}')});
+(async()=>{for(;;)try{const ics=await get('/icons');for(const k in ics){const u='data:image/png;base64,'+ics[k];IC[k]=await img(u);const b=document.createElement('button');b.innerHTML=`<img src="${u}" alt="">${k}`;b.onclick=()=>{kind=k;document.querySelectorAll('#pick button').forEach(q=>q.classList.toggle('on',q==b))};b.classList.toggle('on',k==kind);$('#pick').append(b)}
+ await restore();await post('/here',{});break}catch(e){$('#pick').textContent='';bar('지도 엔진에 잇는 중입니다.',true);await new Promise(r=>setTimeout(r,1000))}
+ for(const k of['n','radius','reach'])$('#'+k).value=E[k];ready=true;pickTool('chunk');for(;;){await poll();await new Promise(r=>setTimeout(r,500))}})();
+</script></html>

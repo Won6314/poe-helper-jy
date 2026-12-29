@@ -1,0 +1,14 @@
+[Unit]
+Description=PoE2 helper daemon (app.daemon)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@ROOT@
+Environment=POE_SESSION=게임
+ExecStart=/usr/bin/python3 -u -m app.daemon
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

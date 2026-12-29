@@ -1,0 +1,126 @@
+"""게임 PC와 주고받는 파일의 모양(설계 5.11). pc와 게임 PC 프로그램만 읽는다. windows/dto.ps1은 여기서 뽑는다."""
+from __future__ import annotations
+from dataclasses import dataclass
+from typing import Literal
+
+from app.contracts import (CardLine, DeathcapConfig, Diagnosis, IsleAsk, Panel, PanelPress, Rarity, RunePrices, Slot, SlotCard, Tile, TreeMarks)
+
+
+# -------- 서버 → 게임 PC --------
+
+# → overlay.json. 살아 있는 칸 전부
+@dataclass(frozen=True)
+class OverlaySlot:
+    id: str
+    title: str | None
+    lines: tuple[str, ...]
+    tiles: tuple[Tile, ...]       # 있으면 lines 대신 이것과 extra를 그린다
+    extra: tuple[str, ...]        # 타일 아래의 줄(Verdict.extra). 다른 칸은 ()
+    exp: float                   # 끝나는 때(유닉스 초)
+
+@dataclass(frozen=True)
+class OverlayFile:
+    v: int                        # 3
+    id: str
+    ts: str
+    max_total: int                # 7. 넘으면 guide를 아래부터 줄인다
+    hide_when_game_closed: bool
+    slots: dict[str, OverlaySlot] # guide info rare
+
+# → market.json. 도우미 창 전체
+@dataclass(frozen=True)
+class WindowHeader:
+    character: str
+    taken_at: str
+    game_on: bool
+    res: tuple[float | None, ...] # 화염, 냉기, 번개, 카오스. 못 쟀으면 None
+    warnings: tuple[str, ...]
+    hotkey: str
+
+@dataclass(frozen=True)
+class PaperSlot:                  # 장비 그림의 한 칸
+    slot: Slot
+    ko: str
+    name: str | None              # 빈 칸이면 None
+    base: str | None
+    rarity: Rarity | None
+    lines: tuple[str, ...]        # 착용 레벨과, 카드가 없을 때 보일 옵션
+    card: SlotCard | None         # 제작 카드. 아직 못 만들었으면 None
+
+@dataclass(frozen=True)
+class JudgeLink:
+    label: str
+    url: str
+    total: int | None
+
+@dataclass(frozen=True)
+class JudgeView:                  # 최근 판정
+    title: str
+    at: str
+    lines: tuple[str, ...]
+    tiles: tuple[Tile, ...]       # 있으면 lines 대신 이것과 extra를 그린다
+    extra: tuple[str, ...]
+    links:tuple[JudgeLink, ...]  # Verdict.price의 검색들
+    card: tuple[CardLine, ...]
+
+@dataclass(frozen=True)
+class RequestDone:                # 창의 단추를 누른 결과
+    ok: bool
+    msg: str
+    at: str
+
+@dataclass(frozen=True)
+class WindowView:
+    v: int                        # 2 (퀘스트 탭을 뺀 판)
+    id: str
+    ts: str
+    header: WindowHeader
+    paper: tuple[PaperSlot, ...]  # 15칸. 캐릭터를 아직 못 받았으면 ()
+    judge: JudgeView | None
+    advice: Diagnosis | None
+    rune_prices: RunePrices | None
+    done: dict[str, RequestDone]  # PcRequest.id → 결과. 최근 20개
+
+# → content.json. 컨텐츠의 작은 창
+@dataclass(frozen=True)
+class ContentFile:
+    v: int                        # 1
+    run: str | None
+    ack: str | None               # 마지막으로 처리한 PanelPress.id. 창은 '전송 중'을 푼다
+    panel: Panel | None           # None = 창을 닫는다
+
+# → isle.json. 지도 엔진에 넘길 배치
+@dataclass(frozen=True)
+class IsleFile:
+    v: int                        # 1
+    id: int                       # 어느 청의 답인가(IsleAsk.id, 엔진을 다시 켜도 겹치지 않는다). 창은 지금 청의 것만 넘긴다
+    plans: str                    # IslePlans의 JSON 글. 창은 읽지 않고 엔진의 /plans로 그대로 넘긴다
+
+
+# -------- 게임 PC → 서버 --------
+
+# ← clip.jsonl, req.jsonl의 한 줄, overlay.state.json
+@dataclass(frozen=True)
+class ClipLine:
+    ts: str
+    text: str
+
+@dataclass(frozen=True)
+class PcRequest:
+    id: str
+    ts: str
+    kind: Literal["content", "advisor_run", "isle"]
+    press: PanelPress | None      # content일 때만
+    ask: IsleAsk | None           # isle일 때만. 지도 엔진의 /ask가 준 글 그대로
+
+@dataclass(frozen=True)
+class PcStateFile:
+    updated: str
+    game_up: bool
+    installed: str                # 깔린 파일들의 해시
+    switches: dict[str, bool]
+    last_error: str | None
+
+
+OUT = {"overlay.json": OverlayFile, "market.json": WindowView, "content.json": ContentFile, "isle.json": IsleFile, "tree_overlay.json": TreeMarks, "deathcap.json": DeathcapConfig}
+IN = {"clip.jsonl": ClipLine, "req.jsonl": PcRequest, "overlay.state.json": PcStateFile}

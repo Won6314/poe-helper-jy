@@ -1,0 +1,59 @@
+{
+ "_뜻": {
+  "이 파일": "기계 설정의 빈 견본. setup.sh가 설정이 없을 때만 helper/helper-settings/config.json으로 베낀다. 고치는 것은 그쪽이다. 비워 둔 것은 그 기능만 '설정이 없다'고 말하고 나머지는 돈다",
+  "league": "거래소와 poe.ninja의 리그 이름(영어). 리그가 바뀌면 고친다",
+  "character": "내 캐릭터 이름. 비우면 poe refresh(계정에서 받기)와 사망 화면이 안 된다. PoB 코드로 여는 것은 된다",
+  "account": "내 계정 '이름#번호'. 내 매물을 시세에서 빼고 poe ledger mine이 쓴다",
+  "pc.host": "게임 PC의 ssh 주소나 ~/.ssh/config의 이름. 비우면 게임 화면에 띄우기와 데몬의 읽기가 안 된다",
+  "pc.dir": "게임 PC에서 도우미를 깔 폴더. 윈도우 경로",
+  "pc.log": "게임 로그(Client.txt나 KakaoClient.txt)의 자리. 윈도우 경로",
+  "pc.filter_dir": "게임이 아이템 필터를 읽는 폴더(내 문서의 My Games\\Path of Exile 2)",
+  "pc.task": "게임 PC의 작업 스케줄러에 올릴 이름",
+  "pc.game_process": "게임 프로세스의 이름(.exe 없이). 카카오판은 PathOfExile_KG",
+  "chrome": "로그인한 Chrome을 부르는 MCP 부르개 파일과 주소. 빌드 통계(poe usage), 판매 이력(poe ledger sales), poe.ninja 주소로 캐릭터 열기에 쓴다. 비워도 매물 찾기와 시세는 된다",
+  "kakao": "거래소 주소와 한도. ratio는 거래소가 허락한 수 가운데 쓸 몫: realtime 보통, batch --wait을 붙인 것, pob PoB로 갈 때",
+  "overlay_ttl.rare": "복사한 아이템의 판정이 게임 화면에 떠 있는 초",
+  "deathcap": "사망 화면. before_ms 죽기 전 몇 ms부터(0이면 안 찍음), before_every_ms 그 간격, after [사망 뒤 몇 ms까지, 몇 ms마다], keep_deaths 게임 PC에 둘 수, foreground_only 게임이 맨 앞일 때만",
+  "advisor": "조언을 묻는 Claude Code의 실행 파일과 설정 폴더. 비우면 조언만 안 된다. interval_min 저절로 묻는 간격(0이면 안 물음)"
+ },
+ "league": "Conquerors of Wraeclast",
+ "character": "",
+ "account": "",
+ "pc": {
+  "host": "",
+  "dir": "",
+  "log": "",
+  "filter_dir": "",
+  "task": "poe2-helper",
+  "game_process": "PathOfExile_KG"
+ },
+ "chrome": {
+  "mcp_caller": "",
+  "mcp_url": ""
+ },
+ "kakao": {
+  "base": "https://poe.kakaogames.com/api/trade2",
+  "site": "https://poe.kakaogames.com/trade2/search/poe2",
+  "ratio": {
+   "realtime": 0.8,
+   "batch": 0.5,
+   "pob": 0.7
+  },
+  "realtime_max_wait_sec": 45
+ },
+ "overlay_ttl": {
+  "rare": 20
+ },
+ "deathcap": {
+  "before_ms": 5000,
+  "before_every_ms": 250,
+  "after": [[30000, 500], [180000, 2000], [600000, 5000]],
+  "keep_deaths": 30,
+  "foreground_only": true
+ },
+ "advisor": {
+  "claude_bin": "",
+  "config_dir": "",
+  "interval_min": 25
+ }
+}

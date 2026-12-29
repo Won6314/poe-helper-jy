@@ -1,0 +1,12 @@
+{
+ "왜": "닌자와 제작 규칙이 쓰는 이름 가운데 지금의 거래소와 게임에서 나오지 않는 것. 진홍 셋은 게임 1.0.1이 혈귀 수지·실낱·성유로 이름을 바꿔 거래소의 목록에서 사라졌지만 닌자는 옛 이름으로 값을 준다. sep은 룬형태의 보상에 레벨 없이 적히는 '미가공 스킬 젬'이다. 모리건은 닌자만 ó를 그대로 적는다. 닌자가 바꾸면 지운다",
+ "static.json": {
+  "crimson-copper": {"ko": "진홍 구리", "en": "Crimson Copper", "group": "Forgemarks"},
+  "crimson-leather": {"ko": "진홍 가죽", "en": "Crimson Leather", "group": "Forgemarks"},
+  "crimson-silver": {"ko": "진홍 은", "en": "Crimson Silver", "group": "Forgemarks"},
+  "sep": {"ko": "미가공 스킬 젬", "en": "Uncut Skill Gems", "group": "UncutGems"}
+ },
+ "lineage.json": {
+  "morrigans-insight": "mórrigans-insight"
+ }
+}

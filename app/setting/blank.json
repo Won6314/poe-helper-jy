@@ -1,0 +1,111 @@
+{
+ "v": 1,
+ "name": "내빌드",
+ "purpose": "",
+ "boss": {
+  "name": "PoB 최상위 보스",
+  "level": 83,
+  "res": {},
+  "res_add": 0,
+  "stun_inc": 0,
+  "damage_inc": 0,
+  "hits_as": "pinnacle",
+  "curse_less": null
+ },
+ "mob": {
+  "name": "PoB 보통 몹",
+  "level": 83,
+  "res": {},
+  "res_add": 0,
+  "stun_inc": 0,
+  "damage_inc": 0,
+  "hits_as": "normal",
+  "curse_less": null
+ },
+ "rules": {
+  "always": {
+   "misc_buffMode": "EFFECTIVE",
+   "DisableEHPGainOnBlock": true
+  },
+  "groups": {},
+  "off_slots": ["Flask", "Charm"],
+  "toggles": {},
+  "res_penalty": -60,
+  "scenes": [
+   {"name": "s1", "about": "빌드가 골라 둔 주 스킬", "against": "boss", "weapon_set": 1, "skill": "", "part": {}, "groups": [], "toggles": [], "lines": [], "trigger": null, "no_crit": false}
+  ],
+  "results": [
+   {"key": "ps", "scene": "s1", "value": "AverageHit", "label": "주 스킬 한 타 피해(명중률 빼고)", "only_detail": false},
+   {"key": "speed1", "scene": "s1", "value": "Speed", "label": "주 스킬 초당 횟수", "only_detail": false},
+   {"key": "dps1", "scene": "s1", "value": "TotalDPS", "label": "주 스킬 초당 피해", "only_detail": false},
+   {"key": "bossEHP", "scene": "s1", "value": "TotalEHP", "label": "버티는 양(EHP)", "only_detail": false},
+   {"key": "physMax", "scene": "s1", "value": "PhysicalMaximumHitTaken", "label": "한 방 한계 물리", "only_detail": false},
+   {"key": "fireMax", "scene": "s1", "value": "FireMaximumHitTaken", "label": "한 방 한계 화염", "only_detail": false},
+   {"key": "coldMax", "scene": "s1", "value": "ColdMaximumHitTaken", "label": "한 방 한계 냉기", "only_detail": false},
+   {"key": "lightningMax", "scene": "s1", "value": "LightningMaximumHitTaken", "label": "한 방 한계 번개", "only_detail": false},
+   {"key": "chaosMax", "scene": "s1", "value": "ChaosMaximumHitTaken", "label": "한 방 한계 카오스", "only_detail": false},
+   {"key": "life", "scene": "s1", "value": "Life", "label": "생명력", "only_detail": false},
+   {"key": "es", "scene": "s1", "value": "EnergyShield", "label": "에너지 보호막", "only_detail": false},
+   {"key": "armour", "scene": "s1", "value": "Armour", "label": "방어도", "only_detail": false},
+   {"key": "evasion", "scene": "s1", "value": "Evasion", "label": "회피", "only_detail": false},
+   {"key": "res.fire", "scene": "s1", "value": "FireResist", "label": "화염 저항", "only_detail": false},
+   {"key": "res.cold", "scene": "s1", "value": "ColdResist", "label": "냉기 저항", "only_detail": false},
+   {"key": "res.lightning", "scene": "s1", "value": "LightningResist", "label": "번개 저항", "only_detail": false},
+   {"key": "res.chaos", "scene": "s1", "value": "ChaosResist", "label": "카오스 저항", "only_detail": false},
+   {"key": "str.have", "scene": "s1", "value": "Str", "label": "힘", "only_detail": false},
+   {"key": "str.need", "scene": "s1", "value": "ReqStr", "label": "힘 요구", "only_detail": false},
+   {"key": "dex.have", "scene": "s1", "value": "Dex", "label": "민첩", "only_detail": false},
+   {"key": "dex.need", "scene": "s1", "value": "ReqDex", "label": "민첩 요구", "only_detail": false},
+   {"key": "int.have", "scene": "s1", "value": "Int", "label": "지능", "only_detail": false},
+   {"key": "int.need", "scene": "s1", "value": "ReqInt", "label": "지능 요구", "only_detail": false},
+   {"key": "spirit.free", "scene": "s1", "value": "SpiritUnreserved or Spirit or 0", "label": "남은 정신력", "only_detail": false}
+  ],
+  "lines": [],
+  "swaps": [],
+  "fixes": [],
+  "assume": [
+   "강력 기절, 포위, 방어구 파괴는 없음",
+   "늘 켜 두는 버프와 오라만 들어감. 충전, 격노, 함성, 최근에 했을 때 붙는 효과는 꺼짐",
+   "호신부와 플라스크 효과는 뺌",
+   "한 타 피해는 빗나가지 않았을 때의 평균이고, 초당 피해에는 명중률이 들어감. 한 번 쓸 때 여러 번 때리는 스킬은 그 수를 곱하지 않음",
+   "주 스킬을 따로 안 정했으면 PoB에서 골라 둔 것을 잼"
+  ]
+ },
+ "score": {
+  "rows": ["ps", "speed1", "dps1", "bossEHP", "physMax", "fireMax", "coldMax", "lightningMax", "chaosMax", "life", "es", "armour", "evasion"],
+  "wear": [],
+  "wear_min_pct": 5,
+  "keep_res": true,
+  "belt_charms": 0,
+  "carry": "fit"
+ },
+ "goals": {},
+ "tree": {
+  "raise_keys": [],
+  "floor": {},
+  "floor_abs": {},
+  "enough": {},
+  "weight": {},
+  "put": {},
+  "keep": {},
+  "ban": [],
+  "new_jewel": "",
+  "passive_points": 24,
+  "set_points": 24
+ },
+ "content": {
+  "expedition": {},
+  "temple": {},
+  "temple_smithy3": 0
+ },
+ "pickup": {
+  "strictness": "3-STRICT",
+  "stage": "S1",
+  "tiers": [],
+  "off": {"S1": []},
+  "area_from": {},
+  "off_look": "small",
+  "hide_unique_below_chaos": 0
+ },
+ "sell_min_ex": 1
+}

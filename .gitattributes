@@ -1,0 +1,28 @@
+# export-ignore를 단 것은 `git archive HEAD`에 안 든다. 코드만 올리는 저장소에 넣을 파일을 여기서 정한다.
+# 옛 코드와 자료
+/helper export-ignore
+/pob-measure export-ignore
+/wiki export-ignore
+# 견본과 확인에만 쓰는 자료
+/app/samples export-ignore
+/app/*/saved export-ignore
+/app/content/check-old.json export-ignore
+/app/judge/clips.jsonl export-ignore
+/app/live/sample-log.txt export-ignore
+# 옛 저장을 한 번 옮기던 코드와 만들 때의 안내
+/app/*/migrate.py export-ignore
+/app/market/old.py export-ignore
+/app/daemon/beside.py export-ignore
+/app/daemon/바꾸기.md export-ignore
+/app/작업안내.md export-ignore
+# 받거나 만드는 것(setup.sh)
+/app/gamedata/tables export-ignore
+/app/pc/windows/dcomp_lib export-ignore
+# 우리 폴더의 대화들만 읽는 장
+/docs/바탕/고치기.md export-ignore
+/docs/바탕/옛명령.md export-ignore
+# 개인 설정
+/app/setting/setting-*.json export-ignore
+/app/cli/owners.json export-ignore
+# 다른 게임(osu!)의 소리라 올리지 않는다. 없으면 완벽한 타격 타이머가 내장 소리로 돈다
+/app/pc/windows/sfx export-ignore

@@ -1,0 +1,22 @@
+# 허용한 것만 담는다: 코드와 설명서. 엔진, 저절로 쌓이는 것, 백업, 로그인 정보는 담지 않는다
+# 받은 것과 개인 설정도 새로 담지 않는다. 이미 담겨 있는 것은 그대로 따라간다. 꼭 더하려면 git add -f
+/*
+!/.gitignore
+!/.gitattributes
+!/setup.sh
+!/poe
+!/app/
+!/README.md
+!/docs/
+/app/gamedata/tables/
+/app/pc/windows/dcomp_lib/
+/app/setting/setting-*
+/app/cli/owners.json
+__pycache__/
+*.pyc
+*.log
+*.tmp
+.env*
+*cookie*
+*token*
+*secret*

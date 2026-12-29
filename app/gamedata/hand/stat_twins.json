@@ -1,0 +1,27 @@
+{
+ "explicit.stat_2375316951|explicit.stat_587431675": {
+  "weapon": "explicit.stat_2375316951",
+  "armour": "explicit.stat_587431675",
+  "accessory": "explicit.stat_587431675"
+ },
+ "explicit.stat_669069897|explicit.stat_707457662": {
+  "weapon": "explicit.stat_669069897",
+  "armour": "explicit.stat_707457662",
+  "accessory": "explicit.stat_707457662"
+ },
+ "explicit.stat_2557965901|explicit.stat_55876295": {
+  "weapon": "explicit.stat_55876295",
+  "armour": "explicit.stat_2557965901",
+  "accessory": "explicit.stat_2557965901"
+ },
+ "explicit.stat_2704225257|explicit.stat_3981240776": {
+  "armour": "explicit.stat_3981240776",
+  "accessory": "explicit.stat_3981240776"
+ },
+ "explicit.stat_1416406066|explicit.stat_3984865854": {
+  "weapon": "explicit.stat_3984865854"
+ },
+ "explicit.stat_1379411836|explicit.stat_2897413282": {
+  "accessory": "explicit.stat_1379411836"
+ }
+}

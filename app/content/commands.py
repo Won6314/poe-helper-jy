@@ -1,0 +1,58 @@
+import os
+import re
+
+from app import base
+from app.base import ToolError
+from app.base.cmd import Cmd
+from app.content.expedition import expedition, tally_text
+from app.content.temple import temple
+from app.contracts import IsleAsk
+
+
+def _expedition_args(p):
+    p.add_argument('ask', help='지도 엔진의 /ask를 저장한 JSON 파일(IsleAsk). - 이면 표준 입력')
+    p.add_argument('--icon', action='append', default=[], metavar='번호=점수', help='이번만 쓸 아이콘 점수. 번호는 icons의 차례(0부터)이고 결과 그림에 있다')
+
+
+def _expedition(a):
+    if a.ask != '-' and not os.path.isfile(a.ask):
+        raise ToolError('bad_input', f'파일이 없다: {a.ask}')
+    if a.ask == '-':
+        text = base.stdin()
+    else:
+        with open(a.ask, encoding='utf-8') as f:
+            text = f.read()
+    scores = {}
+    for one in a.icon:
+        i, _, v = one.partition('=')
+        try:
+            scores[int(i)] = float(v)
+        except ValueError:
+            raise ToolError('bad_input', f'--icon 12=-5 꼴로 적는다: {one}') from None
+    return expedition(base.dto.load(IsleAsk, text), scores)
+
+
+def _expedition_text(r):
+    return '\n'.join([f'총점 {r.score:g} · 폭약 {r.explosives}개 · {tally_text(r.tally)}', *(f'주의: {n}' for n in r.notes),
+                      '놓는 차례(지도 좌표, 첫 점은 기폭 장치): ' + ' '.join(f'{x:.0f},{y:.0f}' for x, y in r.points), f'그림: {r.picture} (다른 안은 같은 폴더의 plan2.png부터)'])
+
+
+def _temple_args(p):
+    p.add_argument('shot', help='사원 콘솔 화면(16:9)')
+    p.add_argument('--goal', choices=['atziri', 'architect'], help='안 주면 왕실 전실이 있을 때 앗지리')
+    p.add_argument('--cards', help='읽은 카드 대신 쓸 것: 네거리,꺾임:f-1+s+1,청동세공실')
+
+
+def _where(cell):
+    f, s = map(int, re.fullmatch(r'f(-?\d+)s(-?\d+)', cell).groups())
+    return f'앞으로 {f}칸, ' + ('가운데' if not s else f"{'오른쪽' if s > 0 else '왼쪽'} {abs(s)}")
+
+
+def _temple_text(r):
+    out = [f"목표: {'앗지리' if r.goal == 'atziri' else '건축가'}", *r.notes]
+    for title, moves in (('1안', r.moves), ('2안', r.second)):
+        out += [f'-- {title}'] * bool(moves) + [f'{i}. {card} → {_where(at)} → {why}' for i, (card, at, why) in enumerate(moves, 1)]
+    return '\n'.join(out + ['-- 메달리온(1안을 놓은 뒤)'] * bool(r.medallions) + list(r.medallions) + [f'그림(1안): {r.picture}'])
+
+
+COMMANDS = {'expedition': Cmd(_expedition_args, _expedition, _expedition_text), 'temple': Cmd(_temple_args, lambda a: temple(a.shot, a.goal, a.cards), _temple_text)}

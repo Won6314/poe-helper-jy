@@ -1,0 +1,4 @@
+build/
+*.out
+standin.py
+trial.py
