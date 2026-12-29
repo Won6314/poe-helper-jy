@@ -323,12 +323,24 @@ def _known(cat):
         raise ToolError('not_found', f'값 모델이 없는 부위: {cat}. 쓸 수 있는 것: {", ".join(CATS)}')
 
 
+def tried(m):
+    """마지막으로 재 본 때. 앞의 모델을 남겨 쓰는 중이면 잰 때(at)보다 늦다."""
+    return m.get('tried', m['at'])
+
+
+def _hold(old, new):
+    """새로 잴 수 없으면 앞의 모델을 남기고, 재 본 때(tried)와 못 잰 까닭(lack)만 적는다."""
+    if 'why' not in new or not old or 'why' in old:
+        return new
+    return {**{k: v for k, v in old.items() if not k.startswith('_')}, 'tried': new['at'], 'lack': new['why']}
+
+
 def _fit(cat, wait_s=None):
     before = load(cat)
     with base.locked(_path(cat), wait_s):
         m = load(cat)
         if m is None or m is before:            # 기다리는 사이 다른 프로세스가 새로 쟀으면 그것을 쓴다
-            base.write(_path(cat), json.dumps(_measure(cat, stock(cat), ninja.prices().ex_per_div), ensure_ascii=False))
+            base.write(_path(cat), json.dumps(_hold(m, _measure(cat, stock(cat), ninja.prices().ex_per_div)), ensure_ascii=False))
     return load(cat)
 
 
@@ -337,7 +349,7 @@ def fresh(cat):
     if cat not in CATS:
         return None
     m = load(cat)
-    if not m or age_s(m['at']) > KEEP_S and os.environ.get('POE_MARKET') != 'saved':     # 저장된 답으로 시험할 때는 함께 저장된 모델을 쓴다
+    if not m or age_s(tried(m)) > KEEP_S and os.environ.get('POE_MARKET') != 'saved':     # 저장된 답으로 시험할 때는 함께 저장된 모델을 쓴다
         try:
             m = _fit(cat, 0 if m else None)
         except ToolError as e:
@@ -351,7 +363,7 @@ def due() -> list[str]:
     out = []
     for cat in CATS:
         m = load(cat)
-        if not m or age_s(m['at']) > EVERY_S and (age_s(m['at']) > OLD_S or market.stock_count(cat, m['at']) >= NEW):
+        if not m or age_s(tried(m)) > EVERY_S and (age_s(tried(m)) > OLD_S or market.stock_count(cat, tried(m)) >= NEW):
             out.append(cat)
     return out
 
@@ -376,7 +388,7 @@ def prepare(category: str, most: int = 5) -> tuple[int, str | None]:
         notes += [] if did else [why]
         found = stock(category)
     m, thin = load(category), any(_lack(found))
-    if not thin and (not m or 'why' in m):
+    if not thin and (not m or 'why' in m or 'lack' in m):
         m = _fit(category)
         notes.append('다시 잼')
     if thin:
@@ -414,8 +426,9 @@ def predict(m, items):
 
 
 def estimate(m, items):
-    return [PriceEstimate(kind='model', ex=p['ex'], lo=p['lo'], hi=p['hi'], enough=p['enough'], n=p['n'], at=m['at'],
-                          why=f"값 모델의 어림(절반이 호가의 ×{m['half']} 안)" + ('' if p['enough'] else ', 근거가 모자라 순위에는 못 쓴다'), search=None) for p in predict(m, items)]
+    old = f", 매물이 적어 {m['at'][5:16]}에 잰 앞의 모델을 씀" if 'lack' in m else ''
+    return [PriceEstimate(kind='model', ex=p['ex'], lo=p['lo'], hi=p['hi'], enough=p['enough'] and not old, n=p['n'], at=m['at'],
+                          why=f"값 모델의 어림(절반이 호가의 ×{m['half']} 안){old}" + ('' if p['enough'] and not old else ', 근거가 모자라 순위에는 못 쓴다'), search=None) for p in predict(m, items)]
 
 
 def nothing(why, at=None):

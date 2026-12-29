@@ -29,6 +29,7 @@ def _fetch(url) -> bool:
 
 def fetch() -> tuple[int, int]:
     """-> (있는 그림, 모두)"""
+    ninja.prices()                                      # 그림의 주소는 시세의 답에 있다. 처음 쓰는 컴퓨터에는 그 답이 아직 없다
     urls = sorted(set(ninja.images().values()))
     if not urls or not any(map(_fetch, urls[:2])):      # 처음 둘이 다 안 되면 나머지를 기다리지 않는다
         return 0, len(urls)

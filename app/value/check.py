@@ -20,9 +20,9 @@ def health() -> ToolStatus:
     got = [m for m in map(fit.load, fit.CATS) if m and 'why' not in m]
     if not got:
         return ToolStatus('value', False, '잰 값 모델이 없다', 'poe price model --refit')
-    old = min(got, key=lambda m: m['at'])
-    late = fit.age_s(old['at']) > fit.KEEP_S
-    return ToolStatus('value', not late, f"값 모델 {len(got)}부위, 가장 묵은 것 {old['category']} {old['at'][5:16]}", 'poe price model --refit' if late else None)
+    old, held = min(got, key=lambda m: m['at']), sum('lack' in m for m in got)
+    late = any(fit.age_s(fit.tried(m)) > fit.KEEP_S for m in got)
+    return ToolStatus('value', not late, f"값 모델 {len(got)}부위{f'(매물이 적어 앞의 것을 쓰는 {held}부위)' if held else ''}, 가장 묵은 것 {old['category']} {old['at'][5:16]}", 'poe price model --refit' if late else None)
 
 
 def _read(name):

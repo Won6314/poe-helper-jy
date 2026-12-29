@@ -78,10 +78,15 @@ def _table_text(t):
     return '\n'.join([t.title, ' | '.join(t.columns), *(' | '.join(r) for r in t.rows), *t.notes])
 
 
+def _held(category):
+    m = fit.load(category)
+    return f' · 매물이 적어 앞의 모델을 씀({fit.tried(m)[5:16]}에 다시 재 봄)' if m and 'lack' in m else ''
+
+
 def _model_text(r):
     if not isinstance(r, list) or r and not hasattr(r[0], 'factors'):
         return _table_text(r)
-    out = [f'{m.category} · {m.at[5:16]} · 매물 {m.listings}개 · 절반이 호가의 ×{m.half_within} 안' for m in r]
+    out = [f'{m.category} · {m.at[5:16]} · 매물 {m.listings}개 · 절반이 호가의 ×{m.half_within} 안' + _held(m.category) for m in r]
     return '\n'.join(out + ([f'  ×{x:g} {t} ({n})' for t, x, n in r[0].factors] if len(r) == 1 else [])) or '잰 부위가 없다. poe price model <부위> --refit'
 
 

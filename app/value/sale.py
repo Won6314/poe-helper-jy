@@ -429,7 +429,7 @@ def _price(item, label):
         bad, left = True, ()
         tried.append(nothing(_why(e)))
     est = search.est if search else None
-    if est and est.ex is not None and guess and max(est.ex, guess.ex) > 2 * min(est.ex, guess.ex):      # 어림과 찾은 값이 두 배 넘게 다르면 순위에는 못 쓴다
+    if est and est.ex is not None and guess and 'lack' not in m and max(est.ex, guess.ex) > 2 * min(est.ex, guess.ex):      # 어림과 찾은 값이 두 배 넘게 다르면 순위에는 못 쓴다. 앞의 모델의 어림은 지금 매물을 의심할 근거가 못 된다
         est = dataclasses.replace(est, enough=False, why=est.why + f'. 어림({guess.ex:.3g} ex)과 두 배 넘게 다름')
     if class_key and search and (search.junk and not search.stale or search.full and est.ex < floor):
         _mark(class_key, True, '검색', label)
