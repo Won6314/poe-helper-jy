@@ -27,12 +27,12 @@ ENV = ("POE_VAR", "POE_MARKET", "POE_SETTINGS", "POE_PC_DIR")
 NEED = {
     "판정": {"judge"}, "제작 길": {"judge"}, "낄 때의 길": {"judge"},"유니크 숨김 알림": {"gamedata", "value", "filter"}, "필터 깔기": {"gamedata", "value", "filter"},
     "장비": {"character"}, "다음에 찍을 것": {"character", "tree"}, "트리 표시": {"character", "tree"}, "칸 카드": {"character", "craft"},
-    "사망": {"live"}, "사망 화면": {"live"}, "사망 캡처 설정": {"live"}, "조언": {"advisor"}, "룬 값": {"ninja", "content"}, "작은 창": {"content"}, "막힌 창": set(),
-    "다시 재기": {"value"}, "판 것": {"ledger"}, "필터 새 판": {"filter"}, "지우기 pc": set(), "다시 보내기": set(), "단추 답": set(),
+    "사망": {"live"}, "사망 화면": {"live"}, "사망 캡처 설정": {"live"}, "룬 값": {"ninja", "content"}, "작은 창": {"content"}, "막힌 창": set(),
+    "다시 재기": {"value"}, "판 것": {"ledger"}, "필터 새 판": {"filter"}, "지우기 pc": set(), "다시 보내기": set(),
     "제작 데우기": {"character", "value", "craft"}, "폭약 자리": {"content"}, "막힌 폭약 자리": set(),
 }
 
-CALLS = {"judge.craft", "filter.install", "tree.next", "tree.marks", "craft.slot_card", "live.note_death", "pc.fetch_deaths", "advisor.run", "value.retrain", "ledger.sync_sales", "judge.clean", "content.step"}
+CALLS = {"judge.craft", "filter.install", "tree.next", "tree.marks", "craft.slot_card", "live.note_death", "pc.fetch_deaths", "value.retrain", "ledger.sync_sales", "judge.clean", "content.step"}
 
 
 def log_messages() -> list[C.PcMessage]:
@@ -60,10 +60,10 @@ def got(f: Fakes) -> set[str]:
             "낄 때의 길": any(isinstance(x, C.Verdict) and "낄 때: +4%" in x.lines for x in f.sent) or "judge" in f.real and "judge.worn" in f.did,
             "유니크 숨김 알림": "담청색 목걸이 숨김(최고 1 ex)" in text, "필터 깔기": "filter.install" in f.did, "장비": "CharacterSummary" in kinds,
             "다음에 찍을 것": "NextSteps" in kinds, "트리 표시": "TreeMarks" in kinds, "칸 카드": "SlotCard" in kinds, "사망": any(isinstance(x, C.Death) and not x.done for x in f.sent), "사망 화면": any(isinstance(x, C.Death) and x.done for x in f.sent),
-            "사망 캡처 설정": "DeathcapConfig" in kinds, "조언": "Diagnosis" in kinds, "룬 값": "RunePrices" in kinds,
+            "사망 캡처 설정": "DeathcapConfig" in kinds, "룬 값": "RunePrices" in kinds,
             "작은 창": any(p.title == "대탐험" for p in panels), "막힌 창": f.broken != "content" or any("막혔습니다" in line.text for p in panels for line in p.lines),
             "다시 재기": "value.retrain" in f.did, "판 것": "ledger.sync_sales" in f.did and f.broken != "ledger", "필터 새 판": "NeverSink 새 판" in text or "filter" in f.real and "filter.news" in f.did,
-            "지우기 pc": "pc.clean" in f.did, "다시 보내기": "pc.resend" in f.did, "단추 답": "pc.done" in f.did, "제작 데우기": "craft.solve" in f.did,
+            "지우기 pc": "pc.clean" in f.did, "다시 보내기": "pc.resend" in f.did, "제작 데우기": "craft.solve" in f.did,
             "폭약 자리": any(isinstance(x, C.IslePlans) and x.done == 100 and x.plans for x in f.sent),
             "막힌 폭약 자리": f.broken != "content" or any(isinstance(x, C.IslePlans) and x.error for x in f.sent)}
     return {k for k, v in seen.items() if v}
@@ -77,19 +77,14 @@ def ask(cmd: str, args: dict) -> dict:
 
 
 def saved(var: str) -> None:
-    """조언은 방금 물은 것으로 해 두어 저장된 답이 오게 하고, 그래도 물으면 Claude 대신 false가 뜬다. 순서표는 견본의 목표만 e2e의 캐릭터로 바꾼다."""
-    path = pathlib.Path(var, "settings/config.json")
-    c = json.loads(path.read_text())
-    base.write(str(path), json.dumps({**c, "advisor": {**(c.get("advisor") or {}), "claude_bin": "/bin/false"}}, ensure_ascii=False))
-    a = json.loads(pathlib.Path(base.var("advisor.json")).read_text())
-    base.write(os.path.join(var, "advisor.json"), json.dumps({**a, "tried_at" if "v" in a else "last_attempt_at": base.now()}, ensure_ascii=False))
+    """순서표는 견본의 목표만 e2e의 캐릭터로 바꾼다."""
     base.write(os.path.join(var, "tree/plan.json"), base.dto.dump(dataclasses.replace(base.dto.sample("TreePlan"), goal="시험-친구", via={})))
 
 
 def play(real=(), broken: str | None = None, wait_s: float = 12, texts: tuple[str, ...] = (), then=None) -> tuple[Fakes, list[str]]:
     """한 번 돌리고 (가짜, 안 된 것). texts를 주면 그 복사 글들만 넣고, 다 끝나면 then(f, d)을 부른다."""
     talk = [blank(C.PcMessage, f="clip", ts=base.now(), t=t) for t in texts] if texts or then else [blank(C.PcMessage, f="hello"), blank(C.PcMessage, f="beat", game=True), *log_messages(), copied(UNIQUE),
-            press("start", "a"), press("press", "b"), blank(C.PcMessage, f="isle", isle=base.dto.sample("IsleAsk")),blank(C.PcMessage, f="advice", id="r1")]
+            press("start", "a"), press("press", "b"), blank(C.PcMessage, f="isle", isle=base.dto.sample("IsleAsk"))]
     want = set() if texts or then else {k for k, need in NEED.items() if broken not in need}
     old = {k: os.environ.get(k) for k in ENV}
     with tempfile.TemporaryDirectory(prefix="poe-daemon-") as var, Fakes(talk, real, broken) as f:
@@ -143,7 +138,7 @@ def silent() -> list[str]:
     ask = lambda kind, **kw: {"f": "req", "o": 1, "t": raw(blank(PcRequest, id=kind, ts=base.now(), kind=kind, **kw))}
     talk = [{"hello": 1}, {"hb": 1, "g": 1}, *({"f": "log", "o": m.o, "t": m.t} for m in log_messages()),
             {"f": "clip", "o": 1, "t": raw(ClipLine(base.now(), clip_text(UNIQUE)))},
-            ask("content", press=press("start", "a")), ask("advisor_run"), ask("isle", ask=base.dto.sample("IsleAsk")), lambda f: time.sleep(4)]       # 창은 이어진 채로 2초를 모았다가 보낸다
+            ask("content", press=press("start", "a")), ask("advisor_run"), ask("isle", ask=base.dto.sample("IsleAsk")), lambda f: time.sleep(4)]       # advisor_run은 12-29 전에 깔린 창의 없앤 단추다. 읽기가 멈추지 않아야 한다. 창은 이어진 채로 2초를 모았다가 보낸다
     old = {k: os.environ.get(k) for k in ENV}
     with tempfile.TemporaryDirectory(prefix="poe-daemon-") as var, Fakes(talk, wire=True) as f:
         os.environ.update(POE_VAR=var, POE_MARKET="saved")
@@ -159,7 +154,7 @@ def silent() -> list[str]:
         finally:
             for k, v in old.items():
                 os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-    outside = [x for x in f.did if x in ("character.refresh", "advisor.run", "ledger.sync_sales") or x.startswith(("filter.", "value.base_uniques"))]
+    outside = [x for x in f.did if x in ("character.refresh", "ledger.sync_sales") or x.startswith(("filter.", "value.base_uniques"))]
     bad = [f"게임 PC로 나간 것 {len(f.out)}번"] if f.out else []
     bad += [f"바깥에서 받은 것 {outside}"] if outside else []
     bad += [] if {"judge.judge", "judge.craft", "judge.worn"} <= set(f.did) else [f"판정을 안 함: {sorted(set(f.did))}"]
@@ -219,7 +214,7 @@ def more(f: Fakes, d) -> list[str]:
     bad = []
     clip = C.Clip("0" * 16, base.now(), clip_text("희귀/반지"), "llm")
     file_level = next((x.level for x in f.sent if isinstance(x, C.CharacterSummary)), None)
-    levels = [*f.advised_at, *(x.level for x in f.sent if isinstance(x, C.Death))]
+    levels = [x.level for x in f.sent if isinstance(x, C.Death)]
     if file_level is None or any((x or 0) < file_level for x in levels):       # 로그의 레벨은 46까지다
         bad.append(f"캐릭터 파일의 레벨({file_level})을 안 넘김: {levels}")
     n = len([x for x in f.sent if isinstance(x, C.Verdict)])
@@ -276,8 +271,6 @@ def brief(x) -> str:
     match x:
         case C.CharacterSummary():
             return f"캐릭터 요약: 레벨 {x.level}, 칸 {len(x.gear)}개, " + ", ".join(f"{ko} {x.now.values[k]:,.0f}" for k, ko in x.rows[:4] if k in x.now.values) + f", 주의 {x.warnings}, 오류 {x.now.err}"
-        case C.Diagnosis():
-            return f"조언: {x.at}에 받은 것, 칸 {len(x.slots)}개, 먼저 {x.priorities}, 오류 {x.error}"
         case C.RunePrices():
             return f"룬 값: {len(x.rows)}줄, 값 모름 {sum(r.each_ex is None for r in x.rows)}줄, 1 디바인 {x.divine_ex} ex"
         case C.NextSteps():
@@ -385,7 +378,7 @@ if __name__ == "__main__":
         for x in f.sent:
             if isinstance(x, (C.Verdict, C.OverlayCard)):
                 print(type(x).__name__, getattr(x, "title", ""), *x.lines, getattr(x, "missing", ""), sep="\n  ")
-        for kind in (C.CharacterSummary, C.Diagnosis, C.RunePrices, C.NextSteps, C.TreeMarks, C.Death):
+        for kind in (C.CharacterSummary, C.RunePrices, C.NextSteps, C.TreeMarks, C.Death):
             for x in [x for x in f.sent if isinstance(x, kind)][-1:]:
                 print(brief(x))
         for x in f.sent:
@@ -394,7 +387,6 @@ if __name__ == "__main__":
         for x in f.sent:
             if isinstance(x, C.IslePlans):
                 print(f"폭약 자리: 청 {x.id}, {x.done:.0f}%, 안 {len(x.plans)}개, 점수 {[p.value for p in x.plans]}, 못 찾은 까닭 {x.error}")
-        print("조언에 넘긴 레벨", f.advised_at)
         for r in f.logs:
             if r["what"] != "보내지 않음":
                 print({k: v for k, v in r.items() if k not in ("at", "tb")})

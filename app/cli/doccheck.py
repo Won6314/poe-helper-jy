@@ -230,7 +230,7 @@ def conditions(t):
             bad.append(f'7. 조건 "{c["조건"]}"의 자리 {c["자리"]}이 contracts.py에 없다')
         if cls == 'UserSetting' and steps:
             used.add(steps[0])
-    left = set(dto.fields(contracts.UserSetting)) - used - {'v', 'name', 'purpose'}
+    left = set(dto.fields(contracts.UserSetting)) - used - {'v', 'name'}
     return bad + [f'7. UserSetting.{x}을 바꾸는 조건이 목록에 없다' for x in sorted(left)]
 
 

@@ -26,7 +26,7 @@ WARM_SEC = 180
 TREE_SRC = ("treeov_gpu.cs", "tree_banner.cs", "tree_banner_1.png", "tree_banner_2.png", "rune_title.png")     # dcomp_lib에 두고 게임 PC에서 컴파일한다
 SETTINGS = {"x": -1, "y": 160, "width": 520, "opacity": 0.3, "font_size": 16, "market_hotkey": "Ctrl+`", "overlay_hotkey": "Alt+`", "market_win": {"x": 40, "y": 200, "w": 980, "h": 560},
             "market_url_prefix": "https://poe.kakaogames.com/trade2/search/poe2/"}
-TABS = {"컨텐츠": "home", "장비·추천": "market", "최근 판정": "judge"}
+TABS = {"컨텐츠": "home", "장비": "market", "최근 판정": "judge"}
 DEATH_FILE = re.compile(r"\d{8}-\d{6}-(\d+\.png|(before|after)-\d+\.jpg)")
 TRACE = "poe2-load"      # poe pc load가 켜는 추적의 이름
 
@@ -415,7 +415,7 @@ $m=@(Select-String -LiteralPath {q(link.conf()['log'])} -Encoding UTF8 -Pattern 
 # ---- 창을 그림으로 ----
 
 def preview(tab: str) -> str:
-    """깔려 있는 창이 지금 것을 어떻게 그리는지. tab = 컨텐츠, 장비·추천, 최근 판정, 장비 칸(helmet …), 견본 단계(확인 …). 떠 있는 창은 건드리지 않는다"""
+    """깔려 있는 창이 지금 것을 어떻게 그리는지. tab = 컨텐츠, 장비, 최근 판정, 장비 칸(helmet …), 견본 단계(확인 …). 떠 있는 창은 건드리지 않는다"""
     slot, d = TABS.get(tab, tab), link.conf()["dir"]
     if slot in demo.stages():
         p, slot = demo.stage(slot), "content"

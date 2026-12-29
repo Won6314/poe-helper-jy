@@ -127,7 +127,7 @@ Try-It 'content' {
   $c = Get-Content -Raw "$Dir/content.json" | ConvertFrom-Json
   $CT.run = [string]$c.run; $CT.id = 'expedition'; CT-Load
   $texts.content = @(Words $CT.win.Content); $texts.marks = (CT-Marks $CT.canvas $CT.data).Count
-  # 누르기: 시작, 버튼, 한 점(지도가 밀린 만큼 뺀다), 취소, 진단, 끝내기
+  # 누르기: 시작, 버튼, 한 점(지도가 밀린 만큼 뺀다), 취소, 끝내기
   [void](MW-AppendReq 'content' @{ op = 'start' })
   CT-Press 'ok'; $CT.sent = $null
   $CT.markSig = 'x'; $CT.pick = @{ id = 'bomb'; shift = [double[]]@(21.8, 27.4) }; CT-PickDone @(983, 636); $CT.sent = $null
@@ -139,7 +139,6 @@ Try-It 'content' {
   $free = { -not $CT.pick -and -not $CT.aim.IsVisible -and -not $CT.mover.On -and -not $clip.Keys.Contains(4) }
   $clip.EscHits++; CT-Aim; $CT.sent = $null; $texts.free = @(& $free)
   CT-PickStart $ask; CT-Draw; CT-Aim; (Find-Button $CT.win.Content '취소 (Esc)').Press(); $CT.sent = $null; $texts.free += (& $free)
-  MW-AdvisorRun (New-Object System.Windows.Controls.Button)
   CT-PickStart $ask; CT-Draw; CT-Aim; (Find-Button $CT.win.Content '끝내기').Press(); $texts.free += ((& $free) -and -not $CT.run -and -not $CT.win.IsVisible)
 }
 function Wait-Isle([string]$why, [scriptblock]$ok, [int]$turns = 160) { for ($i = 0; $i -lt $turns; $i++) { Isle-Tick; if (& $ok) { return }; Start-Sleep -Milliseconds 50 }; throw ('{0}: {1}' -f $why, (Isle-State | ConvertTo-Json -Compress)) }

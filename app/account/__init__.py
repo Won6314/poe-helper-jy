@@ -7,8 +7,8 @@ from app import base
 from app.base import ToolError
 from app.contracts import LoginState, ReceivedBuild, ToolStatus
 
-DIR = base.home("pob-engine", "account")      # 원래 폴더의 옛 툴과 같은 로그인, 같은 잠금을 쓴다
-TOOLS = base.home("pob-engine", "lua-tools", "usr")
+DIR = os.environ.get("POE_ACCOUNT") or base.home("pob-engine", "account")      # 원래 폴더의 옛 툴과 같은 로그인, 같은 잠금을 쓴다. 웹 화면(app/web)의 도커 안에서는 끄면 사라지는 자리다
+TOOLS = os.path.join(os.environ.get("POE_LUA_TOOLS") or base.home("pob-engine", "lua-tools"), "usr")
 ENGINE = base.pob()
 
 LOGIN = 'poe account login'

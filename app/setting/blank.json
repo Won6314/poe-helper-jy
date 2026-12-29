@@ -1,7 +1,6 @@
 {
  "v": 1,
  "name": "내빌드",
- "purpose": "",
  "boss": {
   "name": "PoB 최상위 보스",
   "level": 83,

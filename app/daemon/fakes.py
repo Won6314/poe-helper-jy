@@ -17,7 +17,7 @@ from app import contracts as C
 from app.base import ToolError
 
 HERE = pathlib.Path(__file__).parent
-NEVER = {("filter", "install"), ("character", "refresh"), ("ledger", "sync_sales")}      # 진짜로 부르면 게임 PC나 바깥에 닿는다. 조언은 check.py가 묻지 못하게 해 둔다
+NEVER = {("filter", "install"), ("character", "refresh"), ("ledger", "sync_sales")}      # 진짜로 부르면 게임 PC나 바깥에 닿는다
 
 
 def blank(cls, **put):
@@ -78,7 +78,6 @@ class Fakes:
         self.sent: list = []             # 화면에 보낸 DTO
         self.sent_at: list[float] = []   # 그것을 보낸 때
         self.did: list[str] = []       # 한 일: "judge.judge", "pc.resend" …
-        self.advised_at: list[int | None] = []       # 조언에 넘어간 상태의 레벨
         self.answers: list = []          # 진짜 모듈이 준 답: (이름, 값)
         self.hidden: dict[str, str] = {}
         self.pending = self.waiting = self.no_worn = False
@@ -155,8 +154,6 @@ class Fakes:
 
     def spawn(self, module, func, *args, env=None, **kw):
         self._note(f"{module}.{func}")
-        if module == "advisor":
-            self.advised_at.append(args[0].level)
         if module.partition(".")[0] in self.real and module != self.broken and (module, func) not in NEVER:      # content.island처럼 진짜 모듈이 제 안의 것을 띄우기도 한다
             return self.spawn0(module, func, *args, env=env, **kw)
 
@@ -219,9 +216,6 @@ class Fakes:
 
     def tree_marks(self):
         return blank(C.TreeMarks)
-
-    def advisor_run(self, live, force=False):
-        return blank(C.Diagnosis, tried_at=base.now(), overall="급한 것 없음")
 
     def ninja_prices(self):
         return blank(C.PriceTable, at="2026-12-27T00:00:00+09:00")

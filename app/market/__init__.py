@@ -2,10 +2,10 @@
 from .cards import share
 from .check import check, health
 from .finds import fill, find, find_goal, find_tiers, history, listing, number, ready, result
-from .limit import limits
+from .limit import limit_folder, limits
 from .names import sales, trade_names
 from .store import stock, stock_count, stock_table
 from .watch import flow, save_watch, watch
 
-__all__ = ['find', 'find_goal', 'find_tiers', 'result', 'number', 'listing', 'stock', 'stock_count', 'stock_table', 'fill', 'ready', 'share', 'watch', 'save_watch', 'flow', 'history', 'sales', 'limits',
+__all__ = ['find', 'find_goal', 'find_tiers', 'result', 'number', 'listing', 'stock', 'stock_count', 'stock_table', 'fill', 'ready', 'share', 'watch', 'save_watch', 'flow', 'history', 'sales', 'limits', 'limit_folder',
            'trade_names', 'health', 'check']

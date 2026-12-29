@@ -86,7 +86,7 @@ def stops():
             except ToolError as e:
                 return e, sum(slept)
         return None, sum(slept)
-    with mock.patch.object(limit, 'DIR', dir_):
+    with mock.patch.object(limit, 'limit_folder', lambda: dir_):
         long = [400 + i * 50 for i in range(303)]                 # 6시간에 303번. 짧은 구간은 비어 있다
         e, slept = ask(long, True)
         if not e or e.code != 'blocked' or slept or '300번을 다 씀(6시간에 303번)' not in e.say or '177번' not in (e.fix or '') or not e.until:
@@ -97,6 +97,29 @@ def stops():
         if e or not 0 < slept <= limit.PATIENT_SEC:
             bad.append(f'곧 풀릴 것을 안 기다린다: {e}, {slept:.0f}초')
     shutil.rmtree(dir_)
+    return bad
+
+
+def moves():
+    """한도 기록을 limit/ 폴더로 옮기기. 사본에서는 옛 자리를 그대로 쓰고, 원래 폴더에서는 한 번 옮긴 뒤 옛 자리에 새로 생긴 것을 안 읽는다"""
+    bad = []
+    with tempfile.TemporaryDirectory(prefix='market-check-') as top, mock.patch.object(limit, 'HOME', top):
+        old, new = os.path.join(top, 'ratelimit.json'), os.path.join(top, 'limit', 'ratelimit.json')
+        base.write(old, json.dumps({'policies': {'search': {'rules': limit.RULES['search'], 'hits': [time.time() - 9]}}}))
+        with mock.patch.object(base, 'is_copy', lambda: True):
+            limit.reserve(('search',))
+            if os.path.exists(os.path.join(top, 'limit')) or not os.path.exists(old):
+                bad.append('사본이 한도 기록을 옮긴다')
+        with mock.patch.object(base, 'is_copy', lambda: False):
+            limit.reserve(('search',))
+            used = next(x.used for x in limit.limits() if x.policy == 'search' and x.window_sec == 21600)
+            if os.path.exists(old) or not os.path.exists(new) or used != 3:
+                bad.append(f'한도 기록을 옮기지 못한다: {used}번')
+            base.write(old, '{}')                                 # 아직 안 끈 옛 코드가 새로 만든 것
+            limit.reserve(('search',))
+        with mock.patch.object(base, 'is_copy', lambda: True):
+            if (used := next(x.used for x in limit.limits() if x.policy == 'search' and x.window_sec == 21600)) != 4:
+                bad.append(f'옮긴 뒤 사본이 새 자리를 안 읽는다: {used}번')
     return bad
 
 
@@ -179,7 +202,7 @@ def roads():
 def check() -> ToolStatus:
     t = time.time()
     n, bad = queries()
-    bad += judge_query() + limits() + stops() + flow() + roads()
+    bad += judge_query() + limits() + stops() + moves() + flow() + roads()
     read = len(store.stock(None, hours=24 * 365))
     if not read:
         bad.append('창고에서 읽은 매물이 없다')

@@ -6,6 +6,6 @@ from .jobs import Job, ask, fresh, pack, pack_error, spawn
 from .chrome import Tab, tab
 from .cmd import Cmd
 from .errors import ToolError
-from .files import POB_VERSION, ROOT, Config, append, config, home, is_copy, locked, log, logs, now, pob, settings, shared, var, write
+from .files import POB_VERSION, ROOT, Config, append, bring, config, home, is_copy, locked, log, logs, now, pob, settings, shared, var, write
 from .heavy import CPUS, MEMORY_GB, enter_heavy, heavy
 from .who import session, stdin

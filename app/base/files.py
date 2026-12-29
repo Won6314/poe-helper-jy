@@ -1,6 +1,6 @@
 """파일 자리, 기계 설정, 쓰기와 잠금, 도구 기록."""
 from __future__ import annotations
-import contextlib, datetime, fcntl, glob, json, os, tempfile, time
+import contextlib, datetime, fcntl, fnmatch, glob, json, os, shutil, sqlite3, tempfile, time
 from dataclasses import dataclass
 from typing import Any
 
@@ -74,6 +74,19 @@ def write(path: str, text: str) -> None:
         raise
 
 
+def bring(src: str, dst: str, skip: set[str]) -> None:
+    """자동 저장 폴더를 베낀다. skip은 맨 위에서 뺄 이름이고 "arch-*"처럼도 적는다. 창고(.db)는 쓰는 중에도 온전하게 뜨는 방법으로 뜨고, 소켓과 잠금은 늘 뺀다"""
+    def left(d, names):
+        top = os.path.relpath(d, src) == "."
+        return [n for n in names if top and any(fnmatch.fnmatchcase(n, s) for s in skip) or n.endswith((".db", ".db-wal", ".db-shm", ".lock", ".tmp", ".sock"))]
+    shutil.copytree(src, dst, ignore=left, dirs_exist_ok=True, ignore_dangling_symlinks=True)
+    for n in os.listdir(src):
+        if n.endswith(".db"):
+            with (contextlib.closing(sqlite3.connect(f"file:{os.path.join(src, n)}?mode=ro", uri=True)) as a,
+                  contextlib.closing(sqlite3.connect(os.path.join(dst, n))) as b):
+                a.backup(b)
+
+
 @contextlib.contextmanager
 def locked(path: str, wait_s: float | None = None):
     """path를 쥔다. 잠그는 파일은 <path>.lock이라 write로 바꿔 넣어도 풀리지 않는다. 쥔 채로 같은 path를 또 쥐면 멈추니 안에서 다시 부르지 않는다"""
@@ -139,7 +152,6 @@ class Config:                     # 기계 설정. 사용자의 취향이나 재
     kakao: dict[str, Any]         # base site ratio realtime_max_wait_sec …
     overlay_ttl: dict[str, int]
     deathcap: dict[str, Any]
-    advisor: dict[str, Any]
 
 
 def _over(a: dict, b: dict) -> dict:
@@ -166,4 +178,4 @@ def config() -> Config:
         league=mine.get("league") or "", character=mine.get("character") or "", account=mine.get("account") or "",
         pc=mine.get("pc") or mine.get("windows") or {},
         chrome=mine.get("chrome") or {k: gear.get(k) or "" for k in ("mcp_caller", "mcp_url")},
-        kakao=mine.get("kakao") or {}, overlay_ttl=mine.get("overlay_ttl") or {}, deathcap=mine.get("deathcap") or {}, advisor=mine.get("advisor") or {})
+        kakao=mine.get("kakao") or {}, overlay_ttl=mine.get("overlay_ttl") or {}, deathcap=mine.get("deathcap") or {})

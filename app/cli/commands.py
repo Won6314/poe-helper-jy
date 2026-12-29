@@ -88,10 +88,6 @@ def _draft(a):
     return need('setting').draft(a.new or a.name, a.skills, need('character').sheet(a.name))
 
 
-def _advice_args(p):
-    p.add_argument('--force', action='store_true', help='앞의 조언에서 25분이 안 지났거나 바뀐 것이 없어도 묻는다')
-
-
 def _live():
     """게임 로그에 레벨업 줄이 빠질 때가 있어, 받은 캐릭터의 레벨을 아래쪽으로 넘긴다"""
     try:
@@ -99,10 +95,6 @@ def _live():
     except ToolError:      # 아직 안 받았다
         level = None
     return need('live').state(at_least=level)
-
-
-def _advice(a):
-    return need('advisor').run(_live(), force=a.force)
 
 
 # ---- 통계의 옵션 줄에 접두·접미와 옵션 레벨을 채운다 ----
@@ -248,7 +240,6 @@ COMMANDS = {
     'price refresh': Cmd(none, lambda a: need('ninja').prices(0), _prices_text),
     'price junk': Cmd(none, _junk, lambda k: f'쓰레기로 정함: {k}\n되돌리기: poe price unjunk "{k}"'),
     'setting draft': Cmd(_draft_args, _draft, lambda s: f'세팅 {s.name}을 만들었다. 상대 {s.boss.name} {s.boss.level}레벨\n이 캐릭터에 붙이기: poe use <캐릭터> {s.name}'),
-    'advice run': Cmd(_advice_args, _advice, lambda d: need('advisor', 'commands').COMMANDS['advice'].text(d)),
     'pc install': Cmd(none, _install, lambda s: need('pc', 'commands').status_text(s)),
     'status':Cmd(_status_args, _status, _lines),
     'check': Cmd(_check_args, _check, _lines),

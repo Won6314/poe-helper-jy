@@ -12,7 +12,7 @@ from datetime import timedelta, timezone
 
 from app import base
 from app.base import ToolError, dto
-from app.contracts import (SLOT_KO, CharacterSummary, Death, DeathcapConfig, Diagnosis, IslePlans, NextSteps, OverlayCard, Panel, RunePrices, SlotCard, TreeMarks, Verdict)
+from app.contracts import (SLOT_KO, CharacterSummary, Death, DeathcapConfig, IslePlans, NextSteps, OverlayCard, Panel, RunePrices, SlotCard, TreeMarks, Verdict)
 from app.pc import link
 from app.pc.shapes import (OUT, ContentFile, IsleFile, JudgeLink, JudgeView, OverlayFile, OverlaySlot, PaperSlot, RequestDone, WindowHeader, WindowView)
 
@@ -36,7 +36,6 @@ class Window:                     # 도우미 창의 재료
     paper: tuple[PaperSlot, ...]  # lines에 옵션이 모두 있고 card는 비어 있다
     cards: dict[str, SlotCard]
     judge: JudgeView | None
-    advice: Diagnosis | None
     rune_prices: RunePrices | None
     done: dict[str, RequestDone]
 
@@ -51,7 +50,7 @@ class Screen:
     down_at: float | None         # 끊긴 것을 안 때(유닉스 초). 이어져 있거나 모르면 None
 
 
-EMPTY = Screen(1, {}, Window(False, None, (), {}, None, None, None, {}), None, {}, None)
+EMPTY = Screen(1, {}, Window(False, None, (), {}, None, None, {}), None, {}, None)
 
 
 def _path() -> str:
@@ -99,7 +98,7 @@ def _paper(p: PaperSlot, card: SlotCard | None) -> PaperSlot:
 def window_view(s: Screen) -> WindowView:
     w = s.window
     head = w.header or WindowHeader("", "", False, (None,) * 4, (), "Ctrl+`")
-    return WindowView(2, str(int(time.time() * 1000)), base.now(), replace(head, game_on=w.game_on), tuple(_paper(p, w.cards.get(p.slot)) for p in w.paper), w.judge, w.advice, w.rune_prices, w.done)
+    return WindowView(2, str(int(time.time() * 1000)), base.now(), replace(head, game_on=w.game_on), tuple(_paper(p, w.cards.get(p.slot)) for p in w.paper), w.judge, None, w.rune_prices, w.done)
 
 
 def _saved(name: str):
@@ -250,7 +249,7 @@ def _judge_view(v: Verdict) -> JudgeView:
     return JudgeView(v.title, v.at, v.lines, v.tiles, v.extra, tuple(reversed(list(links.values()))), v.card)
 
 
-def show(what: OverlayCard | CharacterSummary | Verdict | Diagnosis | NextSteps | TreeMarks | SlotCard | RunePrices | Death | DeathcapConfig) -> bool:
+def show(what: OverlayCard | CharacterSummary | Verdict | NextSteps | TreeMarks | SlotCard | RunePrices | Death | DeathcapConfig) -> bool:
     if isinstance(what, OverlayCard):
         return _put_slot(what.slot, what.title, what.lines, what.tiles, what.ttl_sec)
     if isinstance(what, NextSteps):
@@ -265,8 +264,6 @@ def show(what: OverlayCard | CharacterSummary | Verdict | Diagnosis | NextSteps 
         return _summary(what)
     if isinstance(what, SlotCard):
         change(lambda s: replace(s, window=replace(s.window, cards={**s.window.cards, what.slot: what})))
-    elif isinstance(what, Diagnosis):
-        set_window(advice=what)
     elif isinstance(what, RunePrices):
         set_window(rune_prices=what)
     else:

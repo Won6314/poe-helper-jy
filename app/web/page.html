@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>PoE2 도우미</title>
+<style nonce="{{nonce}}">
+:root { color-scheme: dark; --bg: #14151a; --card: #1e2028; --line: #343743; --text: #e8e6e1; --dim: #a3a5ae; --good: #7fd48a; --bad: #f08a7c; --accent: #e8c26a; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+main { max-width: 880px; margin: 0 auto; padding: 20px 16px 60px; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 17px; margin: 0 0 6px; }
+p { margin: 0 0 8px; }
+.dim { color: var(--dim); }
+.good { color: var(--good); }
+.bad { color: var(--bad); }
+.accent { color: var(--accent); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.between { justify-content: space-between; margin-bottom: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+.paste { border: 2px dashed var(--accent); text-align: center; padding: 20px 16px; }
+.paste b { font-size: 19px; }
+kbd { background: #2c2f3a; border: 1px solid #4a4e5c; border-radius: 5px; padding: 1px 8px; font: inherit; }
+button, .button { background: #2f3340; color: var(--text); border: 1px solid #4a4e5c; border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; text-decoration: none; display: inline-block; }
+button:hover, .button:hover { background: #3b4050; }
+button:focus-visible, .button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.main { background: var(--accent); border-color: var(--accent); color: #1b1a16; font-weight: bold; }
+button:disabled { opacity: .5; cursor: default; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--dim); flex: 1 1 150px; }
+input { background: #15171d; color: var(--text); border: 1px solid #4a4e5c; border-radius: 8px; padding: 8px 10px; font: inherit; width: 100%; }
+form.row { align-items: flex-end; }
+.lines p { font-size: 18px; margin-bottom: 4px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; color: var(--dim); margin: 8px 0 0; }
+.item { border-top: 1px solid var(--line); padding: 8px 0; }
+.item pre { margin: 0 0 6px; color: var(--text); }
+img { max-width: 100%; border-radius: 8px; margin-top: 10px; display: block; }
+.card .row { margin-top: 10px; }
+.door { max-width: 360px; margin: 12vh auto 0; }
+.door form { display: grid; gap: 12px; margin-top: 12px; }
+[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+<!--[문]-->
+<section class="card door">
+  <h1>PoE2 도우미</h1>
+  <form id="door">
+    <label>비밀번호
+      <input id="word" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" autofocus>
+    </label>
+    <button class="main">들어가기</button>
+    <p id="said" class="bad" role="alert"></p>
+  </form>
+</section>
+<!--[/문]-->
+<!--[안]-->
+<div class="row between">
+  <h1>PoE2 도우미</h1>
+  <div class="row"><span id="left" class="dim"></span><button id="off">끄기</button></div>
+</div>
+<section class="card paste">
+  <p><b>게임에서 아이템에 마우스를 올리고 <kbd>Ctrl</kbd>+<kbd>C</kbd>, 여기서 <kbd>Ctrl</kbd>+<kbd>V</kbd></b></p>
+  <p class="dim">팔지, 낄지, 값이 얼마인지 나옵니다. 바알 사원은 사원 화면에서 <kbd>Print Screen</kbd>을 누르고 여기서 <kbd>Ctrl</kbd>+<kbd>V</kbd>.</p>
+</section>
+<section class="card">
+  <form id="find" class="row">
+    <label>베이스나 부위<input name="what" list="parts" maxlength="60" placeholder="반지, 자수정 반지" autocomplete="off"></label>
+    <label>있어야 하는 옵션<input name="need" maxlength="200" placeholder="생명100 번저30" autocomplete="off"></label>
+    <label>최대 값(엑잘티드)<input name="max" maxlength="12" inputmode="decimal" placeholder="안 적어도 됩니다" autocomplete="off"></label>
+    <button>매물 찾기</button>
+  </form>
+  <datalist id="parts">{{parts}}</datalist>
+  <form id="price" class="row">
+    <label>재료 이름<input name="name" maxlength="60" placeholder="신성한 오브" autocomplete="off"></label>
+    <button>시세 보기</button>
+  </form>
+  <div class="row">
+    <button id="next">다음 특성</button>
+    <button id="refresh">내 캐릭터 새로 받기</button>
+    <button id="login">게임 로그인</button>
+  </div>
+  <p class="dim">낄지는 이 캐릭터로 봅니다: <span id="who">…</span></p>
+  <p class="dim" id="logged"></p>
+</section>
+<div id="out" aria-live="polite"></div>
+<!--[/안]-->
+</main>
+<script nonce="{{nonce}}">
+'use strict';
+const $ = id => document.getElementById(id);
+const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+async function send(path, body, raw) {
+  let r;
+  try {
+    r = await fetch(path, {method: 'POST', headers: {'X-Poe2-Web': '1', 'Content-Type': raw ? 'application/octet-stream' : 'application/json'}, body: raw ? body : JSON.stringify(body || {})});
+  } catch (e) { return {error: '화면이 꺼졌거나 인터넷이 끊겼습니다'}; }
+  if (r.status === 401) { location.reload(); return {error: '비밀번호를 새로 받아 주세요'}; }
+  try { return await r.json(); } catch (e) { return {error: '화면이 꺼졌거나 답이 너무 늦습니다. 다시 해 주세요'}; }
+}
+</script>
+<!--[문]-->
+<script nonce="{{nonce}}">
+$('door').addEventListener('submit', async e => {
+  e.preventDefault();
+  const a = await send('/in', {password: $('word').value});
+  if (a.error) { $('said').textContent = a.error; $('word').select(); } else location.reload();
+});
+</script>
+<!--[/문]-->
+<!--[안]-->
+<script nonce="{{nonce}}">
+const TONES = ['good', 'bad', 'dim', 'accent'];
+const SAFE = /^https:\/\/(poe\.kakaogames\.com|www\.pathofexile\.com)\//;
+let until = 0, off = false;
+
+function link(label, url) {
+  const a = make('a', 'button', label);
+  if (SAFE.test(url)) { a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+  return a;
+}
+function show(card, a) {
+  card.replaceChildren(make('h2', a.error ? 'bad' : '', a.error ? '안 됐습니다' : a.title));
+  if (a.error) { card.append(make('p', '', a.error)); return; }
+  const lines = make('div', 'lines');
+  for (const x of a.lines || []) lines.append(make('p', TONES.includes(x.tone) ? x.tone : '', x.text));
+  card.append(lines);
+  if (typeof a.image === 'string' && a.image.startsWith('data:image/jpeg;base64,')) { const i = make('img'); i.alt = '놓을 순서를 번호로 그린 사원 화면'; i.src = a.image; card.append(i); }
+  if (a.more) card.append(make('pre', '', a.more));
+  for (const x of a.items || []) { const d = make('div', 'item'); d.append(make('pre', '', x.text)); if (x.url) d.append(link('거래소에서 보기', x.url)); card.append(d); }
+  if ((a.links || []).length) { const r = make('div', 'row'); for (const x of a.links) r.append(link((a.items || []).length ? '거래소에서 모두 보기' : x.label, x.url)); card.append(r); }
+}
+async function work(what, path, body, raw) {
+  const card = make('section', 'card'), at = Date.now();
+  card.append(make('h2', 'accent', what));
+  const said = make('p', 'dim', '재는 중…');
+  card.append(said);
+  $('out').prepend(card);
+  while ($('out').children.length > 30) $('out').lastChild.remove();
+  const tick = setInterval(() => { said.textContent = `재는 중… ${Math.round((Date.now() - at) / 1000)}초`; }, 1000);
+  const a = await send(path, body, raw);
+  clearInterval(tick);
+  show(card, a);
+  if (a.then === '/refresh') await work('내 캐릭터 새로 받기', '/refresh');
+  if (path !== "/find" && path !== "/price") state();
+}
+function left() {
+  if (off) return;
+  const m = Math.ceil((until - Date.now()) / 60000);
+  $('left').textContent = m > 0 ? `남은 시간 ${m >= 60 ? Math.floor(m / 60) + '시간 ' : ''}${m % 60}분` : '시간이 다 됐습니다';
+}
+async function state() {
+  if (off) return;
+  const a = await send('/state');
+  if (a.error) { $('left').textContent = a.error; return; }
+  until = Date.now() + a.left * 1000;
+  $('who').textContent = a.who;
+  $("logged").textContent = a.login ? "로그인됨. 끄면 로그인은 지워집니다" : "로그인하면 레어 아이템의 값까지 찾고, 지금 낀 장비로 새로 받을 수 있습니다";
+  left();
+}
+document.addEventListener('paste', e => {
+  if (off) return;
+  const d = e.clipboardData, text = d.getData('text/plain'), typing = e.target instanceof HTMLInputElement;
+  const mine = /(아이템 종류|아이템 희귀도|Item Class|Rarity)\s*:/.test(text) || /^\s*http:\/\/localhost/.test(text);
+  const shot = [...d.items].find(i => i.kind === 'file' && i.type.startsWith('image/'));
+  if (!mine && shot) {
+    e.preventDefault();
+    const f = shot.getAsFile();
+    if (f.size > 15 * 1024 * 1024) { const card = make('section', 'card'); show(card, {error: '그림이 너무 큽니다. 15MB까지 됩니다'}); $('out').prepend(card); }
+    else work('바알 사원', '/temple', f, true);
+  } else if (mine || (!typing && text.trim())) {
+    e.preventDefault();
+    work(/^\s*http:\/\/localhost/.test(text) ? '로그인 마무리' : '아이템', '/paste', {text});
+  }
+});
+for (const [id, what] of [['find', '매물 찾기'], ['price', '시세']]) $(id).addEventListener('submit', e => {
+  e.preventDefault();
+  work(what, '/' + id, Object.fromEntries(new FormData(e.target)));
+});
+for (const [id, what] of [['next', '다음 특성'], ['refresh', '내 캐릭터 새로 받기'], ['login', '게임 로그인']]) $(id).addEventListener('click', () => work(what, '/' + id));
+$('off').addEventListener('click', async () => {
+  if (!confirm('화면을 끌까요? 다시 쓰려면 집의 AI에게 새로 켜 달라고 해야 합니다.')) return;
+  const a = await send('/off');
+  off = !a.error;
+  $('left').textContent = a.error || '껐습니다. 이 창을 닫아도 됩니다';
+});
+state();
+setInterval(left, 15000);
+setInterval(state, 120000);
+</script>
+<!--[/안]-->
+</body>
+</html>

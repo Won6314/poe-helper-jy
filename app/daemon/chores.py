@@ -1,4 +1,4 @@
-"""느린 일 줄: 받기, 다시 재기, 트리, 옵션 점수와 카드, 사망, 조언, 때마다 하는 일. 급한 것부터 하나씩 한다."""
+"""느린 일 줄: 받기, 다시 재기, 트리, 옵션 점수와 카드, 사망, 때마다 하는 일. 급한 것부터 하나씩 한다."""
 from __future__ import annotations
 
 import datetime
@@ -15,7 +15,6 @@ from .lines import Line
 
 NODE_QUIET_SEC = 20          # 마지막 노드에서 이만큼 잠잠하면 받는다
 REFRESH_GAP_SEC = 60         # character.refresh가 앞의 것을 그대로 주는 동안
-ADVICE_SEC = 25 * 60
 OLD_DEATH_SEC = 120          # 이보다 지난 사망(끊긴 동안의 줄)은 화면에 알리지 않고 지금 값도 붙이지 않는다
 RETRY_SEC = 600
 
@@ -35,7 +34,7 @@ class Chores:
     def __init__(self, show, resend, report, send: bool):
         self.show, self.resend, self.report, self.send = show, resend, report, send
         self.line = Line("느린 일", report)
-        self.todo: queue.Queue = queue.Queue()       # 급한 일: 이어짐, 사망, 조언 단추
+        self.todo: queue.Queue = queue.Queue()       # 급한 일: 이어짐, 사망
         self.lock = threading.Lock()
         self.want: tuple[float, float, str] | None = None      # 받기: (언제, 이 뒤에 받은 것이어야 함, 까닭)
         self.xml: str | None = None
@@ -43,9 +42,8 @@ class Chores:
         self.summary: CharacterSummary | None = None
         self.slots: list[str] = []                   # 점수를 재고 카드를 만들 칸
         self.prices_at: str | None = None
-        self.jobs: list[tuple] = []                  # 뒤에서 도는 것: (이름, Job, 끝낼 때, 답을 받을 곳, 실패를 받을 곳)
+        self.jobs: list[tuple] = []                  # 뒤에서 도는 것: (이름, Job, 끝낼 때)
         self.refit: list[str] = []
-        self.advice_at = 0.0
         self.clock = [
             Every("시세", 600, "always", self._prices),                 # ninja가 6시간이 지났을 때만 새로 받는다. 손으로 받은 것도 여기서 안다
             Every("지우기", 86400, "always", self._clean),
@@ -55,7 +53,6 @@ class Chores:
         ]
         if send:                                 # 옛 데몬 옆에서 돌 때는 바깥에 묻지 않는다. 계정과 거래소의 한도를 함께 쓴다
             self.clock += [
-                Every("조언", 60, "game", self._advice),
                 Every("필터 새 판", 86400, "game", self._filter_news),
                 Every("판 것", 6 * 3600, "game", self._sales),
             ]
@@ -117,9 +114,6 @@ class Chores:
         elif e.kind in ("game_on", "level") or e.kind == "area" and town:
             self.ask_refresh("town" if e.kind == "area" else e.kind, now, now)
 
-    def advice_asked(self, request: str | None) -> None:
-        self.todo.put(("조언 단추", self._advice_asked, (request,)))
-
     def ask_refresh(self, why: str, at: float, since: float, only_if_none: bool = False) -> None:
         with self.lock:
             if self.send and not (only_if_none and self.want):
@@ -168,8 +162,6 @@ class Chores:
         if changed:
             new = [k for k, item in s.gear.items() if before is None or before.gear.get(k) != item]
             self.slots = new + [k for k in s.gear if k not in new]
-            if before is not None and (new or set(before.gear) - set(s.gear)):
-                self.advice_at = 0.0
 
     def _tree(self) -> None:
         self.line.run("다음에 찍을 것", lambda: self.show(base.fresh("tree", "next")))
@@ -196,36 +188,6 @@ class Chores:
     def _death_shots(self) -> None:
         for d in live.pull_deaths():
             self.show(d)
-
-    def _state(self):
-        """조언에 넘길 게임 상태. 게임 로그에는 레벨업 줄이 빠질 때가 있어 캐릭터 파일의 레벨을 함께 준다."""
-        return live.state(at_least=self.summary.level if self.summary else None)
-
-    # ---- 조언 (A11) ----
-    def _advice(self) -> None:
-        if time.time() < self.advice_at or any(j[0] == "조언" for j in self.jobs):
-            return
-        self.advice_at = time.time() + ADVICE_SEC
-
-        def got(d):
-            if d is None:
-                return
-            due = stamp(d.tried_at) + ADVICE_SEC       # 앞의 것이 왔으면 25분이 차는 때 다시 묻는다
-            if due > time.time():
-                self.advice_at = due
-            self.show(d)
-        self._later("조언", base.spawn("advisor", "run", self._state()), 180, got, None)
-
-    def _advice_asked(self, request: str | None) -> None:
-        def done(ok: bool, msg: str) -> None:
-            if request and self.send:
-                pc.done(request, ok, msg)
-
-        def got(d):
-            if d is not None:
-                self.show(d)
-            done(d is not None and not d.error, (d.error if d is not None else "답이 없음") or "새 조언을 받았습니다")
-        self._later("조언", base.spawn("advisor", "run", self._state(), force=True), 180, got, lambda e: done(False, getattr(e, "say", None) or str(e)))
 
     # ---- 때마다 ----
     def _warm(self) -> None:
@@ -269,31 +231,24 @@ class Chores:
         base.fresh("ledger", "sync_sales", timeout_s=180)
 
     # ---- 뒤에서 도는 것 ----
-    def _later(self, what: str, job, sec: float, got, failed) -> None:
-        self.jobs.append((what, job, time.time() + sec, got, failed))
+    def _later(self, what: str, job, sec: float) -> None:
+        self.jobs.append((what, job, time.time() + sec))
 
     def _poll(self) -> None:
         if self.refit and not any(j[0] == "다시 재기" for j in self.jobs):       # A13. 몇 분이 걸려 한 번에 하나
-            self.line.run("다시 재기", lambda c: self._later("다시 재기", base.spawn("value", "retrain", c), 1800, None, None), self.refit.pop(0))
+            self.line.run("다시 재기", lambda c: self._later("다시 재기", base.spawn("value", "retrain", c), 1800), self.refit.pop(0))
         for j in list(self.jobs):
-            what, job, end, got, failed = j
+            what, job, end = j
             if not job.done() and time.time() < end:
                 continue
             self.jobs.remove(j)
-            self.line.run(what, self._finish, job, got, failed)
+            self.line.run(what, self._finish, job)
 
-    def _finish(self, job, got, failed) -> None:
-        try:
-            if not job.done():
-                job.kill()
-                raise ToolError("busy", "시간 안에 끝나지 않음")
-            answer = job.result()
-        except Exception as e:
-            if failed:
-                failed(e)
-            raise
-        if got:
-            got(answer)
+    def _finish(self, job) -> None:
+        if not job.done():
+            job.kill()
+            raise ToolError("busy", "시간 안에 끝나지 않음")
+        job.result()
 
     def stop(self) -> None:
         for _, job, *_ in self.jobs:

@@ -1,6 +1,7 @@
 """거래소 한도를 세는 하나뿐인 곳. 보내기 전에 자리를 잡고(reserve), 답의 머리말로 맞춘다(after).
 
-기록은 원래 폴더의 helper-autosave/ratelimit.json 하나이고 사본, 옛 코드, 데몬이 모두 함께 쓴다. 그래서 파일의 모양과 잠금(ratelimit.lock)은 옛 helper/kakao.py의 것 그대로다.
+기록은 원래 폴더의 helper-autosave/limit/ratelimit.json 하나이고 사본, 데몬, 웹 화면(app/web)이 모두 함께 쓴다. 파일의 모양과 잠금(ratelimit.lock)은 옛 helper/kakao.py의 것 그대로다.
+폴더가 따로인 까닭: 웹 화면은 도커 안에서 돌고 이 폴더만 쓰기로 붙인다. 적을 때마다 파일을 갈아 끼우므로 파일 하나만 붙이면 바깥과 이어지지 않는다.
 POE_VAR로 폴더를 옮겨도 이것은 안 옮긴다. 실제로 나가는 요청의 수이기 때문이다.
 규칙은 [횟수, 구간 초, 넘으면 막히는 초]이고 답의 머리말(x-rate-limit-*)이 오면 그것으로 바뀐다.
 """
@@ -9,7 +10,7 @@ from app import base
 from app.base import ToolError
 from app.contracts import LimitState
 
-DIR = base.home('helper', 'helper-autosave')
+HOME = base.home('helper', 'helper-autosave')
 KST = datetime.timezone(datetime.timedelta(hours=9))
 RULES = {
     'search': [[5, 10, 60], [15, 60, 300], [30, 300, 1800], [600, 21600, 3600]],
@@ -63,11 +64,39 @@ def merge(hits, state, now):
 
 # ---- 기록 ----
 
+def limit_folder() -> str:
+    """기록이 든 폴더. 12-29까지는 helper-autosave 바로 아래였고, 거기만 있으면 옛 잠금을 쥔 채 한 번 옮긴다.
+    사본에서는 옮기지 않고 있는 자리를 쓴다. 원래 폴더의 데몬이 아직 옛 코드일 수 있다"""
+    new, name = os.path.join(HOME, 'limit'), 'ratelimit.json'
+    if os.path.exists(os.path.join(new, name)):
+        return new
+    if base.is_copy():
+        return HOME
+    os.makedirs(new, exist_ok=True)
+    if os.path.exists(os.path.join(HOME, name)):
+        with open(os.path.join(HOME, 'ratelimit.lock'), 'a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not os.path.exists(os.path.join(new, name)) and os.path.exists(os.path.join(HOME, name)):
+                os.replace(os.path.join(HOME, name), os.path.join(new, name))
+    return new
+
+
+@contextlib.contextmanager
+def _locked():
+    """기록의 폴더를 쥔다. 기다리는 사이에 옮겨졌으면 새 자리를 다시 쥔다"""
+    while True:
+        at = limit_folder()
+        with open(os.path.join(at, 'ratelimit.lock'), 'a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if limit_folder() == at:
+                yield at
+                return
+
+
 @contextlib.contextmanager
 def _state(save=True):
-    path = os.path.join(DIR, 'ratelimit.json')
-    with open(os.path.join(DIR, 'ratelimit.lock'), 'a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with _locked() as at:
+        path = os.path.join(at, 'ratelimit.json')
         try:
             with open(path, encoding='utf-8') as f:
                 st = json.load(f)

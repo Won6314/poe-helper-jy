@@ -321,7 +321,6 @@ class PickupRule:                 # 무엇을 줍나
 class UserSetting:                # 사용자가 정하는 값은 모두 여기 있다
     v: int                        # 1
     name: str                     # "내빌드"
-    purpose: str                  # 빌드가 무엇을 하려는지(조언에 준다). 지금의 build_goal.md
     boss: TargetPick
     mob: TargetPick
     rules: MeasureRules
@@ -535,7 +534,7 @@ class ModWeight:                  # 하나를 붙이거나 뺐을 때 나에게 
     gain_pct: float               # ScoreRule.wear의 합이 오른 %
     cond: str
 
-# character → pc, advisor, cli
+# character → pc, cli
 @dataclass(frozen=True)
 class CharacterSummary:
     character: str
@@ -547,7 +546,7 @@ class CharacterSummary:
     now: Measurement
     warnings: tuple[str, ...]     # 상한에 모자란 저항, 요구 능력치 미달
     label: str                    # MeasureSetup.label. 어떤 적과 조건으로 잰 값인가
-    setting: str                  # 잴 때 쓴 유저세팅의 이름. advisor가 그 세팅의 purpose를 쓴다
+    setting: str                  # 잴 때 쓴 유저세팅의 이름
 
 @dataclass(frozen=True)
 class SkillInfo:
@@ -1160,15 +1159,14 @@ class TreeMarks:
 # pc → live, daemon
 @dataclass(frozen=True)
 class PcMessage:
-    f: Literal["log", "clip", "advice", "isle", "beat", "hello", "lost"]  # advice = 창의 [Sonnet 진단]. isle = 지도 엔진이 폭약 자리를 청함. lost = 끊김, 늘 마지막에 온다
+    f: Literal["log", "clip", "isle", "beat", "hello", "lost"]  # isle = 지도 엔진이 폭약 자리를 청함. lost = 끊김, 늘 마지막에 온다
     o: int | None                 # log일 때: 여기까지 읽었다(바이트)
-    ts: str | None                # clip과 advice가 생긴 때
+    ts: str | None                # clip과 isle이 생긴 때
     t: str | None                 # log의 줄, clip의 아이템 글
-    id: str | None                # advice일 때: 요청 번호. pc.done에 돌려준다
     game: bool | None             # beat일 때: 게임이 켜졌나
     isle: IsleAsk | None          # isle일 때: 청한 것. 데몬이 content.isle_ask에 넘긴다
 
-# live → daemon, content, advisor, cli · helper-autosave/live.json
+# live → daemon, content, cli · helper-autosave/live.json
 @dataclass(frozen=True)
 class LiveState:
     v: int                        # 1
@@ -1381,7 +1379,7 @@ class RunePrices:
     rows: tuple[RuneReward, ...]
 
 
-# -------- 5.10 장부, 조언, 필터, 위키, 도구 --------
+# -------- 5.10 장부, 필터, 위키, 도구 --------
 
 @dataclass(frozen=True)
 class LedgerMoney:
@@ -1437,25 +1435,6 @@ class LedgerSummary:
     sold_avg_div: float | None    # 판 값의 평균. 셀 것이 없으면 None
     sold_vs_asked: float | None   # 판 값 ÷ 권한 값. 견줄 것이 없으면 None
 
-@dataclass(frozen=True)
-class SlotAdvice:
-    status: Literal["good", "upgrade", "fix"]     # 목표 수준 / 바꾸면 좋아짐 / 꼭 고칠 문제
-    gap: str
-    recommend: str
-    target: tuple[str, ...]
-
-# advisor → pc, cli · advisor.json
-@dataclass(frozen=True)
-class Diagnosis:
-    v: int                        # 1
-    at: str | None                # 마지막으로 성공한 때. 없으면 None
-    tried_at: str
-    basis: str                    # 물을 때 준 것의 해시. 같으면 다시 묻지 않는다
-    overall: str
-    priorities: tuple[Slot, ...]  # 셋까지
-    slots: dict[Slot, SlotAdvice] # 답에 없는 칸은 빠진다
-    error: str | None             # 마지막 시도의 실패
-
 # filter → cli · filter/state.json
 @dataclass(frozen=True)
 class FilterState:
@@ -1490,6 +1469,18 @@ class WikiTopic:
     book: Literal["게임", "내 빌드"]
     text: str
     facts: tuple[WikiFact, ...]
+
+# web → cli
+@dataclass(frozen=True)
+class WebState:                   # 피시방용 웹 화면이 켜져 있나
+    v: int                        # 1
+    on: bool
+    already: bool                 # 켜려고 했는데 이미 켜져 있었다
+    tunnel: bool                  # 거짓 = 이 컴퓨터에서만 여는 시험(--no-tunnel)
+    url: str | None               # 들어갈 주소. 꺼져 있으면 None
+    until: str | None             # 저절로 꺼지는 때
+    entered_at: str | None        # 비밀번호로 들어온 때. 아직이면 None
+    password: str | None          # 방금 낸 비밀번호. 켤 때와 새로 낼 때만 있고 어디에도 저장하지 않는다
 
 # 모든 모듈 → cli status
 @dataclass(frozen=True)

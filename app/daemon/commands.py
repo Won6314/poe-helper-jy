@@ -15,7 +15,7 @@ def _none(p):
 
 
 def _run_args(p):
-    p.add_argument("--no-send", action="store_true", help="옛 데몬 옆에서 읽고 판정만 한다. 게임 PC에 아무것도 보내지 않고, 캐릭터·조언·판 것·필터를 저절로 받지 않는다")
+    p.add_argument("--no-send", action="store_true", help="옛 데몬 옆에서 읽고 판정만 한다. 게임 PC에 아무것도 보내지 않고, 캐릭터·판 것·필터를 저절로 받지 않는다")
 
 
 def _text(s) -> str:

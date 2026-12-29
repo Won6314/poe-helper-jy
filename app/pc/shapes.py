@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from app.contracts import (CardLine, DeathcapConfig, Diagnosis, IsleAsk, Panel, PanelPress, Rarity, RunePrices, Slot, SlotCard, Tile, TreeMarks)
+from app.contracts import (CardLine, DeathcapConfig, IsleAsk, Panel, PanelPress, Rarity, RunePrices, Slot, SlotCard, Tile, TreeMarks)
 
 
 # -------- 서버 → 게임 PC --------
@@ -77,7 +77,7 @@ class WindowView:
     header: WindowHeader
     paper: tuple[PaperSlot, ...]  # 15칸. 캐릭터를 아직 못 받았으면 ()
     judge: JudgeView | None
-    advice: Diagnosis | None
+    advice: str | None            # 늘 None. 조언은 없앴다(12-29). 칸이 없으면 그 전에 깔린 창이 '판이 다르다'며 파일을 통째로 안 받는다(wire.ps1의 Dto-Wrong)
     rune_prices: RunePrices | None
     done: dict[str, RequestDone]  # PcRequest.id → 결과. 최근 20개
 
@@ -109,7 +109,7 @@ class ClipLine:
 class PcRequest:
     id: str
     ts: str
-    kind: Literal["content", "advisor_run", "isle"]
+    kind: Literal["content", "isle"]
     press: PanelPress | None      # content일 때만
     ask: IsleAsk | None           # isle일 때만. 지도 엔진의 /ask가 준 글 그대로
 

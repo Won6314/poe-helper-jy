@@ -1,5 +1,6 @@
 """setting의 함수. 세팅 하나가 setting-<이름>.json 하나다."""
 import dataclasses, hashlib, json, os, re
+from typing import Any
 
 from app import base, gamedata
 from app.base import ToolError, dto
@@ -37,7 +38,9 @@ def get(name: str = MINE, put: dict | None = None) -> UserSetting:
         raise ToolError('not_set', f'유저세팅이 없습니다: {name}. 있는 것: {", ".join(names()) or "없음"}',
                         f'{base.home("setup.sh")}를 돌리면 빈 세팅이 생긴다' if name == MINE else f'poe setting draft {name} "<스킬@세트>"')
     with open(f, encoding='utf-8') as h:
-        s = dto.load(UserSetting, h.read())
+        d = dto.load(dict[str, Any], h.read())
+    d.pop('purpose', None)      # 없앤 칸(12-29). 옛 파일에 남아 있으면 버리고, 다음에 저장할 때 빠진다
+    s = dto.build(UserSetting, d)
     for where, value in (put or {}).items():
         s = _change(s, where, value)
     if put:
@@ -167,7 +170,7 @@ def draft(name: str, skills: list[str], sheet: BuildSheet) -> UserSetting:
     results += [ResultRule(k, 's1', v, ko, False) for k, v, ko in (*LIFE, *SHEET)]
     rules = MeasureRules(always={'misc_buffMode': 'EFFECTIVE', 'DisableEHPGainOnBlock': True}, groups={}, off_slots=('Flask', 'Charm'), toggles={}, res_penalty=mine.rules.res_penalty,
                          scenes=tuple(scenes), results=tuple(results), lines=(), swaps=(), fixes=(), assume=ASSUME)
-    s = dataclasses.replace(mine, name=name, purpose='', rules=rules, goals={},
+    s = dataclasses.replace(mine, name=name, rules=rules, goals={},
                             score=ScoreRule(rows=rows, wear=(), wear_min_pct=mine.score.wear_min_pct, keep_res=mine.score.keep_res, belt_charms=0, carry=mine.score.carry),
                             tree=TreeRule(raise_keys=(), floor={}, floor_abs={}, enough={}, weight={}, put={}, keep={}, ban=(), new_jewel='', passive_points=mine.tree.passive_points, set_points=mine.tree.set_points))
     with base.locked(_file(name)):

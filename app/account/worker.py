@@ -6,7 +6,7 @@
 GGG에 보내는 요청은 모두 PoB가 만든다. 출입증과 확인 코드는 화면, 명령줄, 기록에 내지 않는다.
 계정 폴더의 lock을 쥔 동안만 PoB가 떠 있다. 부른 쪽이 죽으면 표준 입력이 닫혀 스스로 끝난다.
 """
-import datetime, difflib, fcntl, json, os, re, signal, subprocess, sys, time, urllib.parse
+import datetime, difflib, errno, fcntl, json, os, re, signal, subprocess, sys, time, urllib.parse
 
 MODE, ENGINE, TOOLS, DIR = sys.argv[1:5]
 SRC = ENGINE + '/run/src'
@@ -171,6 +171,9 @@ class Pob:
                 os.unlink(SRC + '/poe_api_response.json')      # PoB가 남기는 마지막 답(캐릭터 정보)
             except FileNotFoundError:
                 pass
+            except OSError as e:
+                if e.errno != errno.EROFS:      # 엔진을 읽기 전용으로 붙인 곳(app/web의 도커)에서는 남지도 않는다
+                    raise
 
     def said(self):
         """PoB의 '가져오기' 칸에 뜨는 상태 글"""

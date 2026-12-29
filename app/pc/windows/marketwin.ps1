@@ -4,9 +4,7 @@
 # - A non-activating, topmost-while-shown tool window.
 # - Never activates itself: toggling uses Show() with ShowActivated=false (SW_SHOWNA) and SetWindowPos(TOPMOST, NOACTIVATE) only.
 #   New data only redraws the content; it never shows, raises or focuses the window.
-# - [Gear & advice] tab (12-19): a 5x4 paper doll of the 15 equipped slots (badge = Sonnet status, none before a diagnosis),
-#   and a detail panel for the clicked slot: equipped item, craft card and Sonnet "recommended change".
-#   [Sonnet diagnosis] (kind=advisor_run) appends req.jsonl; the server answers in market.json (done).
+# - [장비] tab (12-19): a 5x4 paper doll of the 15 equipped slots and a detail panel for the clicked slot: equipped item and craft card.
 # - Recent judgement: one "full list" button per search query, opened in the default browser (URL prefix checked).
 # - No login, cookies, purchases or chat sending. Names are prefixed mw* because PowerShell names are
 #   case-insensitive and helper.ps1 already uses $P, $S, $G, $win, ...
@@ -14,14 +12,12 @@ $MwPath = @{ market = Join-Path $Dir 'market.json'; req = Join-Path $Dir 'req.js
 $MW = @{ visible = $false; hotkey = 'Ctrl+`'; hotkeyOk = $false; tray = $false; shownId = $null; lastOpenAt = $null
          mtime = [DateTime]::MinValue; data = $null; flash = (New-Object System.Collections.ArrayList)
          dirtyPos = $false; posAt = [DateTime]::MinValue
-         urlPrefix = 'https://poe.kakaogames.com/trade2/search/poe2/'; pos = @{ x = 40; y = 120; w = 1380; h = 840 }; noRespSec = 90
+         urlPrefix = 'https://poe.kakaogames.com/trade2/search/poe2/'; pos = @{ x = 40; y = 120; w = 1380; h = 840 }
          tabs = @{}; tab = 'home'; homeSig = ''; lookAgain = [DateTime]::MinValue; prices = $null
          selected = $null; tiles = @{}
-         advAt = [DateTime]::MinValue; advPending = $null; advMsg = $null; advBtn = $null; advSent = 0; advCooldownSec = 60
          paperBox = $null; detail = $null }
 $MwDefaultPos = @{ x = 40; y = 120; w = 1380; h = 840 }
 $MwMin = @{ w = 1240; h = 740 }
-$MwStatus = @{ good = '양호'; upgrade = '개선'; fix = '주의' }
 # paper doll cells: slot -> row, column, row span (5 columns x 4 rows; row 3 = flasks and charms)
 $MwCell = @{ weapon1 = @(0, 0, 2); helmet = @(0, 2, 1); amulet = @(0, 3, 1); weapon2 = @(0, 4, 2)
              ring1 = @(1, 1, 1); body = @(1, 2, 1); ring2 = @(1, 3, 1)
@@ -37,7 +33,6 @@ $MwC = @{
   dim = (MW-Brush 255 170 176 186); good = (MW-Brush 255 120 220 140); bad = (MW-Brush 255 255 140 120)
   warn = (MW-Brush 255 255 210 90); accent = (MW-Brush 255 150 220 255); line = (MW-Brush 255 60 64 72)
   tile = (MW-Brush 255 32 35 41); tileSel = (MW-Brush 255 44 52 64)
-  bgGood = (MW-Brush 255 40 96 56); bgUpgrade = (MW-Brush 255 36 82 120); bgFix = (MW-Brush 255 128 52 40)
 }
 
 # ---- settings (settings.json keys market_hotkey, market_win, market_url_prefix; other keys are helper.ps1's) ----
@@ -114,7 +109,7 @@ function MW-Build {
   # tab strip (plain non-focusable buttons, not a TabControl, so focus behaves like the other buttons)
   $strip = New-Object System.Windows.Controls.StackPanel
   $strip.Orientation = 'Horizontal'; $strip.Margin = New-Object System.Windows.Thickness 10, 6, 10, 0
-  foreach ($t in @(@('home', '컨텐츠', '컨텐츠 시작과 화면 표시 켜고 끄기'), @('market', '장비·추천', '장비 15칸·칸별 약점·강화·Sonnet 추천 변경'),
+  foreach ($t in @(@('home', '컨텐츠', '컨텐츠 시작과 화면 표시 켜고 끄기'), @('market', '장비', '장비 15칸과 칸마다의 제작 카드'),
                    @('judge', '최근 판정', '마지막으로 복사한 아이템의 판정과 검색 링크'))) {
     $b = MW-Btn $t[1] $true $t[0] $t[2]
     $b.Margin = New-Object System.Windows.Thickness 0, 0, 4, 0; $b.FontSize = 14; $b.Padding = New-Object System.Windows.Thickness 14, 3, 14, 4
@@ -216,7 +211,7 @@ function MW-State {
   return @{ visible = [bool]$mwWin.IsVisible; hotkey = $MW.hotkey; hotkey_ok = [bool]$MW.hotkeyOk; tray = [bool]$MW.tray
             shown_id = $MW.shownId; last_open_at = $MW.lastOpenAt
             tab = $MW.tab
-            selected = $MW.selected; advisor_sent = $MW.advSent }
+            selected = $MW.selected }
 }
 
 # ---- ticks ----
@@ -232,13 +227,6 @@ function MW-FastTick {
     $f = $MW.flash[$i]
     if ($f.until -lt $now) { $f.tb.Text = ''; $MW.flash.RemoveAt($i) }
   }
-  # Sonnet diagnosis: no answer within 90 s -> give the button back
-  if ($MW.advPending -and ($now - $MW.advPending.sentAt).TotalSeconds -ge $MW.noRespSec) {
-    $MW.advPending = $null; $MW.advMsg = @{ text = '서버 응답 없음(연결 확인)'; until = $now.AddSeconds(10) }
-    if ($MW.data) { MW-RenderBody $MW.data }
-  }
-  # [Sonnet diagnosis] is disabled locally for 60 s after a press
-  if ($MW.advBtn -and -not $MW.advBtn.IsEnabled -and -not $MW.advPending -and ($now - $MW.advAt).TotalSeconds -ge $MW.advCooldownSec) { $MW.advBtn.IsEnabled = $true }
   CT-Guard { CT-Tick }
   # save position 1 s after the last move/resize
   if ($MW.dirtyPos -and ($now - $MW.posAt).TotalSeconds -ge 1) { $MW.dirtyPos = $false; MW-SavePos }
@@ -252,25 +240,9 @@ function MW-FileTick {
   $MW.mtime = $mt
   if ($d -is [bool] -or $d.id -eq $MW.shownId) { return }
   $MW.data = $d; $MW.prices = Ocr-Prices $d.rune_prices
-  MW-ApplyAnswers $d
   MW-Render $d
   $MW.shownId = [string]$d.id
   Write-State
-}
-
-function MW-Answer($d, [string]$id) {
-  if (-not $d.done -or -not $id) { return $null }
-  $pp = $d.done.PSObject.Properties[$id]
-  if ($pp) { return $pp.Value }
-  return $null
-}
-
-function MW-ApplyAnswers($d) {
-  # the answer (done) of [Sonnet diagnosis]
-  if ($MW.advPending) {
-    $ans = MW-Answer $d ($MW.advPending.id)
-    if ($ans) { $MW.advPending = $null; $MW.advMsg = @{ text = [string]$ans.msg; until = [DateTime]::UtcNow.AddSeconds(8) } }
-  }
 }
 
 # ---- drawing helpers ----
@@ -317,58 +289,14 @@ function MW-Section([string]$text) {
   return $tb
 }
 
-function MW-Badge([string]$status) {
-  $bd = New-Object System.Windows.Controls.Border
-  $bd.CornerRadius = New-Object System.Windows.CornerRadius 3
-  $bd.Padding = New-Object System.Windows.Thickness 5, 0, 5, 1
-  $bd.VerticalAlignment = 'Center'
-  $bg = $MwC.bgGood
-  if ($status -eq 'upgrade') { $bg = $MwC.bgUpgrade } elseif ($status -eq 'fix') { $bg = $MwC.bgFix }
-  $bd.Background = $bg
-  $lab = $MwStatus[$status]; if (-not $lab) { $lab = $status; $bd.Visibility = 'Collapsed' }
-  $bd.Child = (MW-Tb $lab $MwC.text 11 'SemiBold')
-  return $bd
-}
-
-function MW-FlashTb($msg) {
-  # a status text that clears itself (MW.flash) when $msg = @{ text; until } is still current
-  $tb = MW-Tb '' $MwC.accent 11
-  $tb.Margin = New-Object System.Windows.Thickness 8, 0, 0, 0
-  if ($msg -and $msg.until -gt [DateTime]::UtcNow) { $tb.Text = [string]$msg.text; [void]$MW.flash.Add(@{ tb = $tb; until = $msg.until }) }
-  return $tb
-}
-
-# ---- data lookups (market.json: header, paper[15], judge, advice, rune_prices, done) ----
+# ---- data lookups (market.json: header, paper[15], judge, rune_prices; advice (always null) and done are not read) ----
 function MW-Paper($d, [string]$slot) { foreach ($p in @($d.paper)) { if ($null -ne $p -and [string]$p.slot -eq $slot) { return $p } }; return $null }
-
-function MW-AdvSlot($d, [string]$slot) {
-  if ($null -eq $d.advice -or $null -eq $d.advice.slots) { return $null }
-  $pp = $d.advice.slots.PSObject.Properties[$slot]
-  if ($pp) { return $pp.Value }
-  return $null
-}
 
 function MW-GearName($p) { return (@($p.name, $p.base) | Where-Object { $_ } | Select-Object -Unique) -join ' · ' }
 
-function MW-SlotStatus($p, $d) {
-  # badge: what Sonnet said of the slot, '' when it said nothing
-  $a = MW-AdvSlot $d ([string]$p.slot)
-  if ($a -and $a.status) { return [string]$a.status }
-  return ''
-}
-
-function MW-SlotLine($p, $d) {
-  $a = MW-AdvSlot $d ([string]$p.slot)
-  if ($a -and $a.gap) { return [string]$a.gap }
-  return ''
-}
-
 function MW-CurSlot($d) {
-  # selected slot; default = Sonnet's first priority -> helmet
+  # selected slot; default = helmet
   if ($MW.selected -and (MW-Paper $d $MW.selected)) { return $MW.selected }
-  $cands = @()
-  if ($d.advice) { $cands += @($d.advice.priorities) }
-  foreach ($c in $cands) { if ($c -and (MW-Paper $d ([string]$c))) { return [string]$c } }
   return 'helmet'
 }
 
@@ -413,37 +341,6 @@ function MW-RenderTop($d) {
   }
   $wn = @($h.warnings | Where-Object { $_ })
   if ($wn.Count) { [void]$box.Children.Add((MW-Tb ('점검: ' + ($wn -join ', ')) $MwC.warn 12)) }
-  $a = $d.advice
-  $line = New-Object System.Windows.Controls.DockPanel
-  $line.Margin = New-Object System.Windows.Thickness 0, 4, 0, 0
-  $now = [DateTime]::UtcNow
-  $can = (-not $MW.advPending) -and (($now - $MW.advAt).TotalSeconds -ge $MW.advCooldownSec)
-  $ab = MW-Btn 'Sonnet 진단' $can $null 'Sonnet에게 장비 15칸 종합 진단을 한 번 요청합니다(10~60초). 누른 뒤 60초는 다시 못 누름'
-  $ab.Add_Click({ try { MW-AdvisorRun $this } catch { $G.lastError = 'mw-advisor: ' + $_.Exception.Message } })
-  $MW.advBtn = $ab
-  [System.Windows.Controls.DockPanel]::SetDock($ab, 'Right'); [void]$line.Children.Add($ab)
-  $af = MW-FlashTb ($MW.advMsg)
-  if ($MW.advPending) { $af.Text = '전송 중…' }
-  $ab.Resources['flash'] = $af
-  [System.Windows.Controls.DockPanel]::SetDock($af, 'Right'); [void]$line.Children.Add($af)
-  if ($null -eq $a -or -not $a.at) {
-    $txt = 'Sonnet 진단 없음 — [Sonnet 진단]을 누르면 칸마다 추천 변경이 채워집니다'
-    $brush = $MwC.dim
-  } else {
-    $txt = ('Sonnet 진단({0}): {1}' -f (MW-Ago ([string]$a.at)), $a.overall)
-    $brush = $MwC.text
-  }
-  [void]$line.Children.Add((MW-Tb $txt $brush 13))
-  [void]$box.Children.Add($line)
-  $sub = @()
-  if ($a -and @($a.priorities).Count -gt 0 -and $a.priorities[0]) {
-    $names = @($a.priorities | ForEach-Object { $pp = MW-Paper $d ([string]$_); if ($pp) { [string]$pp.ko } else { [string]$_ } })
-    $sub += ('우선: ' + ($names -join ' → '))
-  }
-  if ($sub.Count -gt 0) { [void]$box.Children.Add((MW-Tb ($sub -join ' · ') $MwC.dim 12)) }
-  if ($a -and $a.error) {
-    [void]$box.Children.Add((MW-Tb ('마지막 진단 실패({0}): {1}' -f (MW-Ago ([string]$a.tried_at)), $a.error) $MwC.warn 12))
-  }
   return $box
 }
 
@@ -463,7 +360,7 @@ function MW-RenderPaper($d) {
     if ($null -eq $p) { continue }
     $cell = $MwCell[[string]$p.slot]
     if (-not $cell) { continue }
-    $t = MW-Tile $p $d
+    $t = MW-Tile $p
     [System.Windows.Controls.Grid]::SetRowSpan($t, [int]$cell[2])
     MW-Cell $g $t ([int]$cell[1]) ([int]$cell[0])
   }
@@ -471,7 +368,7 @@ function MW-RenderPaper($d) {
   MW-MarkTiles $d
 }
 
-function MW-Tile($p, $d) {
+function MW-Tile($p) {
   $slot = [string]$p.slot
   $b = New-Object System.Windows.Controls.Border
   $b.Background = $MwC.tile; $b.BorderBrush = $MwC.line; $b.BorderThickness = New-Object System.Windows.Thickness 1
@@ -479,18 +376,12 @@ function MW-Tile($p, $d) {
   $b.Margin = New-Object System.Windows.Thickness 3; $b.Padding = New-Object System.Windows.Thickness 6, 4, 6, 5
   $b.Tag = $slot; $b.Cursor = [System.Windows.Input.Cursors]::Hand
   $sp = New-Object System.Windows.Controls.StackPanel
-  $top = New-Object System.Windows.Controls.DockPanel
-  $badge = MW-Badge (MW-SlotStatus $p $d)
-  [System.Windows.Controls.DockPanel]::SetDock($badge, 'Right'); [void]$top.Children.Add($badge)
-  [void]$top.Children.Add((MW-Line ([string]$p.ko) $MwC.dim 11))
-  [void]$sp.Children.Add($top)
+  [void]$sp.Children.Add((MW-Line ([string]$p.ko) $MwC.dim 11))
   $name = '(빈 칸)'; $tip = ''
   if ($p.name) { $name = [string]$p.name; $tip = MW-GearName $p }
   $nt = MW-Line $name $MwC.text 12; $nt.FontWeight = 'SemiBold'; $nt.Margin = New-Object System.Windows.Thickness 0, 2, 0, 0
   if ($tip) { $nt.ToolTip = $tip }
   [void]$sp.Children.Add($nt)
-  $ln = MW-SlotLine $p $d
-  if ($ln) { [void]$sp.Children.Add((MW-Line $ln $MwC.dim 11)) }
   $b.Child = $sp
   $b.Add_MouseLeftButtonUp({ try { MW-Select ([string]$this.Tag) } catch { $G.lastError = 'mw-tile: ' + $_.Exception.Message } })
   $MW.tiles[$slot] = $b
@@ -521,36 +412,13 @@ function MW-RenderDetail($d) {
   $slot = MW-CurSlot $d
   $p = MW-Paper $d $slot
   if ($null -eq $p) { [void]$box.Children.Add((MW-Tb '칸 정보 없음' $MwC.dim 12)); return }
-  $title = New-Object System.Windows.Controls.DockPanel
-  $bd = MW-Badge (MW-SlotStatus $p $d)
-  [System.Windows.Controls.DockPanel]::SetDock($bd, 'Right'); [void]$title.Children.Add($bd)
-  [void]$title.Children.Add((MW-Tb ('{0} ({1})' -f $p.ko, $slot) $MwC.text 15 'SemiBold'))
-  [void]$box.Children.Add($title)
-
-  # 1) equipped
+  [void]$box.Children.Add((MW-Tb ('{0} ({1})' -f $p.ko, $slot) $MwC.text 15 'SemiBold'))
   [void]$box.Children.Add((MW-Section '현재 장착'))
   if ($p.name) {
     [void]$box.Children.Add((MW-Tb ('{0}  ({1})' -f (MW-GearName $p), $p.rarity) $MwC.text 13))
     foreach ($m in @($p.lines)) { if ($m) { [void]$box.Children.Add((MW-Tb ('· ' + [string]$m) $MwC.dim 12)) } }
   } else { [void]$box.Children.Add((MW-Tb '(빈 칸)' $MwC.dim 12)) }
   if ($p.card) { [void]$box.Children.Add((MW-Section '제작')); [void]$box.Children.Add((MW-PlanCard $p.card.title $p.card.lines)) }
-
-  # 2) Sonnet recommended change
-  [void]$box.Children.Add((MW-Section '추천 변경 (Sonnet)'))
-  $a = MW-AdvSlot $d $slot
-  if ($a -and ($a.status -or $a.recommend)) {
-    $l1 = New-Object System.Windows.Controls.StackPanel; $l1.Orientation = 'Horizontal'
-    if ($a.status) { [void]$l1.Children.Add((MW-Badge ([string]$a.status))) }
-    $gt = MW-Tb (' ' + [string]$a.gap) $MwC.text 13; [void]$l1.Children.Add($gt)
-    [void]$box.Children.Add($l1)
-    if ($a.recommend) { [void]$box.Children.Add((MW-Tb ([string]$a.recommend) $MwC.text 13)) }
-    $tm = @($a.target | Where-Object { $_ })
-    if ($tm.Count -gt 0) { [void]$box.Children.Add((MW-Tb ('목표 옵션: ' + ($tm -join ', ')) $MwC.accent 12)) }
-  } elseif ($d.advice -and $d.advice.at) {
-    [void]$box.Children.Add((MW-Tb '이 칸은 진단 없음' $MwC.dim 12))
-  } else {
-    [void]$box.Children.Add((MW-Tb 'Sonnet 진단 없음 — 위 [Sonnet 진단]' $MwC.dim 12))
-  }
 }
 
 function MW-ListButtons($sl) {
@@ -676,17 +544,6 @@ function MW-OpenTrade($btn) {
   Start-Process $url
   $MW.lastOpenAt = (Get-Date).ToString('o')
   MW-Flash $btn '브라우저에서 필터를 확인하세요(로그인 필요)' 6
-}
-
-function MW-AdvisorRun($btn) {
-  # [Sonnet diagnosis]: one request, then the button stays disabled for 60 s (the server also refuses within 60 s)
-  if ($MW.advPending -or ([DateTime]::UtcNow - $MW.advAt).TotalSeconds -lt $MW.advCooldownSec) { return }
-  $id = MW-AppendReq 'advisor_run'
-  $MW.advSent++
-  $MW.advAt = [DateTime]::UtcNow
-  $MW.advPending = @{ id = $id; sentAt = [DateTime]::UtcNow }
-  $btn.IsEnabled = $false
-  $fl = $btn.Resources['flash']; if ($fl) { $fl.Text = '전송 중…' }
 }
 
 function MW-AppendReq([string]$kind, $press, [string]$ask) {

@@ -3,7 +3,7 @@
 사본은 git worktree이고 가지 이름은 copy/<담당>이다. 원래 폴더의 자리를 .copy에 적어 둔다(base.home이 읽는다).
 함께 쓰는 것: 거래소 한도, 맥 Chrome 탭, PoB 엔진과 로그인, 위키(읽기만). 나머지 자동 저장은 만들 때 베낀 것을 쓴다. 게임 PC와 데몬은 사본에서 못 건드린다.
 """
-import contextlib, os, shutil, sqlite3, subprocess, sys
+import contextlib, os, shutil, subprocess, sys
 
 from app import base
 from app.base import ToolError
@@ -12,7 +12,7 @@ from . import gate, place
 
 WHERE = place.HOME + '-copies'
 # 원래 것을 함께 쓰거나, 크거나, 다시 만들 수 있는 것. 베끼지 않는다. 뒤의 줄은 옛 자리(바꾸는 날까지)
-SKIP = {'ratelimit.json', 'chrome_site_tab.json', 'daemon.sock', 'backup', 'deathcap', 'events', 'log', 'screen', 'content',
+SKIP = {'limit', 'ratelimit.json', 'web','chrome_site_tab.json', 'daemon.sock', 'backup', 'deathcap', 'events', 'log', 'screen', 'content',
         'tree-runs', 'builds', 'treeshots', 'treeshots-view', 'evidence', 'temple_icons', 'tree-miss'}
 GOT = ('app/gamedata/tables/', 'app/pc/windows/dcomp_lib/', 'helper/helper-settings/', 'app/cli/owners.json')      # 코드만 올린 저장소에서는 깃에 없다. 사본에 없으면 원래 폴더의 것을 베낀다
 OURS = ('.copy', 'helper/helper-autosave/', 'pob-measure/engine.sock')      # 깃이 모르는 파일 가운데 사본에 저절로 생기는 것
@@ -59,20 +59,6 @@ def lock():
         yield
 
 
-def _bring(src, dst):
-    """자동 저장을 사본에 베낀다. 창고는 쓰는 중에도 온전하게 뜨는 방법으로"""
-    def skip(d, names):
-        top = os.path.relpath(d, src) == '.'
-        return [n for n in names if top and n in SKIP or n.endswith(('.db', '.db-wal', '.db-shm', '.lock', '.tmp', '.sock'))]
-    shutil.copytree(src, dst, ignore=skip, dirs_exist_ok=True, ignore_dangling_symlinks=True)
-    for n in os.listdir(src):
-        if n.endswith('.db'):
-            a, b = sqlite3.connect(f'file:{os.path.join(src, n)}?mode=ro', uri=True), sqlite3.connect(os.path.join(dst, n))
-            a.backup(b)
-            a.close()
-            b.close()
-
-
 def new(owner):
     at = path(owner)
     with lock():
@@ -81,7 +67,7 @@ def new(owner):
         os.makedirs(WHERE, exist_ok=True)
         git('worktree', 'add', '-q', '-b', branch(owner), at, 'HEAD')
         base.write(os.path.join(at, '.copy'), place.HOME + '\n')
-        _bring(os.path.join(place.HOME, 'helper', 'helper-autosave'), os.path.join(at, 'helper', 'helper-autosave'))
+        base.bring(os.path.join(place.HOME, 'helper', 'helper-autosave'), os.path.join(at, 'helper', 'helper-autosave'), SKIP)
         for g in GOT:
             src, dst = os.path.join(place.HOME, g), os.path.join(at, g)
             if os.path.exists(src) and not os.path.exists(dst):

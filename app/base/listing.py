@@ -72,8 +72,8 @@ def problems() -> list[str]:
             if not _has(c["자리"]):
                 bad.append(f"7. 조건 '{c['조건']}': {c['자리']}가 contracts.py에 없다")
     left = set(dto.fields(contracts.UserSetting)) - held
-    if left != {"v", "name", "purpose"}:
-        bad.append(f"7. UserSetting에서 조건에 없는 칸: {sorted(left - {'v', 'name', 'purpose'})}")
+    if left != {"v", "name"}:
+        bad.append(f"7. UserSetting에서 조건에 없는 칸: {sorted(left - {'v', 'name'})}")
     return bad
 
 

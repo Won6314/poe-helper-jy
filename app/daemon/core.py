@@ -21,7 +21,7 @@ RECONNECT_SEC = 30
 
 class Daemon:
     def __init__(self, send: bool = True):
-        """send=False면 옛 데몬 옆에서 읽고 판정만 한다. 게임 PC에 아무것도 보내지 않고, 때마다 바깥에서 받는 것(캐릭터, 조언, 판 것, 필터)도 하지 않는다. 코드 사본에서는 늘 그렇다."""
+        """send=False면 옛 데몬 옆에서 읽고 판정만 한다. 게임 PC에 아무것도 보내지 않고, 때마다 바깥에서 받는 것(캐릭터, 판 것, 필터)도 하지 않는다. 코드 사본에서는 늘 그렇다."""
         self.send = send and not base.is_copy()
         if not self.send:                   # pc가 스스로 보내는 것(게임이 켜짐 → 창의 제목)까지 이 폴더에 쓰인다. 띄우는 프로세스도 물려받는다
             os.environ["POE_PC_DIR"] = base.var("screen", "no-send")
@@ -78,10 +78,6 @@ class Daemon:
         if isinstance(m, PanelPress):
             if self.send:
                 self.window.pressed(m)
-            return
-        if m.f == "advice":
-            if self.send:
-                self.chores.advice_asked(m.id)
             return
         if m.f == "isle":
             if self.send:

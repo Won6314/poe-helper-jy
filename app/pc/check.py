@@ -22,7 +22,7 @@ from app.pc.shapes import OUT, PcStateFile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DTO_PS1 = os.path.join(link.WIN, "dto.ps1")
-FIRST = ("CharacterSummary", "OverlayCard", "Verdict", "Diagnosis", "TreeMarks", "DeathcapConfig")      # 두 프로세스가 나눠 부르는 것. OverlayCard와 Verdict는 같은 칸이라 한쪽에서 차례로
+FIRST = ("CharacterSummary", "OverlayCard", "Verdict", "TreeMarks", "DeathcapConfig")      # 두 프로세스가 나눠 부르는 것. OverlayCard와 Verdict는 같은 칸이라 한쪽에서 차례로
 SECOND = ("NextSteps", "SlotCard", "RunePrices")
 RUN = "1798356717114"
 EXTRA = "내가 낄 제작: " + " → ".join(["완벽한 제왕의 오브 + 갑충석의 징조"] * 4) + " · 잘 풀리면 지금 낀 것보다 +12.3%"      # 90자를 넘어도 끝까지 보여야 한다
@@ -74,7 +74,7 @@ def run(real: list[str] | None = None) -> tuple[list[str], dict]:
     with open(os.path.join(out, "var", "screen.json"), encoding="utf-8") as f:
         s = dto.load(screen.Screen, f.read())
     w = s.window
-    want(set(s.slots) == {"guide", "rare"} and w.header and w.judge and w.advice and w.rune_prices and w.cards and len(w.done) == screen.DONE_KEEP, "screen.json에서 빠진 것이 있다")
+    want(set(s.slots) == {"guide", "rare"} and w.header and w.judge and w.rune_prices and w.cards and len(w.done) == screen.DONE_KEEP, "screen.json에서 빠진 것이 있다")
     sent = {}
     for name, shape in OUT.items():
         path = os.path.join(pc, name)
@@ -143,7 +143,7 @@ def run(real: list[str] | None = None) -> tuple[list[str], dict]:
     say = [(m.op, m.button, m.x, m.y, m.shift, m.cancel) if isinstance(m, PanelPress) else m and m.f for m in press]
     cancel = ("press", "bomb", None, None, None, True)
     want(say == [("start", None, None, None, None, False), ("press", "ok", None, None, None, False), ("press", "bomb", 961, 609, (21.8, 27.4), False), cancel, cancel, cancel,
-                 "advice", ("end", None, None, None, None, False), "isle"], f"단추: {say}")
+                 ("end", None, None, None, None, False), "isle"], f"단추: {say}")
     want(all(m.run == RUN for m in press if isinstance(m, PanelPress)), "단추의 창 번호")
     want(press[-1].isle == sample("IsleAsk"), "지도 엔진의 청이 달라졌다")
     with open(os.path.join(pc, "overlay.state.json"), encoding="utf-8") as f:
