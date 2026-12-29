@@ -1,5 +1,6 @@
 """짧은 확인. 거래소에 묻지 않는다. saved/의 것은 2026-12-27에 실제로 찾은 답 하나다(검색문, 검색 답, 매물 원문)."""
 import contextlib, json, os, shutil, tempfile, time
+from dataclasses import replace
 from unittest import mock
 from app import base
 from app.base import ToolError
@@ -163,6 +164,13 @@ def flow():
         nos = [j.result().no for j in jobs]
         if len(set(nos)) != 4:
             bad.append(f'함께 붙인 번호가 겹친다: {nos}')
+        # 카드의 제목은 찾은 조건으로, 찾은 조건이 없으면 아이템의 옵션으로 여는 검색이다. 판매자로는 안 거른다
+        x = r.listings[0]
+        if finds.like_url(x) != r.url or finds.like_url(finds.number([x], '확인').listings[0]) != r.url:
+            bad.append('제목 링크가 찾은 조건의 검색이 아니다')
+        like = query.parse(query.decode(finds.like_url(replace(x, no=None, search='')).rsplit('/', 1)[1]))
+        if like.seller or like.base != x.item.base or not like.some:
+            bad.append(f'찾은 조건이 없는 매물의 제목 링크: {like}')
     return bad
 
 

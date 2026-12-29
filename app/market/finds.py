@@ -197,6 +197,43 @@ def ready(q: FindQuery, label: str, expect: int | None = None) -> ReadySearch:
     return ReadySearch(label=label, command=query.command(q), url=query.url(query.body(q)['query']), query=q, expect=expect)
 
 
+# ---- 비슷한 매물을 여는 주소 ----
+
+LIKE_PART, LIKE_LOW = 2 / 3, 0.8      # 찾은 조건이 없는 매물: 옵션의 3분의 2 이상이, 저마다 지금 수치의 80% 이상
+
+
+def _like(i) -> FindQuery | None:
+    """아이템의 옵션으로 만든 조건. 고유는 이름으로, 나머지는 베이스와 등급으로 좁힌다. 한글 이름을 모르면 None"""
+    korean = lambda s: bool(s) and not s.isascii()
+    unique = i.rarity == 'Unique'
+    if not korean(i.name if unique else i.base):
+        return None
+    have = {}
+    for line in i.lines:
+        if line.kind in ('implicit', 'rune', 'enchant') or line.hidden:
+            continue
+        for stat, v in line.stats:
+            if gamedata.stats(f'explicit.{stat}'):
+                have[stat] = v if v is None or have.get(stat) is None else have[stat] + v      # 거래소는 같은 옵션 두 줄을 더해서 본다
+    needs = tuple(StatNeed(f'explicit.{s}', math.floor(v * LIKE_LOW * 10) / 10 if v and v > 0 else None, None, f'explicit.{s}') for s, v in have.items())
+    rarity = {'Unique': 'unique', 'Rare': 'rare', 'Magic': 'magic', 'Normal': 'normal'}.get(i.rarity, 'any')
+    return query.new(base=i.base if korean(i.base) else None, unique=i.name if unique else None, rarity=rarity, corrupted=None if i.corrupted else False,
+                     some=((math.ceil(len(needs) * LIKE_PART), needs),) if needs else ())
+
+
+def like_url(x: Listing) -> str | None:
+    """이 매물을 찾을 때 쓴 조건으로 여는 검색. 판매자나 이름으로 찾은 것과 창고에서 꺼낸 것은 아이템의 옵션으로 만든다"""
+    for no in filter(None, [x.no and x.no.split('.')[0], x.search[1:] if re.fullmatch(r'f\d+', x.search or '') else None]):
+        try:
+            r = result(int(no))
+        except ToolError:                       # 오래된 검색은 기록에서 지워진다
+            continue
+        if r.query and r.url and not r.query.seller and not r.query.name:
+            return r.url
+    q = _like(x.item)
+    return query.url(query.body(q)['query']) if q else None
+
+
 # ---- 매물 하나 ----
 
 def refresh(xs: list[Listing], patient: bool = False) -> list[Listing]:

@@ -61,15 +61,19 @@ def card(picks: tuple[str, ...], notes: dict[str, str]) -> str:
     except ToolError as e:                      # 한도 등으로 못 받으면 저장한 값으로 띄우고 그렇게 적는다
         base.log('market', 'share_unchecked', code=e.code, error=e.say[:200])
         now = [replace(x, alive=None) for x in old]
-    out = []
+    out, opened = [], set()
     for (ref, was), x in zip(chosen, now):
         mark = {None: '지금 있는지 확인 못 함', False: '팔렸거나 내림', True: '있음'}[x.alive] + (f' (값 바뀜, 전에는 {price(was)})' if x.alive and price(x) != price(was) else '')
         i, title = x.item, f'{x.item.name or x.item.base} · {price(x)}'
         fixed = [y.text.replace('\n', ' / ') for y in i.lines if y.kind == 'implicit' and y.text]
         head = ' · '.join([ref, (i.base or '') + (f' i{i.ilvl}' if i.ilvl else ''), *extra(i), mark, *fixed])
         note = notes.get(ref) or notes.get(x.no or '')
-        out.append(f"### {f'[{title}]({x.url})' if x.url else title}\n{head}\n\n{_table(i)}" + (f'\n\n{note}' if note else ''))
-    links = ' · '.join(f'[검색 {r.no} 전체 {r.total}건]({r.url})' for r in whole if r.query and r.url)
+        # 제목은 찾은 조건으로 여는 검색이다(사용자 12-30 '옵션 넣어서 줘야겠다 / 사람이름 말고'). 판매자로 거른 것은 팔리면 빈 화면이라 아래에 따로 둔다
+        like = finds.like_url(was) or x.url
+        opened.add(like)
+        only = f'[이 매물만 보기]({x.url})' if x.url and x.url != like else ''
+        out.append('\n\n'.join(filter(None, [f"### {f'[{title}]({like})' if like else title}\n{head}", _table(i), note, only])))
+    links = ' · '.join(f'[검색 {r.no} 전체 {r.total}건]({r.url})' for r in whole if r.query and r.url and r.url not in opened)
     return '\n\n'.join(out + ([links] if links else []))
 
 
