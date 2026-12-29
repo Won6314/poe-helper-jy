@@ -5,7 +5,7 @@ from app.contracts import OverlayCard
 from app.pc import demo
 
 TTL = {"guide": 12 * 3600, "rare": 20, "info": 20}
-SWITCH = {"tree": "노드 안내", "judge": "복사 판정", "info": "알림", "timer": "타격 타이머", "sound": "타이머 소리", "deathcap": "사망 캡처"}
+SWITCH = {"tree": "노드 안내", "judge": "복사 판정", "info": "알림", "stash": "창고 재산", "timer": "타격 타이머", "sound": "타이머 소리", "deathcap": "사망 캡처"}
 
 
 def none(_parser):
@@ -44,7 +44,7 @@ def off(_a):
 COMMANDS = {
     "pc status": Cmd(none, lambda a: pc.status(), status_text),
     "pc say": Cmd(say_args, say, sent),
-    "pc shot": Cmd(lambda p: p.add_argument("tab", nargs="?", default="컨텐츠", help="컨텐츠, 장비, 최근 판정, 장비 칸(helmet …), 작은 창의 견본 단계(확인 …)"), lambda a: pc.preview(a.tab), str),
+    "pc shot": Cmd(lambda p: p.add_argument("tab", nargs="?", default="컨텐츠", help="컨텐츠, 장비, 최근 판정, 재산, 장비 칸(helmet …), 작은 창의 견본 단계(확인 …)"), lambda a: pc.preview(a.tab), str),
     "pc resend": Cmd(none, lambda a: pc.resend(), sent),
     "pc demo": Cmd(lambda p: p.add_argument("stage", choices=list(demo.stages())), lambda a: demo.start(a.stage), sent),
     "pc off": Cmd(none, off, sent),

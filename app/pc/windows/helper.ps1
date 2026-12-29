@@ -2,6 +2,7 @@
 # 1) Overlay: always-on-top, click-through, semi-transparent window that shows overlay.json written by the server.
 # 2) Clipboard watcher: when the clipboard changes while the game window is in front and the text has a
 #    "--------" separator line (game item text), append {ts, text} to clip.jsonl. Everything else is dropped in memory.
+#    A picture of the stash screen, copied while the game runs, is saved in stash\ with one line in stash.jsonl (P2Stash, Stash-*); any other picture is dropped in memory.
 # 3) Market window (5th plan, marketwin.ps1 dot-sourced): non-activating tool window (paper doll, judgement links, craft cards),
 #    open-in-browser (user's default browser; login stays with the user), button requests via req.jsonl.
 #    Toggle: global hotkey (settings market_hotkey, default Ctrl+`) or tray icon. Never activates itself.
@@ -28,6 +29,9 @@ $P = @{
   dc       = Join-Path $Dir 'deathcap.json'
   dcDir    = Join-Path $Dir 'deathcap'
   dcIndex  = Join-Path (Join-Path $Dir 'deathcap') 'index.jsonl'
+  stash    = Join-Path $Dir 'stash.jsonl'
+  stashDir = Join-Path $Dir 'stash'
+  stashTitle = Join-Path $Dir 'stash-title.json'
 }
 $GameProcess = 'PathOfExile_KG'
 $ClipMaxBytes = 1MB
@@ -668,6 +672,94 @@ public class P2Death {
 }
 '@
 
+# ---- pictures of the stash (P2Stash) ----
+# A picture on the clipboard is opened only while the switch is on (Clip-Tick calls Look) and the game's program runs. It is kept only when the stash window's title and
+# the ornament around it are at their place (stash-title.json, made by app/pc/check.py from a saved screen); any other picture is dropped here in memory: no file, nothing sent.
+# All of it runs on its own BelowNormal thread, so neither the window nor the game waits for the PNG.
+$stashBad = $null      # it must not take the rest of the helper down with it
+try { Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+public class P2Pic { public int[] Px; public int W, H; }
+public class P2Stash {
+  const int KEEP = 5;                           // the server takes them away; while it is not there only the newest stay
+  class Part { public int X, Y, W, H, Step; public double Min; public byte[] Px; }
+  readonly List<Part> _parts = new List<Part>(); readonly AutoResetEvent _go = new AutoResetEvent(false);
+  readonly string _game, _dir; Thread _t; volatile string _at; long _last;
+  public readonly ConcurrentQueue<string[]> Done = new ConcurrentQueue<string[]>();      // when it was copied, file name
+  public int Seen, Kept; public double Ms; public string Error; public double[] Score = new double[0];      // of the last picture, for helper.debug.json
+  public P2Stash(string game, string dir) { _game = game; _dir = dir; }
+  // a place of the title in a 1920x1080 picture and its brightness there, one byte for each Step x Step square
+  public void Add(int x, int y, int w, int h, int step, double min, byte[] px) {
+    if (px.Length != (w / step) * (h / step)) throw new Exception("stash title: wrong size");
+    _parts.Add(new Part { X = x, Y = y, W = w / step, H = h / step, Step = step, Min = min, Px = px });
+  }
+  public void Look(string at) {
+    _at = at;
+    if (_t == null) { var t = new Thread(Loop); t.IsBackground = true; t.Priority = ThreadPriority.BelowNormal; t.SetApartmentState(ApartmentState.STA); t.Start(); _t = t; }
+    _go.Set();
+  }
+  void Loop() { while (true) { _go.WaitOne(); try { One(_at); } catch (Exception e) { Error = e.Message; } } }
+
+  protected void One(string at) {
+    if (!There() || !Up()) return;
+    var w = Stopwatch.StartNew(); P2Pic p = null;
+    for (int i = 0; ; i++) { try { p = Grab(); break; } catch (ExternalException) { if (i == 4) throw; Thread.Sleep(60); } }      // another program holds the clipboard
+    if (p == null) return;
+    Seen++; bool ok = Fits(p); Ms = w.Elapsed.TotalMilliseconds; if (!ok) return;
+    long hash = 1469598103934665603; unchecked { foreach (int c in p.Px) hash = (hash ^ (c & 0xFFFFFF)) * 1099511628211; }
+    if (hash == _last) return;                  // some programs put the same picture in twice
+    string name = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".png", path = Path.Combine(_dir, name);
+    Directory.CreateDirectory(_dir); Save(p, path + ".tmp"); File.Move(path + ".tmp", path);
+    _last = hash; Kept++; Ms = w.Elapsed.TotalMilliseconds; Done.Enqueue(new[] { at, name });
+    string[] all = Directory.GetFiles(_dir); Array.Sort(all, string.CompareOrdinal); for (int i = 0; i < all.Length - KEEP; i++) File.Delete(all[i]);
+
+  }
+
+  // every part looks like the saved one. Anything not 16:9 is out at once
+  public bool Fits(P2Pic p) {
+    Score = new double[_parts.Count]; if (_parts.Count == 0 || p.H < 720 || Math.Abs(p.W * 9 - p.H * 16) > 16) return false;
+    bool all = true; for (int i = 0; i < Score.Length; i++) { Score[i] = Same(p, _parts[i]); if (!(Score[i] >= _parts[i].Min)) all = false; }
+    return all;
+  }
+  static double Same(P2Pic p, Part t) {         // correlation of the brightness of the squares: -1..1
+    double k = p.H / 1080.0, sa = 0, sb = 0, aa = 0, bb = 0, ab = 0; int n = t.Px.Length;
+    for (int i = 0; i < n; i++) {
+      int x = t.X + i % t.W * t.Step, y = t.Y + i / t.W * t.Step, x0 = (int)(x * k), y0 = (int)(y * k), x1 = Math.Max(x0 + 1, (int)((x + t.Step) * k)), y1 = Math.Max(y0 + 1, (int)((y + t.Step) * k));
+      long s = 0; for (int v = y0; v < y1; v++) for (int u = x0; u < x1; u++) { int c = p.Px[v * p.W + u]; s += (c & 255) + 2 * ((c >> 8) & 255) + ((c >> 16) & 255); }
+      double a = s / 4.0 / ((x1 - x0) * (y1 - y0)), b = t.Px[i]; sa += a; sb += b; aa += a * a; bb += b * b; ab += a * b;
+    }
+    double va = aa - sa * sa / n, vb = bb - sb * sb / n; return va < n || vb < n ? 0 : (ab - sa * sb / n) / Math.Sqrt(va * vb);
+  }
+
+  // ---- Windows (app/pc/check.ps1 puts its own in their place) ----
+  protected virtual bool There() { return IsClipboardFormatAvailable(2) || IsClipboardFormatAvailable(8); }      // CF_BITMAP, CF_DIB; asked without opening it
+  protected virtual bool Up() { Process[] all = Process.GetProcessesByName(_game); foreach (Process p in all) p.Dispose(); return all.Length > 0; }
+  protected virtual P2Pic Grab() {
+    using (Image im = Clipboard.GetImage()) {
+      var b = im as Bitmap; if (b == null) return null;
+      var p = new P2Pic { W = b.Width, H = b.Height, Px = new int[b.Width * b.Height] };
+      BitmapData d = b.LockBits(new Rectangle(0, 0, p.W, p.H), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+      try { for (int y = 0; y < p.H; y++) Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)y * d.Stride), p.Px, y * p.W, p.W); } finally { b.UnlockBits(d); }
+      return p;
+    }
+  }
+  protected virtual void Save(P2Pic p, string path) {
+    GCHandle pin = GCHandle.Alloc(p.Px, GCHandleType.Pinned);
+    try { using (var b = new Bitmap(p.W, p.H, p.W * 4, PixelFormat.Format32bppRgb, pin.AddrOfPinnedObject())) b.Save(path, ImageFormat.Png); } finally { pin.Free(); }
+  }
+  [DllImport("user32.dll")] static extern bool IsClipboardFormatAvailable(uint f);
+}
+'@ } catch { $stashBad = $_.Exception.Message }
+
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $G = @{ lastMtime = [DateTime]::MinValue; lastId = $null; lastError = $null; clipCount = 0; clipDropped = 0
         drawnAt = $null; beat = [DateTime]::MinValue
@@ -682,9 +774,9 @@ $SlotOrder = @('guide', 'info', 'rare')
 # ---- settings ----
 # x = 18 (left side), y = -320 (bottom anchor: 320px above screen bottom, cleanly above life globe + life numbers)
 $S = @{ x = 18; y = -320; width = 540; opacity = 0.0; font_size = 14; overlay_hotkey = 'Alt+`' }
-# the switches of the window's first tab (marketwin.ps1 HW-). Each value lives in one place: these four in settings.json "switches" (this line = until first changed),
+# the switches of the window's first tab (marketwin.ps1 HW-). Each value lives in one place: these in settings.json "switches" (this line = until first changed),
 # the timer and its sound in pstimer.json. pc install keeps both files. the server does not decide any of them.
-$SW = @{ tree = $true; judge = $true; info = $true; deathcap = $false }
+$SW = @{ tree = $true; judge = $true; info = $true; stash = $true; deathcap = $false }
 
 function Settings-Read {
   if (Test-Path -LiteralPath $P.settings) { return ([IO.File]::ReadAllText($P.settings, $utf8) | ConvertFrom-Json) }
@@ -786,15 +878,16 @@ function Write-State {
     pid = $PID; session = (Get-Process -Id $PID).SessionId; started = $G.started; stale = @($G.stale.Keys)
     overlay_hidden = $G.ovHidden; overlay_hotkey = $S.overlay_hotkey; overlay_hotkey_ok = $G.ovHotkeyOk
     ocr = @{ count = $G.ocrCount; ms = $G.ocrMs; matched = $G.ocrMatched; visible = (Ocr-PinsVisible); err = $G.ocrErr; title = $OCR.title; title_right = $OCR.right; row_pairs = $OCR.pairs; title_ms = $OCR.titleMs }
-    market_win = $null; deathcap = $null; pstimer = $null; tree = $null; content = $null; content_eye = $null
+    market_win = $null; deathcap = $null; stash = $null; pstimer = $null; tree = $null; content = $null; content_eye = $null
   }
   try { $st.deathcap = (DC-State) } catch { $G.lastError = 'dc-state: ' + $_.Exception.Message }
+  if ($STASH.eye) { $st.stash = (Stash-State) }
   if ($G.mw) { try { $st.market_win = (MW-State) } catch { $G.lastError = 'mw-state: ' + $_.Exception.Message } }
   if ($G.mw) { try { $st.content = (CT-State); $st.content_eye = $CT.lastEye } catch { $G.lastError = 'content-state: ' + $_.Exception.Message } }
   if ($G.pstimer) { try { $st.pstimer = (PsTimer-State) } catch { $G.lastError = 'pstimer-state: ' + $_.Exception.Message } }
   if ($G.treeov) { try { $st.tree = (TreeOv-State) } catch { $G.lastError = 'tree-state: ' + $_.Exception.Message } }
-  $now6 = [ordered]@{}; foreach ($k in @('tree', 'judge', 'info', 'deathcap', 'timer', 'sound')) { $now6[$k] = (SW-On $k) }      # not $sw: that is $SW
-  $me = New-Dto 'PcStateFile' @{ updated = (Get-Date).ToString('yyyy-MM-ddTHH:mm:sszzz'); game_up = [bool]$G.gameUp; installed = $G.installed; switches = $now6; last_error = $G.lastError }
+  $now7 = [ordered]@{}; foreach ($k in @('tree', 'judge', 'info', 'stash', 'deathcap', 'timer', 'sound')) { $now7[$k] = (SW-On $k) }      # not $sw: that is $SW
+  $me = New-Dto 'PcStateFile' @{ updated = (Get-Date).ToString('yyyy-MM-ddTHH:mm:sszzz'); game_up = [bool]$G.gameUp; installed = $G.installed; switches = $now7; last_error = $G.lastError }
   [IO.File]::WriteAllText($P.debug, ($st | ConvertTo-Json -Compress -Depth 4), $utf8)
   [IO.File]::WriteAllText($P.state, ($me | ConvertTo-Json -Compress -Depth 4), $utf8)
   $G.beat = [DateTime]::UtcNow
@@ -808,7 +901,7 @@ function V2-Live {
   if ($null -eq $G.v2) { return ,$out }
   $now = Now-Unix
   foreach ($n in $SlotOrder) {
-    if (($n -eq 'info' -and -not $SW.info) -or ($n -eq 'rare' -and -not $SW.judge)) { continue }
+    if (($n -eq 'info' -and -not $SW.info) -or ($n -eq 'rare' -and -not ($SW.judge -or $SW.stash))) { continue }      # rare: a judgement or the stash's worth
     if ($n -eq 'guide' -and -not ($G.treeOpen -and $SW.tree)) { continue }      # [다음 특성] only while the passive tree screen is open (user 2026-12-25)
     $sl = $G.v2.slots.$n
     $ls = @($sl.lines)
@@ -1015,7 +1108,9 @@ function Get-ClipText {
 function Clip-Tick {
   [uint32]$fgPid = 0; $last = $null   # PowerShell variable names are case-insensitive: never reuse $P
   while ($clip.Q.TryDequeue([ref]$fgPid)) { $last = $fgPid }
-  if ($null -eq $last -or -not $SW.judge) { return }      # switched off: the text is not even read
+  if ($null -eq $last) { return }
+  if ($SW.stash -and $STASH.eye) { $STASH.eye.Look((Get-Date).ToString('yyyy-MM-ddTHH:mm:sszzz')) }      # a picture: whichever window is in front, a capture tool puts it there
+  if (-not $SW.judge) { return }      # switched off: the text is not even read
   $name = $null
   try { $name = (Get-Process -Id $last -ErrorAction Stop).ProcessName } catch { }
   if ($name -ne $GameProcess) { return }
@@ -1031,6 +1126,25 @@ function Clip-Tick {
   } else { $G.clipDropped++ }
   $text = $null
 }
+
+# ---- pictures of the stash (P2Stash above) ----
+$STASH = @{ eye = $null }
+
+function Stash-Init {
+  # without the saved title nothing passes: no part, no picture
+  foreach ($sp in ([IO.File]::ReadAllText($P.stashTitle, $utf8) | ConvertFrom-Json)) { $STASH.eye.Add($sp.x, $sp.y, $sp.w, $sp.h, $sp.step, $sp.min, [Convert]::FromBase64String($sp.px)) }
+}
+
+function Stash-Tick {
+  # what its thread has saved -> one line each in stash.jsonl, which the reader passes on to the server
+  $sr = $null
+  while ($STASH.eye.Done.TryDequeue([ref]$sr)) {
+    if ((Test-Path -LiteralPath $P.stash) -and ((Get-Item -LiteralPath $P.stash).Length -gt $ClipMaxBytes)) { Remove-Item -LiteralPath $P.stash -Force }
+    [IO.File]::AppendAllText($P.stash, ((New-Dto 'StashLine' @{ ts = $sr[0]; name = $sr[1] }) | ConvertTo-Json -Compress) + "`n", $utf8)
+  }
+}
+
+function Stash-State { $se = $STASH.eye; return @{ seen = $se.Seen; kept = $se.Kept; score = @($se.Score | ForEach-Object { [Math]::Round($_, 3) }); ms = [Math]::Round($se.Ms); err = $se.Error } }
 
 # ---- death capture (4) ----
 # Scoping note: PowerShell variables are dynamically scoped and case-insensitive. Functions below never use the
@@ -1807,6 +1921,8 @@ if ($Check) {
 
 $clip = New-Object P2Clip
 $DC.eye = New-Object P2Death $GameProcess, $P.dcDir
+if (-not $stashBad) { try { $STASH.eye = New-Object P2Stash $GameProcess, $P.stashDir; Stash-Init } catch { $stashBad = $_.Exception.Message } }
+if ($stashBad) { $G.lastError = 'stash: ' + $stashBad }
 # hide-all hotkey (settings overlay_hotkey, default Alt+`): Hide-All, without activating anything
 function Parse-Hotkey([string]$spec) {
   $mods = 0x4000; $vk = 0   # MOD_NOREPEAT
@@ -1846,11 +1962,13 @@ $t1.Add_Tick({
   try { Overlay-Tick } catch { $G.lastError = 'tick: ' + $_.Exception.Message }
   try { Ocr-PinTick } catch { $G.lastError = 'ocr-tick: ' + $_.Exception.Message }
   if ($G.mw) { try { MW-FileTick } catch { $G.lastError = 'mw-file: ' + $_.Exception.Message } }
+  if ($G.mw) { try { MW-WealthTick } catch { $G.lastError = 'mw-wealth: ' + $_.Exception.Message } }
 })
 $t2 = New-Object System.Windows.Threading.DispatcherTimer
 $t2.Interval = [TimeSpan]::FromMilliseconds(200)
 $t2.Add_Tick({
   try { Clip-Tick } catch { $G.lastError = 'clip: ' + $_.Exception.Message }
+  if ($STASH.eye) { try { Stash-Tick } catch { $G.lastError = 'stash: ' + $_.Exception.Message } }
   if ($G.treeov) { try { TreeOv-Tick } catch { $G.lastError = 'tree-tick: ' + $_.Exception.Message; [TreeLog]::Slow('error-tick', 'error', 'at', 'helper', 'msg', $_.Exception.Message) } }
   if ($clip.OverlayHits -ne $G.ovSeen) {
     $G.ovSeen = $clip.OverlayHits

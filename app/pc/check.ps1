@@ -1,6 +1,6 @@
 # 창의 PowerShell을 리눅스에서 돌려 본다(check.py가 부른다). WPF 자리에는 글과 짜임만 갖는 빈 껍데기를 세우고, 서버가 만든 파일을 창의 코드로 읽어 그린 뒤 단추를 눌러 req.jsonl을 만든다.
 # $Work = 게임 PC의 도우미 폴더 노릇을 하는 곳. 마지막 줄에 {errors, texts, last_error}를 JSON으로 찍는다.
-param([string]$Src, [string]$Work, [string]$Python, [string]$Recording)      # $Python: 지도 엔진을 켤 것. $Recording이 있으면 가짜(fake_engine.py) 대신 진짜 엔진에 이 녹화를 보인다
+param([string]$Src, [string]$Work, [string]$Python, [string]$Recording, [switch]$Pics)      # $Python: 지도 엔진을 켤 것. $Recording이 있으면 가짜(fake_engine.py) 대신 진짜 엔진에 이 녹화를 보인다. $Pics: shots의 그림이 창고 화면인지만 가른다
 $ErrorActionPreference = 'Stop'
 $errors = @(); $ast = @{}
 foreach ($f in Get-ChildItem -LiteralPath $Src -Filter *.ps1) {
@@ -52,7 +52,7 @@ namespace System.Windows.Media {
   public class FontFamily { public FontFamily(string s) { } } public class BrushConverter { public object ConvertFromString(string s) { return s; } } public class PointCollection : List<System.Windows.Point> { }
   public class ScaleTransform { public double ScaleX, ScaleY; public ScaleTransform() { } public ScaleTransform(double x, double y) { ScaleX = x; ScaleY = y; } }
 }
-public class FakeClip { public bool Listening = true; public int EditHits, EscHits; public List<int> Keys = new List<int>();
+public class FakeClip { public System.Collections.Concurrent.ConcurrentQueue<uint> Q = new System.Collections.Concurrent.ConcurrentQueue<uint>(); public bool Listening = true; public int EditHits, EscHits; public List<int> Keys = new List<int>();
   public bool RegKey(int id, uint mods, uint vk) { if (!Keys.Contains(id)) Keys.Add(id); return true; } public void UnregKey(int id) { Keys.Remove(id); } }
 public class FakeTimer { public bool On; public void Start() { On = true; } public void Stop() { On = false; } }
 namespace System.Windows.Media.Imaging { public class BitmapImage { public object CacheOption, StreamSource; public void BeginInit() { } public void EndInit() { } } }
@@ -82,11 +82,21 @@ public class FakeDeath : P2Death { public bool Away; public FakeDeath(string dir
   protected override void Save(P2Shot s, string path) { File.WriteAllText(path, s.W + "x" + s.H + " " + s.Px[0].ToString("X6")); } }
 '@)
 
+# 창고 화면을 가르는 C#도 그대로 돌린다. 클립보드를 여는 것과 PNG로 쓰는 것만 바꾼다
+$cs = @([regex]::Matches([IO.File]::ReadAllText((Join-Path $Src 'helper.ps1')), "(?s)-TypeDefinition @'\r?\n(.*?)\r?\n'@") | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -match 'public class P2Stash ' })[0] -replace '(?s)  protected virtual P2Pic Grab\(\).*?\n  \}\r?\n', "  protected virtual P2Pic Grab() { return null; }`n" -replace 'using System.Windows.Forms;', '' -replace 't\.SetApartmentState\(ApartmentState\.STA\); ', ''
+Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Private.Windows.Core, System.Collections, System.Collections.Concurrent, System.Diagnostics.Process, System.ComponentModel.Primitives, System.Runtime.InteropServices, System.Threading, System.Threading.Thread -IgnoreWarnings -WarningAction SilentlyContinue -CompilerOptions '-langversion:5' -TypeDefinition ($cs + @'
+
+public class FakeStash : P2Stash { public P2Pic Pic; public bool Game = true; public int Opened, Locked; public FakeStash(string dir) : base("game", dir) { }
+  protected override bool There() { return Pic != null; } protected override bool Up() { return Game; }
+  protected override P2Pic Grab() { Opened++; if (Locked-- > 0) throw new ExternalException("busy"); return Pic; }
+  protected override void Save(P2Pic p, string path) { File.WriteAllText(path, p.W + "x" + p.H); } }
+'@)
+
 $Dir = $Work; $utf8 = New-Object System.Text.UTF8Encoding $false
 . (Join-Path $Src 'dto.ps1'); . (Join-Path $Src 'wire.ps1')
-$P = @{ overlay = "$Dir/overlay.json"; state = "$Dir/overlay.state.json"; debug = "$Dir/helper.debug.json"; dc = "$Dir/deathcap.json"; dcDir = "$Dir/deathcap"; dcIndex = "$Dir/deathcap/index.jsonl" }
+$P = @{ overlay = "$Dir/overlay.json"; state = "$Dir/overlay.state.json"; debug = "$Dir/helper.debug.json"; dc = "$Dir/deathcap.json"; dcDir = "$Dir/deathcap"; dcIndex = "$Dir/deathcap/index.jsonl"; stash = "$Dir/stash.jsonl"; stashDir = "$Dir/stash"; stashTitle = (Join-Path $Src 'stash-title.json') }
 foreach ($s in $ast['helper.ps1'].EndBlock.Statements) {      # 함수와, 화면이 없어도 되는 값
-  if ($s -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $s.Extent.Text -match '^\$(G|S|SW|OCR|DC|SlotOrder|Colors|GameProcess) = ') { . ([scriptblock]::Create($s.Extent.Text)) }
+  if ($s -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $s.Extent.Text -match '^\$(G|S|SW|OCR|DC|STASH|SlotOrder|Colors|GameProcess|ClipMaxBytes) = ') { . ([scriptblock]::Create($s.Extent.Text)) }
 }
 $PST = @{ cfg = @{ enabled = $true; sound = $false } }
 foreach ($s in $ast['marketwin.ps1'].EndBlock.Statements) {
@@ -103,9 +113,26 @@ $texts = [ordered]@{}
 function Words($x) { if ($null -eq $x) { return }; if ($x.Text) { $x.Text }; if ($x.Content -is [string]) { $x.Content } elseif ($x.Content) { Words $x.Content }; if ($x.Child) { Words $x.Child }; foreach ($c in @($x.Children)) { if ($c) { Words $c } } }
 function Find-Button($x, [string]$text) { if ($null -eq $x) { return }; if ($x -is [System.Windows.Controls.Border] -and $x.Child.Text -eq $text) { return $x }; foreach ($c in @($x.Child) + @($x.Content) + @($x.Children)) { if ($c -and $c -isnot [string]) { Find-Button $c $text } } }
 function Try-It([string]$name, [scriptblock]$do) { try { & $do } catch { $script:errors += ('{0}: L{1} {2} [{3}]' -f $name, $_.InvocationInfo.ScriptLineNumber, $_.Exception.Message, $_.InvocationInfo.Line.Trim()) } }
+function Stash-Pic($row) {
+  $raw = [IO.File]::ReadAllBytes("$Dir/shots/$($row.file)"); $pic = New-Object P2Pic; $pic.W = $row.w; $pic.H = $row.h
+  $pic.Px = New-Object int[] ($raw.Length / 4); [Buffer]::BlockCopy($raw, 0, $pic.Px, 0, $raw.Length); return $pic
+}
+$STASH.eye = New-Object FakeStash $P.stashDir; Stash-Init
+$rows = @([IO.File]::ReadAllText("$Dir/shots/pics.json") | ConvertFrom-Json); $texts.pics = [ordered]@{}
+foreach ($row in $rows) { $ok = $STASH.eye.Fits((Stash-Pic $row)); $texts.pics[$row.name] = @($ok) + @((Stash-State).score) }
+if ($Pics) { $texts.pics | ConvertTo-Json -Compress; exit 0 }
+if ($rows.Count) { Try-It 'stash' {      # 클립보드에 들어온 그림: 스위치와 게임, 다른 그림, 잠긴 클립보드, 같은 그림, 최근 몇 개
+  $e = $STASH.eye; $e.Pic = Stash-Pic $rows[0]; $r = $texts.stash = [ordered]@{}
+  $copy = { param($ms = 150) $clip.Q.Enqueue(0); Clip-Tick; Start-Sleep -Milliseconds $ms; Stash-Tick }
+  $SW.stash = $false; & $copy; $r.off = $e.Opened; $SW.stash = $true; $e.Game = $false; & $copy; $r.closed = $e.Opened; $e.Game = $true
+  $good = $e.Pic; $e.Pic = Stash-Pic @($rows | Where-Object { $_.name -eq '소지품창을 창고 자리에' })[0]; & $copy; $r.other = @($e.Seen, $e.Kept)
+  $e.Pic = $good; $e.Locked = 2; & $copy 600; $r.kept = $e.Kept; & $copy; $r.twice = $e.Kept
+  for ($i = 1; $i -le 6; $i++) { $good.Px[0] = $i; & $copy }
+  $r.files = @(Get-ChildItem -LiteralPath $P.stashDir -File).Count; $r.err = $e.Error
+} }
 
-# 읽기: 여섯 파일 모두
-foreach ($x in @(@('isle.json', 'IsleFile'),@('overlay.json', 'OverlayFile'), @('market.json', 'WindowView'), @('content.json', 'ContentFile'), @('tree_overlay.json', 'TreeMarks'), @('deathcap.json', 'DeathcapConfig'))) {
+# 읽기: 파일 모두
+foreach ($x in @(@('isle.json', 'IsleFile'),@('overlay.json', 'OverlayFile'), @('market.json', 'WindowView'), @('wealth.json', 'WealthView'), @('content.json', 'ContentFile'), @('tree_overlay.json', 'TreeMarks'), @('deathcap.json', 'DeathcapConfig'))) {
   Try-It $x[0] { if (-not (Wire-Read $x[1] "$Dir/$($x[0])")) { throw $G.lastError } }
 }
 Try-It 'overlay' { $G.treeOpen = $true; Overlay-Tick; $texts.overlay = @(Words $stack)
@@ -113,8 +140,8 @@ Try-It 'overlay' { $G.treeOpen = $true; Overlay-Tick; $texts.overlay = @(Words $
   $s.guide.lines = @(1..4 | ForEach-Object { "안내$_" }); $s.rare.lines = @(1..4 | ForEach-Object { "판정$_" }); $s.rare.tiles = @(); Render
   $texts.full = @(Words $stack); $G.v2 = $keep | ConvertFrom-Json; Render }
 Try-It 'window' {
-  $page = MW-Build; MW-FileTick
-  foreach ($k in 'home', 'market', 'judge') { MW-SetTab $k; $texts[$k] = @(Words $MW.tabs[$k].body) }
+  $page = MW-Build; MW-FileTick; MW-WealthTick
+  foreach ($k in 'home', 'market', 'judge', 'wealth') { MW-SetTab $k; $texts[$k] = @(Words $MW.tabs[$k].body) }
   MW-Select 'gloves'; $texts.detail = @(Words $MW.detail); $texts.title = $mwTitle.Text; $texts.tabs = @($MW.tabs.Keys | Sort-Object)
 }
 Try-It 'prices' {

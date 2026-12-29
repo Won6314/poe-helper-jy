@@ -3,6 +3,7 @@
 게임 PC에는 아무것도 보내지 않는다. python -m app.daemon.check [진짜로 부를 모듈 …]"""
 from __future__ import annotations
 
+import base64
 import dataclasses
 import json
 import os
@@ -29,10 +30,11 @@ NEED = {
     "장비": {"character"}, "다음에 찍을 것": {"character", "tree"}, "트리 표시": {"character", "tree"}, "칸 카드": {"character", "craft"},
     "사망": {"live"}, "사망 화면": {"live"}, "사망 캡처 설정": {"live"}, "룬 값": {"ninja", "content"}, "작은 창": {"content"}, "막힌 창": set(),
     "다시 재기": {"value"}, "판 것": {"ledger"}, "필터 새 판": {"filter"}, "지우기 pc": set(), "다시 보내기": set(),
+    "창고 재산": {"wealth"}, "막힌 창고": set(), "새 시세의 재산": {"ninja", "wealth"},
     "제작 데우기": {"character", "value", "craft"}, "폭약 자리": {"content"}, "막힌 폭약 자리": set(),
 }
 
-CALLS = {"judge.craft", "filter.install", "tree.next", "tree.marks", "craft.slot_card", "live.note_death", "pc.fetch_deaths", "value.retrain", "ledger.sync_sales", "judge.clean", "content.step"}
+CALLS = {"judge.craft", "filter.install", "tree.next", "tree.marks", "craft.slot_card", "live.note_death", "pc.fetch_deaths", "value.retrain", "ledger.sync_sales", "judge.clean", "content.step", "wealth.total"}
 
 
 def log_messages() -> list[C.PcMessage]:
@@ -46,6 +48,10 @@ def log_messages() -> list[C.PcMessage]:
 
 def copied(kind: str) -> C.PcMessage:
     return blank(C.PcMessage, f="clip", ts=base.now(), t=clip_text(kind))
+
+
+def stash(name: str) -> C.PcMessage:
+    return blank(C.PcMessage, f="stash", ts=base.now(), t=name)
 
 
 def press(op: str, no: str) -> C.PanelPress:
@@ -64,6 +70,8 @@ def got(f: Fakes) -> set[str]:
             "작은 창": any(p.title == "대탐험" for p in panels), "막힌 창": f.broken != "content" or any("막혔습니다" in line.text for p in panels for line in p.lines),
             "다시 재기": "value.retrain" in f.did, "판 것": "ledger.sync_sales" in f.did and f.broken != "ledger", "필터 새 판": "NeverSink 새 판" in text or "filter" in f.real and "filter.news" in f.did,
             "지우기 pc": "pc.clean" in f.did, "다시 보내기": "pc.resend" in f.did, "제작 데우기": "craft.solve" in f.did,
+            "창고 재산": "오브 12 div" in text and any(isinstance(x, C.Wealth) and x.div == 12 for x in f.sent), "막힌 창고": ("재산 못 셈" if f.broken == "wealth" else "모르는 탭이거나") in text,
+            "새 시세의 재산": any(isinstance(x, C.Wealth) and x.div != 12 for x in f.sent),
             "폭약 자리": any(isinstance(x, C.IslePlans) and x.done == 100 and x.plans for x in f.sent),
             "막힌 폭약 자리": f.broken != "content" or any(isinstance(x, C.IslePlans) and x.error for x in f.sent)}
     return {k for k, v in seen.items() if v}
@@ -84,7 +92,7 @@ def saved(var: str) -> None:
 def play(real=(), broken: str | None = None, wait_s: float = 12, texts: tuple[str, ...] = (), then=None) -> tuple[Fakes, list[str]]:
     """한 번 돌리고 (가짜, 안 된 것). texts를 주면 그 복사 글들만 넣고, 다 끝나면 then(f, d)을 부른다."""
     talk = [blank(C.PcMessage, f="clip", ts=base.now(), t=t) for t in texts] if texts or then else [blank(C.PcMessage, f="hello"), blank(C.PcMessage, f="beat", game=True), *log_messages(), copied(UNIQUE),
-            press("start", "a"), press("press", "b"), blank(C.PcMessage, f="isle", isle=base.dto.sample("IsleAsk"))]
+            press("start", "a"), press("press", "b"), blank(C.PcMessage, f="isle", isle=base.dto.sample("IsleAsk")), stash("orbs"), stash("other")]
     want = set() if texts or then else {k for k, need in NEED.items() if broken not in need}
     old = {k: os.environ.get(k) for k in ENV}
     with tempfile.TemporaryDirectory(prefix="poe-daemon-") as var, Fakes(talk, real, broken) as f:
@@ -133,12 +141,12 @@ def play(real=(), broken: str | None = None, wait_s: float = 12, texts: tuple[st
 def silent() -> list[str]:
     """--no-send: pc를 진짜로 두고 게임 PC로 나가는 선만 막아, 판정은 되고 나가는 것은 하나도 없나. 바깥에서 저절로 받는 것도 없나."""
     from . import core, judging
-    from app.pc.shapes import ClipLine, PcRequest
+    from app.pc.shapes import ClipLine, PcRequest, StashLine
     raw = base.dto.dump
     ask = lambda kind, **kw: {"f": "req", "o": 1, "t": raw(blank(PcRequest, id=kind, ts=base.now(), kind=kind, **kw))}
     talk = [{"hello": 1}, {"hb": 1, "g": 1}, *({"f": "log", "o": m.o, "t": m.t} for m in log_messages()),
             {"f": "clip", "o": 1, "t": raw(ClipLine(base.now(), clip_text(UNIQUE)))},
-            ask("content", press=press("start", "a")), ask("advisor_run"), ask("isle", ask=base.dto.sample("IsleAsk")), lambda f: time.sleep(4)]       # advisor_run은 12-29 전에 깔린 창의 없앤 단추다. 읽기가 멈추지 않아야 한다. 창은 이어진 채로 2초를 모았다가 보낸다
+            ask("content", press=press("start", "a")), ask("advisor_run"), ask("isle", ask=base.dto.sample("IsleAsk")), {"f": "stash", "o": 1, "t": raw(StashLine(base.now(), "20261229-231600-123.png"))}, lambda f: time.sleep(4)]       # advisor_run은 12-29 전에 깔린 창의 없앤 단추다. 읽기가 멈추지 않아야 한다. 창은 이어진 채로 2초를 모았다가 보낸다
     old = {k: os.environ.get(k) for k in ENV}
     with tempfile.TemporaryDirectory(prefix="poe-daemon-") as var, Fakes(talk, wire=True) as f:
         os.environ.update(POE_VAR=var, POE_MARKET="saved")
@@ -160,6 +168,54 @@ def silent() -> list[str]:
     bad += [] if {"judge.judge", "judge.craft", "judge.worn"} <= set(f.did) else [f"판정을 안 함: {sorted(set(f.did))}"]
     bad += [] if "market.json" in kept else ["pc가 스스로 보내는 때를 못 만들었다"]      # 구멍이던 것. 폴더에 쓰였어야 막은 것을 본 것이다
     return [f"--no-send: {x}" for x in bad]
+
+
+def wealth(real: bool = False) -> list[str]:
+    """창고 화면 한 줄이 게임 PC에서 와서 카드와 [재산] 탭의 파일이 되나. pc는 진짜이고 게임 PC로 나가는 선만 가짜다. real이면 진짜 wealth로 견본을 읽고, 간 것을 찍는다"""
+    from . import core, stash as part
+    from app.pc.shapes import OverlayFile, StashLine, WealthView
+    orbs, other = "20261229-231600-123.png", "20261229-231700-123.png"
+    line = lambda name: {"f": "stash", "o": 1, "t": base.dto.dump(StashLine(base.now(), name))}
+    old = {k: os.environ.get(k) for k in ENV}
+    texts = []
+
+    def wait(f):
+        began = time.time()
+        end = began + (part.TAKE_SEC if real else 10)
+        while time.time() < end and (d.stash.line.busy() or not d.stash.line.q.empty()):
+            time.sleep(0.05)
+        texts.append(read("overlay.json"))
+        if real:
+            print(f"그림 한 장에 {time.time() - began:.1f}초")
+    with tempfile.TemporaryDirectory(prefix="poe-daemon-") as var, Fakes([{"hello": 1}, {"hb": 1, "g": 1}, line("../x.png"), line(orbs), wait, *([line(orbs), wait] if real else []), line(other), wait], real=("wealth",) if real else (), wire=True) as f:
+        read = lambda name: pathlib.Path(var, "pc", name).read_text()
+        f.files = {orbs: (E2E.parent / "stash/오브-1920.png").read_bytes() if real else b"png", other: (E2E.parent / "e2e/shot-01.png").read_bytes() if real else b"x"}
+        f.wealth_take = (lambda take: lambda path, at: take(path, at) if pathlib.Path(path).read_bytes() == b"png" else take(os.devnull, at))(f.wealth_take)
+        if real:
+            shutil.copytree(base.var("ninja"), os.path.join(var, "ninja"))
+        os.environ.update(POE_VAR=var, POE_MARKET="saved", POE_PC_DIR=os.path.join(var, "pc"))
+        try:
+            f._put(base, "is_copy", lambda: False)
+            d = core.Daemon()
+            d.start()
+            d.read()
+            d.chores.stop()
+            time.sleep(0.3)
+            left = os.listdir(os.path.join(var, "screen/stash"))
+            view = base.dto.load(WealthView, read("wealth.json")) if "wealth.json" in os.listdir(os.path.join(var, "pc")) else None
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    cards = [base.dto.load(OverlayFile, x).slots["rare"] for x in texts]
+    if real:
+        print(*(f"카드: {c.title} {c.lines} {[(t.k, t.v, t.sub) for t in c.tiles]}" for c in cards), sep="\n")
+        print(*view.tiles, *view.tabs, *view.rows[:12], *view.days, sep="\n")
+    bad = [] if view and view.tabs and view.rows and (real or view.tiles[0].v == "12.0 div") else [f"창의 재산: {view}"]
+    bad += [] if cards[0].lines and (real or cards[0].lines == ("오브 12 div",)) and cards[-1].lines == ("창고: 아직 모르는 탭이거나 많이 가려졌음",) else [f"화면의 카드: {[c.lines for c in cards]}"]
+    bad += [f"서버에 남은 창고 화면: {left}"] if left else []
+    told = [base64.b64decode(x.split()[-1]).decode("utf-16-le") for x in f.told]
+    bad += [] if all(any("Remove-Item" in x and n in x for x in told) for n in (orbs, other)) else ["게임 PC의 그림을 안 지움"]
+    return [f"창고 재산: {x}" for x in bad]
 
 
 def moving(f: Fakes, d) -> list[str]:
@@ -258,7 +314,7 @@ def more(f: Fakes, d) -> list[str]:
 
 
 def check() -> C.ToolStatus:
-    bad = play()[1] + silent()
+    bad = play()[1] + silent() + wealth()
     broken = sorted({m for need in NEED.values() for m in need})
     lost = CALLS - set(play(broken="pc", wait_s=5)[0].did)       # 보내기가 다 실패해도 부르는 일은 이어진다
     bad += [f"pc 고장: {x}를 안 부름" for x in sorted(lost)]
@@ -369,7 +425,9 @@ def hiding() -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["hide"]:
+    if sys.argv[1:] == ["wealth"]:
+        print("안 된 것:", wealth(real=True) or "없음")
+    elif sys.argv[1:] == ["hide"]:
         hiding()
     elif sys.argv[1:] in (["craft"], ["craft", "cold"]):
         crafting(scores=len(sys.argv) == 2)

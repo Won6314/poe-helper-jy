@@ -6,7 +6,7 @@
 4. 예상을 거래소에서 확인하는 차례: 남으면 멈추고, 안 맞으면 다음 것, 둘까지.
 5. 장갑 목표: saved/gloves.json은 만들면 남는 매물 60개에 옛 revcraft가 같은 시세로 낸 답이다. 목표와 상관없는 옵션은 두 쪽 다 뭉쳐서 평균 비중으로 보는데 뭉치는 폭이 달라 값이 조금씩 다르다. 값이 같은 두 길이 있으면 확률은 크게 다를 수 있어 값으로 견준다. 이 매물들을 요약표로 거르고 골라도 살 만한 것이 1등부터 그대로인지도 본다.
 처음에는 장갑 표를 푸느라 오래 걸리고, 다음부터는 저장한 표를 쓴다. 표를 보려면 python -m app.craft.check"""
-import json, math, os, sys, time
+import contextlib, json, math, os, shutil, sys, tempfile, time
 from dataclasses import replace
 from unittest import mock
 
@@ -45,6 +45,15 @@ def _items():
             if item.base and not held.why_not(item) and not held.why_not(item, options := gamedata.craft_options(item.base)):
                 out.append((item, options))
     return out
+
+
+@contextlib.contextmanager
+def frozen():
+    """시세와 값 모델을 저장소의 견본(app/samples/e2e)으로 읽는다. 지금 값 모델은 이틀 안 매물이 모자란 부위의 값을 못 매겨, 견줄 수가 날마다 다르다"""
+    with tempfile.TemporaryDirectory(prefix="poe-craft-") as var:
+        shutil.copytree(os.path.join(base.ROOT, "app", "samples", "e2e", "var"), var, dirs_exist_ok=True)
+        with mock.patch.dict(os.environ, POE_VAR=var, POE_MARKET="saved"):
+            yield
 
 
 def profits(items):
@@ -212,10 +221,11 @@ def sifted(g, tables, listings):
 def check() -> ToolStatus:
     small.by_hand()
     said, items = small.both_ways() + '. ' + small.newer(), _items()
-    n, bad = profits(items)
-    bad += repeat(items)
+    with frozen():
+        n, bad = profits(items)
+        bad += repeat(items)
+        ends, wrong = quality()
     bad += proving()
-    ends, wrong = quality()
     bad += wrong
     rows, walked, wrong = gloves()
     bad += wrong + ([] if walked else ['만들어 본 매물이 없다'])

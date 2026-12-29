@@ -2,34 +2,46 @@
 
 python -m app.pc.check          확인. 만든 파일은 helper-autosave/pc-check/pc에 남는다
 python -m app.pc.check write    windows/dto.ps1을 다시 뽑는다
+python -m app.pc.check title    windows/stash-title.json을 창고 견본에서 다시 뽑는다
+python -m app.pc.check stash <그림 …>    그림들이 창고 화면으로 갈리는지 게임 PC의 코드로 본다
 python -m app.pc.check real <numba가 든 python> <대탐험 녹화>    진짜 지도 엔진을 isle.ps1로 켜고 묻고 끝낸다(1~3분)"""
 from __future__ import annotations
+import base64
 import glob
 import json
 import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections import deque
 from dataclasses import replace
 
 from app import base, gamedata
-from app.base import dto
-from app.contracts import IslePlans, PanelPress, RuneReward, ToolStatus
+from app.base import ToolError, dto
+from app.contracts import IslePlans, PanelPress, RuneReward, ToolStatus, Wealth, WealthDay, WealthLine, WealthTab
 from app.pc import demo, device, feed, link, screen
-from app.pc.shapes import OUT, PcStateFile
+from app.pc.link import q
+from app.pc.shapes import OUT, PcStateFile, StashLine
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DTO_PS1 = os.path.join(link.WIN, "dto.ps1")
-FIRST = ("CharacterSummary", "OverlayCard", "Verdict", "TreeMarks", "DeathcapConfig")      # 두 프로세스가 나눠 부르는 것. OverlayCard와 Verdict는 같은 칸이라 한쪽에서 차례로
+FIRST = ("CharacterSummary", "OverlayCard", "Verdict", "Wealth", "TreeMarks", "DeathcapConfig")      # 두 프로세스가 나눠 부르는 것. OverlayCard와 Verdict는 같은 칸이라 한쪽에서 차례로
 SECOND = ("NextSteps", "SlotCard", "RunePrices")
 RUN = "1798356717114"
 EXTRA = "내가 낄 제작: " + " → ".join(["완벽한 제왕의 오브 + 갑충석의 징조"] * 4) + " · 잘 풀리면 지금 낀 것보다 +12.3%"      # 90자를 넘어도 끝까지 보여야 한다
 
 
+WEALTH = Wealth(1, "2026-12-29T23:16:05+09:00", "2026-12-29T18:00:00+09:00", 300.0, 123.44, (WealthTab("오브", "2026-12-29T23:16:00+09:00", 123.44, 2, 1, 3),),
+                (WealthLine("divine", "신성한 오브", 51, 51.0), WealthLine("exalted", "엑잘티드 오브", 1450, 4.83), WealthLine("x", "시세 모르는 것", 3, None)), 45.0, 12, "2026-12-29T12:00:00+09:00",
+                (WealthDay("2026-12-28", 120.2, ("오브",), 3), WealthDay("2026-12-29", 123.44, ("오브",), 2)))
+
+
 def sample(name: str):
     """견본. 창의 모든 자리가 차게 조금 더한다"""
+    if name == "Wealth":
+        return WEALTH
     x = dto.sample(name)
     if name == "CharacterSummary":
         glove = replace(x.gear["gloves_jewel"], name="Glyph Paw", base="거대한 미트", need_level=80)
@@ -54,6 +66,105 @@ def send(who: str) -> None:
 
 def _python(env: dict[str, str], *args: str) -> subprocess.Popen:
     return subprocess.Popen([sys.executable, "-m", "app.pc.check", *args], cwd=base.ROOT, env={**os.environ, **env}, stderr=subprocess.PIPE, text=True)
+
+
+# ---- 창고 화면 가르기. 셈은 게임 PC의 코드(helper.ps1의 P2Stash)가 하고 여기서는 견본의 화소만 넘긴다 ----
+
+SAMPLES = os.path.join(os.path.dirname(HERE), "samples")
+STASH = os.path.join(SAMPLES, "stash", "오브-1920.png")
+STASH_PARTS = ((300, 60, 66, 24, 2, 0.85), (130, 8, 410, 84, 6, 0.85))      # 제목 글자, 제목 판과 둘레 장식: 1920x1080에서의 x, y, 너비, 높이, 네모의 크기, 넘어야 할 닮음
+TOP = 100      # 1080에서 이만큼 위쪽만 넘긴다
+
+
+def write_title() -> None:
+    """견본에서 stash-title.json을 뽑는다: 네모마다의 밝기"""
+    import numpy as np
+    from PIL import Image
+    a = np.asarray(Image.open(STASH).convert("RGB")) @ (0.25, 0.5, 0.25)
+    out = []
+    for x, y, w, h, step, least in STASH_PARTS:
+        px = a[y:y + h // step * step, x:x + w // step * step].reshape(h // step, step, w // step, step).mean((1, 3))
+        out.append({"x": x, "y": y, "w": w, "h": h, "step": step, "min": least, "px": base64.b64encode(px.round().astype("uint8").tobytes()).decode()})
+    base.write(os.path.join(link.WIN, device.STASH_TITLE), json.dumps(out, indent=1) + "\n")
+
+
+def _pictures() -> dict:
+    """이름 → 그림. 창고로 시작하는 것만 지나가야 한다. 견본이 없는 저장소에서는 비어 있다"""
+    from PIL import Image
+    if not os.path.exists(STASH):
+        return {}
+    im = Image.open(STASH).convert("RGB")
+    moved = lambda dx: im.transform(im.size, Image.AFFINE, (1, 0, dx, 0, 1, 0))
+    cover = lambda box, color: (lambda c: (c.paste(color, box), c)[1])(im.copy())
+    out = {"창고": im, "창고 어둡게": im.point(lambda v: int(v * 0.6)), **{f"창고 {h}": im.resize((h * 16 // 9, h), Image.LANCZOS) for h in (1440, 2160, 900)},
+           "소지품창을 창고 자리에": moved(1255), "2픽셀 밀림": moved(2), "오른쪽의 창고": moved(-1255), "왼쪽을 가림": cover((0, 0, 664, 1080), (90, 80, 60)), "제목 글자만 가림": cover((290, 56, 376, 88), (170, 140, 70)),
+           "검은 화면": Image.new("RGB", im.size), "4:3으로 자름": im.crop((0, 0, 1440, 1080)), "잘라 늘린 창고": im.crop((0, 0, 664, 760)).resize(im.size)}
+    return out | {os.path.basename(p): Image.open(p).convert("RGB") for p in sorted(glob.glob(os.path.join(SAMPLES, "e2e", "*.png")) + glob.glob(os.path.join(SAMPLES, "stash", "*.png"))) if p != STASH}
+
+
+def _hand_over(pics: dict, folder: str) -> None:
+    import numpy as np
+    os.makedirs(folder)
+    rows = []
+    for i, (name, im) in enumerate(pics.items()):
+        a = np.asarray(im)[:im.height * TOP // 1080 + 1].astype("<i4")
+        with open(os.path.join(folder, f"{i}.raw"), "wb") as f:
+            f.write((a[..., 0] << 16 | a[..., 1] << 8 | a[..., 2]).tobytes())
+        rows.append({"name": name, "w": im.width, "h": im.height, "file": f"{i}.raw"})
+    base.write(os.path.join(folder, "pics.json"), json.dumps(rows, ensure_ascii=False))
+
+
+def stash_scores(paths: list[str]) -> dict:
+    """그림 파일들을 게임 PC의 코드로 갈라 본 것: 이름 → [지나감, 닮음 …]"""
+    from PIL import Image
+    folder = base.var("pc-check", "shots")
+    shutil.rmtree(folder, ignore_errors=True)
+    _hand_over({p: Image.open(p).convert("RGB") for p in paths}, folder)
+    p = subprocess.run([_pwsh(), "-NoProfile", "-NonInteractive", "-File", os.path.join(HERE, "check.ps1"), "-Src", link.WIN, "-Work", os.path.dirname(folder), "-Pics"], capture_output=True, text=True, timeout=300)
+    shutil.rmtree(folder)
+    if p.returncode:
+        raise ToolError("outside", (p.stderr or p.stdout)[-600:])
+    return json.loads(p.stdout.strip().splitlines()[-1])
+
+
+def _pwsh() -> str:
+    return shutil.which("pwsh") or os.path.expanduser("~/opt/pwsh/pwsh")
+
+
+def reading(pc: str) -> list[str]:
+    """진짜 reader.ps1: stash.jsonl이 없는 PC에서 멈추지 않고, 뒤에 생긴 첫 줄부터 흘리나. 가져오기는 이름을 가리나"""
+    folder = os.path.join(pc, "reader")
+    os.makedirs(folder)
+    at = lambda name: os.path.join(folder, name)
+    for n in ("log", "clip", "req"):
+        base.write(at(n), "old\n")
+    text = link.script("reader.ps1", GAME=q("no-such-game"), LOG=q(at("log")), LOGOFF="0", CLIP=q(at("clip")), REQ=q(at("req")), STASH=q(at("stash")), PREFILTER=q("x"))
+    p = subprocess.Popen([_pwsh(), "-NoProfile", "-NonInteractive", "-Command", link.PRE + text], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    late, got = threading.Timer(25, p.kill), []
+    late.start()
+    line = dto.dump(StashLine("2026-12-29T23:16:00+09:00", "20261229-231600-123.png"))
+    try:
+        for raw in p.stdout:
+            d = json.loads(raw)
+            if "hello" in d:
+                time.sleep(1.5)       # 없는 채로 한 바퀴 돈 뒤에
+                base.write(at("stash"), line + "\n")
+            elif "t" in d:
+                got.append(feed._message(d, deque()))
+                break
+    finally:
+        late.cancel()
+        p.kill()
+        p.wait()
+    bad = [] if [(m.f, m.ts, m.t) for m in got] == [("stash", "2026-12-29T23:16:00+09:00", "20261229-231600-123.png")] else [f"stash 줄 읽기: {got}, {p.stderr.read()[-300:]}"]
+    for name in ("../20261229-231600-123.png", "20261229-231600-123.png\n", "a.png", "20261229-231600-123.png'; x", "20261229-231600-123.jpg"):
+        try:
+            device.fetch_stash(name)
+            bad.append(f"이상한 이름을 가져온다: {name!r}")
+        except ToolError as e:
+            if e.code != "bad_input":
+                bad.append(f"이상한 이름 {name!r}: {e.code}")
+    return bad
 
 
 def run(real: list[str] | None = None) -> tuple[list[str], dict]:
@@ -95,7 +206,9 @@ def run(real: list[str] | None = None) -> tuple[list[str], dict]:
     with open(os.path.join(pc, "content-icons.json"), "wb") as f:
         f.write(files["content-icons.json"])
 
-    pwsh = shutil.which("pwsh") or os.path.expanduser("~/opt/pwsh/pwsh")
+    pics = _pictures()
+    _hand_over(pics, os.path.join(pc, "shots"))
+    pwsh = _pwsh()
     if not os.path.exists(pwsh):
         return bad + ["pwsh가 없어 창의 PowerShell을 못 돌려 봤다"], {}
     warm = lambda python, engine: json.loads(subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", link.PRE + device.warm_ps(python, engine)], capture_output=True, text=True, timeout=200).stdout)["why"]
@@ -115,7 +228,7 @@ def run(real: list[str] | None = None) -> tuple[list[str], dict]:
     bad += got["errors"] + ([got["last_error"]] if got["last_error"] else [])
     if got["errors"] or real:
         return bad, texts.get("real", texts)
-    want(texts["tabs"] == ["home", "judge", "market"], f"탭: {texts['tabs']}")
+    want(texts["tabs"] == ["home", "judge", "market", "wealth"], f"탭: {texts['tabs']}")
     want(all(EXTRA in texts[k] and not set(s.window.judge.lines) & set(texts[k]) for k in ("overlay", "judge")), f"타일 아래의 줄: {texts['overlay']}, {texts['judge']}")
     want(texts["full"] == ["안내1", "안내2", "안내3", "판정1", "판정2", "판정3", "판정4"], f"두 칸이 다 찼을 때: {texts['full']}")
     want("새로 깔아" in texts["old"], "판이 다를 때 말하지 않는다")
@@ -137,6 +250,16 @@ def run(real: list[str] | None = None) -> tuple[list[str], dict]:
     here = ps(device.deaths_ps(pc, [*texts["keys"], "20261218-000000"], texts["keys"], 0))
     want(here["on"] and [json.loads(x)["ts_log"] for x in here["rows"]] == texts["keys"] and len(here["files"]) == len(texts["shots"]) - 1 and all(device.DEATH_FILE.fullmatch(x.split("|")[0]) for x in here["files"]), f"받으러 간 답: {here}")
     want(ps("$e=$null; [void][Management.Automation.Language.Parser]::ParseInput(@'\n" + device.load_ps("C:\\x", "x", 20) + "\n'@, [ref]$null, [ref]$e); ConvertTo-Json @($e | ForEach-Object { [string]$_ })") == [], "poe pc load의 글이 PowerShell이 아니다")
+    # 창고 화면: 가르기, 게임이 꺼졌거나 스위치가 꺼졌을 때, 같은 그림, 최근 몇 개만
+    for name, (ok, *score) in texts["pics"].items():
+        want(ok == name.startswith("창고"), f"창고 화면 가르기: {name} {ok} {score}")
+    if pics:
+        want(texts["stash"] == {"off": 0, "closed": 0, "other": [1, 0], "kept": 1, "twice": 1, "files": 5, "err": None}, f"창고 화면 저장: {texts['stash']}")
+        with open(os.path.join(pc, "stash.jsonl"), encoding="utf-8") as f:
+            names = [dto.load(StashLine, x).name for x in f]
+        want(len(names) == 7 and all(device.STASH_FILE.fullmatch(n) for n in names) and sorted(os.listdir(os.path.join(pc, "stash"))) == names[-5:], f"stash.jsonl: {names}")
+    want({"123.4 div", "+3.2 div", "모름 2칸", "45.0 div", "오브: 123.4 div · 12-29 23:16에 읽음 · 모름 2칸 · 시세 없음 1종 · 가려져 앞서 읽은 값 3칸", "1,450개", "시세 없음", "12-28: 120.2 div (오브, 모름 3칸)"} <= set(texts["wealth"]), f"재산 탭: {texts['wealth']}")
+    bad += reading(pc)
     # 창이 적은 단추를 서버가 읽나
     with open(os.path.join(pc, "req.jsonl"), encoding="utf-8") as f:
         press = [feed._request(x, deque()) for x in f]
@@ -147,7 +270,7 @@ def run(real: list[str] | None = None) -> tuple[list[str], dict]:
     want(all(m.run == RUN for m in press if isinstance(m, PanelPress)), "단추의 창 번호")
     want(press[-1].isle == sample("IsleAsk"), "지도 엔진의 청이 달라졌다")
     with open(os.path.join(pc, "overlay.state.json"), encoding="utf-8") as f:
-        want(set(dto.load(PcStateFile, f.read()).switches) == {"tree", "judge", "info", "deathcap", "timer", "sound"}, "스위치 여섯")
+        want(set(dto.load(PcStateFile, f.read()).switches) == {"tree", "judge", "info", "stash", "deathcap", "timer", "sound"}, "스위치 일곱")
     return bad, texts
 
 
@@ -161,6 +284,11 @@ if __name__ == "__main__":
     what = sys.argv[1:] or [""]
     if what[0] == "write":
         base.write(DTO_PS1, device.dto_ps1())
+    elif what[0] == "title":
+        write_title()
+    elif what[0] == "stash":
+        for name, row in stash_scores(what[1:]).items():
+            print(*row, name)
     elif what[0] == "send":
         send(what[1])
     else:

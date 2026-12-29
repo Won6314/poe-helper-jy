@@ -122,3 +122,15 @@ def to_ex(amount: float, currency: str) -> Money:
         return money(prices(), amount, currency)
     except ToolError:
         return money(None, amount, currency)
+
+
+def images() -> dict[str, str]:
+    """받아 둔 답에 있는 품목마다 게임 그림의 주소"""
+    out = {}
+    for kind in TYPES:
+        try:
+            with open(base.var('ninja', 'economy', kind + '.json'), encoding='utf-8') as f:
+                out.update({x['id']: x['image'] for x in json.load(f)['answer']['items'] if x.get('image')})
+        except FileNotFoundError:
+            pass
+    return out

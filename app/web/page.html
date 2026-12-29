@@ -63,7 +63,7 @@ img { max-width: 100%; border-radius: 8px; margin-top: 10px; display: block; }
 </div>
 <section class="card paste">
   <p><b>게임에서 아이템에 마우스를 올리고 <kbd>Ctrl</kbd>+<kbd>C</kbd>, 여기서 <kbd>Ctrl</kbd>+<kbd>V</kbd></b></p>
-  <p class="dim">팔지, 낄지, 값이 얼마인지 나옵니다. 바알 사원은 사원 화면에서 <kbd>Print Screen</kbd>을 누르고 여기서 <kbd>Ctrl</kbd>+<kbd>V</kbd>.</p>
+  <p class="dim">팔지, 낄지, 값이 얼마인지 나옵니다. 바알 사원과 재산은 사원 화면이나 창고의 오브 탭에서 <kbd>Print Screen</kbd>을 누르고 여기서 <kbd>Ctrl</kbd>+<kbd>V</kbd>.</p>
 </section>
 <section class="card">
   <form id="find" class="row">
@@ -169,7 +169,7 @@ document.addEventListener('paste', e => {
     e.preventDefault();
     const f = shot.getAsFile();
     if (f.size > 15 * 1024 * 1024) { const card = make('section', 'card'); show(card, {error: '그림이 너무 큽니다. 15MB까지 됩니다'}); $('out').prepend(card); }
-    else work('바알 사원', '/temple', f, true);
+    else work('게임 화면', '/shot', f, true);
   } else if (mine || (!typing && text.trim())) {
     e.preventDefault();
     work(/^\s*http:\/\/localhost/.test(text) ? '로그인 마무리' : '아이템', '/paste', {text});

@@ -1,10 +1,11 @@
-# poe2-helper reader: 서버가 ssh로 실어 보내는 읽기 코드(설치하지 않음). 게임 로그·clip.jsonl·req.jsonl의 새 줄을 JSON 줄로 내보낸다. 게임 로그만 준 자리부터, 나머지는 이은 때의 끝부터 읽는다.
+# poe2-helper reader: 서버가 ssh로 실어 보내는 읽기 코드(설치하지 않음). 게임 로그·clip.jsonl·req.jsonl·stash.jsonl의 새 줄을 JSON 줄로 내보낸다. 게임 로그만 준 자리부터, 나머지는 이은 때의 끝부터 읽는다.
 $files = @(
   @{ k = 'log';  p = __LOG__;  o = [int64]__LOGOFF__;  re = [regex]__PREFILTER__ },
   @{ k = 'clip'; p = __CLIP__; o = [int64]0; re = $null },
-  @{ k = 'req';  p = __REQ__;  o = [int64]0;  re = $null }
+  @{ k = 'req';  p = __REQ__;  o = [int64]0;  re = $null },
+  @{ k = 'stash'; p = __STASH__; o = [int64]0; re = $null }
 )
-foreach ($f in $files[1..2]) { if (Test-Path -LiteralPath $f.p) { $f.o = (Get-Item -LiteralPath $f.p).Length } }
+foreach ($f in $files[1..3]) { if (Test-Path -LiteralPath $f.p) { $f.o = (Get-Item -LiteralPath $f.p).Length } }
 $out = [Console]::OpenStandardOutput()
 $enc = New-Object System.Text.UTF8Encoding($false)
 function Emit($obj) {

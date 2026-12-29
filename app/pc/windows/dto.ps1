@@ -13,6 +13,8 @@ $Dto.JudgeLink = [ordered]@{ 'label' = 'str'; 'url' = 'str'; 'total' = 'int|null
 $Dto.RunePrices = [ordered]@{ 'at' = 'str'; 'chaos_ex' = 'float|null'; 'divine_ex' = 'float|null'; 'rows' = '[RuneReward]' }
 $Dto.RuneReward = [ordered]@{ 'text' = 'str'; 'qty' = '[int]'; 'each_ex' = 'float|null'; 'tag' = 'str|null' }
 $Dto.RequestDone = [ordered]@{ 'ok' = 'bool'; 'msg' = 'str'; 'at' = 'str' }
+$Dto.WealthView = [ordered]@{ 'v' = 'int'; 'id' = 'str'; 'ts' = 'str'; 'tiles' = '[Tile]'; 'tabs' = '[str]'; 'rows' = '[WealthRow]'; 'days' = '[str]' }
+$Dto.WealthRow = [ordered]@{ 'name' = 'str'; 'n' = 'str'; 'value' = 'str' }
 $Dto.ContentFile = [ordered]@{ 'v' = 'int'; 'run' = 'str|null'; 'ack' = 'str|null'; 'panel' = 'Panel|null' }
 $Dto.Panel = [ordered]@{ 'title' = 'str'; 'lines' = '[PanelLine]'; 'progress' = 'float|null'; 'busy' = 'bool'; 'buttons' = '[PanelButton]'; 'choices' = '[PanelChoice]'; 'marks' = '[PanelMark]'; 'anchors' = '[PanelAnchor]'; 'pick' = 'PanelPick|null' }
 $Dto.PanelLine = [ordered]@{ 'text' = 'str'; 'tone' = 'good,bad,dim,strong|null' }
@@ -26,6 +28,7 @@ $Dto.TreeMarks = [ordered]@{ 'v' = 'int'; 'ts' = 'str'; 'nodes_x' = '[float]'; '
 $Dto.TreeMark = [ordered]@{ 'id' = 'int'; 'x' = 'float'; 'y' = 'float'; 't' = 'ClassStart,Keystone,Normal,Notable,OnlyImage,Socket'; 'kind' = 'refund,move,alloc'; 'from' = 'int'; 'to' = 'int'; 'step' = 'int'; 'ko' = 'str' }
 $Dto.DeathcapConfig = [ordered]@{ 'v' = 'int'; 'pattern' = 'str'; 'revive_pattern' = 'str'; 'before_ms' = 'int'; 'before_every_ms' = 'int'; 'after' = '[(int, int)]'; 'keep_deaths' = 'int'; 'foreground_only' = 'bool'; 'format' = 'jpg'; 'log' = 'str' }
 $Dto.ClipLine = [ordered]@{ 'ts' = 'str'; 'text' = 'str' }
+$Dto.StashLine = [ordered]@{ 'ts' = 'str'; 'name' = 'str' }
 $Dto.PcRequest = [ordered]@{ 'id' = 'str'; 'ts' = 'str'; 'kind' = 'content,isle'; 'press' = 'PanelPress|null'; 'ask' = 'IsleAsk|null' }
 $Dto.PanelPress = [ordered]@{ 'content' = 'expedition'; 'run' = 'str'; 'id' = 'str'; 'op' = 'start,press,end'; 'button' = 'str|null'; 'x' = 'float|null'; 'y' = 'float|null'; 'shift' = '(float, float)|null'; 'cancel' = 'bool' }
 $Dto.IsleAsk = [ordered]@{ 'id' = 'int'; 'seed' = 'int'; 'bomb' = '(float, float)'; 'icons' = '[(str, float, float)]'; 'must' = '[int]'; 'n' = 'int'; 'radius_pct' = 'float'; 'reach_pct' = 'float'; 'origin' = '(int, int)'; 'w' = 'int'; 'h' = 'int'; 'wall' = 'str' }

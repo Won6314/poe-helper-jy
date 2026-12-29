@@ -429,6 +429,16 @@ def unlinked() -> list[Sale]:
     return sorted((s for s in store.sales() if s.key not in done), key=lambda s: s.at, reverse=True)
 
 
+def sold() -> list[Sale]:
+    """받아 둔 판매 전부. 새것부터"""
+    return sorted(store.sales(), key=lambda s: s.at, reverse=True)
+
+
+def linked() -> dict[str, int]:
+    """판매 이력의 번호 -> 그것을 판 값으로 적은 장부의 번호"""
+    return {d.sold.ref: d.id for d in store.items() if d.sold and d.sold.ref}
+
+
 def my_listings() -> list[Listing]:
     """올려 둔 것을 받고, 장부의 것 하나에만 맞으면 바뀐 올린 값을 더한다."""
     me = base.config().account

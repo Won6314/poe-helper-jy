@@ -1,6 +1,8 @@
 """짧은 확인. 도커와 터널 없이 서버를 이 컴퓨터의 빈 포트에 띄워 물어본다. 셈은 하지 않고(답은 가짜다) 문, 크기, 값, 막힌 길만 본다."""
-import http.client, json, os, struct, tempfile, time, zlib
+import http.client, io, json, os, struct, tempfile, time, zlib
 from unittest import mock
+
+from PIL import Image
 
 from app.base import ToolError
 from app.contracts import ToolStatus
@@ -94,15 +96,28 @@ def sizes(site) -> list[str]:
     big = '아이템 종류: 반지\n' + 'x' * server.TEXT_MAX
     for what, path, body, size, code, say in (
             ('긴 글', '/paste', {'text': big}, None, 400, '너무 깁니다'), ('아주 긴 글', '/paste', {'text': 'x' * server.ASK_MAX}, None, 413, '너무 큽니다'),
-            ('큰 그림', '/temple', b'x' * (server.SHOT_MAX + 1), None, 413, '너무 큽니다'), ('그림이 아닌 것', '/temple', b'<svg onload=alert(1)>', None, 400, '읽을 수 있는 그림이 아닙니다'),
-            ('4K보다 큰 그림', '/temple', _png(7680, 4320), None, 400, '너무 큽니다'), ('아주 큰 수를 적은 그림', '/temple', _png(2**31 - 1, 2**31 - 1), None, 400, '너무 큽니다'),
-            ('잘린 화면', '/temple', _png(1920, 800), None, 400, '화면 전체를'), ('머리만 있는 그림', '/temple', _png(1920, 1080), None, 400, '깨졌습니다'),
+            ('큰 그림', '/shot', b'x' * (server.SHOT_MAX + 1), None, 413, '너무 큽니다'), ('그림이 아닌 것', '/shot', b'<svg onload=alert(1)>', None, 400, '읽을 수 있는 그림이 아닙니다'),
+            ('4K보다 큰 그림', '/shot', _png(7680, 4320), None, 400, '너무 큽니다'), ('아주 큰 수를 적은 그림', '/shot', _png(2**31 - 1, 2**31 - 1), None, 400, '너무 큽니다'),
+            ('잘린 화면', '/shot', _png(1920, 800), None, 400, '화면 전체를'), ('머리만 있는 그림', '/shot', _png(1920, 1080), None, 400, '깨졌습니다'),
             ('아이템이 아닌 글', '/paste', {'text': '안녕'}, None, 400, 'Ctrl+C'), ('목록으로 온 물음', '/find', b'[1]', None, 400, '읽지 못했습니다')):
         got, text, _ = site.ask(path, body, size=size)
         if got != code or say not in text or '/tmp' in text or 'Traceback' in text:
             bad.append(f'{what}: {got} {text[:120]}')
     if site.ask('/../page.html', method='GET')[0] != 404 or site.ask('/etc/passwd', {})[0] != 404:
         bad.append('없는 자리에 답한다')
+    return bad
+
+
+def shots() -> list[str]:
+    """붙인 화면이 창고면 재산, 사원이면 사원, 둘 다 아니면 까닭"""
+    bad, no = [], ToolError('bad_input', '아니다')
+    for stash, temple, want in (({'title': '재산'}, no, '재산'), (no, {'title': '사원'}, '사원'), (ToolError('outside', '그림을 못 받음'), {'title': '사원'}, '사원'), (no, no, '다시 찍어'), (ToolError('outside', '그림을 못 받음'), no, '그림을 못 받음')):
+        out = io.BytesIO()
+        Image.new('RGB', (1920, 1080)).save(out, 'JPEG')
+        with mock.patch.object(server, 'stash', side_effect=[stash]), mock.patch.object(server, 'temple', side_effect=[temple]):
+            code, x = server.answer(mock.Mock(line=server.Line()), server.shot, out.getvalue())
+        if want not in str(x):
+            bad.append(f'붙인 화면을 잘못 가른다: {want}이 아니라 {code} {x}')
     return bad
 
 
@@ -208,7 +223,7 @@ def check() -> ToolStatus:
         os.makedirs(talk)
         site = _Site(talk)
         try:
-            bad = doors(site, talk) + sizes(site) + values() + walls() + rest(site)
+            bad = doors(site, talk) + sizes(site) + shots() + values() + walls() + rest(site)
         finally:
             site.http.shutdown()
             site.http.server_close()

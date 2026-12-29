@@ -136,10 +136,10 @@ def script(name: str, **vals: str) -> str:
 
 
 def follow(log_offset: int, prefilter: str):
-    """게임 로그(prefilter에 맞는 줄), clip.jsonl, req.jsonl의 새 줄을 dict로 흘린다. 끊기면 끝난다. 모양은 windows/reader.ps1"""
+    """게임 로그(prefilter에 맞는 줄), clip.jsonl, req.jsonl, stash.jsonl의 새 줄을 dict로 흘린다. 끊기면 끝난다. 모양은 windows/reader.ps1"""
     pc = conf()
     ps = script("reader.ps1", GAME=q(pc["game_process"]), LOG=q(pc["log"]), LOGOFF=str(int(log_offset)), CLIP=q(pc["dir"] + "\\clip.jsonl"),
-                REQ=q(pc["dir"] + "\\req.jsonl"), PREFILTER=q(prefilter))
+                REQ=q(pc["dir"] + "\\req.jsonl"), STASH=q(pc["dir"] + "\\stash.jsonl"), PREFILTER=q(prefilter))
     p = subprocess.Popen(_cmd(ps), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
     try:
         for raw in p.stdout:

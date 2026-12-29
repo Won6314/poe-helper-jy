@@ -1,4 +1,4 @@
-"""게임 PC에서 오는 것: 로그 줄, 복사 글, 창의 단추, 지도 엔진의 청."""
+"""게임 PC에서 오는 것: 로그 줄, 복사 글, 창고 화면, 창의 단추, 지도 엔진의 청."""
 from __future__ import annotations
 import threading
 import time
@@ -10,7 +10,7 @@ from app import base
 from app.base import ToolError, dto
 from app.contracts import PanelPress, PcMessage
 from app.pc import demo, link, screen
-from app.pc.shapes import ClipLine, PcRequest
+from app.pc.shapes import ClipLine, PcRequest, StashLine
 
 REQ_MAX_AGE = 120
 
@@ -43,6 +43,9 @@ def _message(d: dict, seen: deque) -> PcMessage | PanelPress | None:
     try:
         if d["f"] == "req":
             return _request(d["t"], seen)
+        if d["f"] == "stash":
+            x = dto.load(StashLine, d["t"])
+            return PcMessage("stash", None, x.ts, x.name, None, None)
         c = dto.load(ClipLine, d["t"])
         return PcMessage("clip", None, c.ts, c.text, None, None)
     except (ToolError, ValueError) as e:

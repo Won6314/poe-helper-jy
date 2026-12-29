@@ -209,8 +209,19 @@ class Chores:
             return
         first, self.prices_at = self.prices_at is None, t.at
         self.line.run("룬 값", lambda: self.show(base.fresh("content", "rune_prices")))
+        self.line.run("재산", self._wealth)
         if not first and self.summary:
             self.slots += [k for k in self.summary.gear if k not in self.slots]
+
+    def _wealth(self) -> None:
+        """새 시세로 다시 셈한 것. 읽은 창고가 없으면 보낼 것도 없다"""
+        try:
+            w = base.fresh("wealth", "total")
+        except ToolError as e:
+            if e.code == "not_set":
+                return
+            raise
+        self.show(w)
 
     def _clean(self) -> None:
         self.line.run("지우기 live", live.clean)
@@ -218,6 +229,7 @@ class Chores:
         self.line.run("지우기 judge", lambda: base.fresh("judge", "clean"))
         self.line.run("지우기 character", lambda: base.fresh("character", "clean"))
         self.line.run("지우기 craft", lambda: base.fresh("craft", "clean"))
+        self.line.run("지우기 wealth", lambda: base.fresh("wealth", "clean"))
 
     def _due(self) -> None:
         self.refit += [c for c in base.fresh("value", "due") if c not in self.refit]

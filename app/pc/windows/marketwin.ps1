@@ -1,6 +1,6 @@
 ﻿# poe2-helper window (Ctrl+`). Dot-sourced by helper.ps1: same process, same STA thread and dispatcher.
 # - First tab [컨텐츠] (HW-): start a content (its small window is CT-), the last copied item, and the switches of everything shown over the game ($SW, helper.ps1).
-#   The other tabs show market.json written by the server.
+#   The other tabs show market.json written by the server, [재산] wealth.json.
 # - A non-activating, topmost-while-shown tool window.
 # - Never activates itself: toggling uses Show() with ShowActivated=false (SW_SHOWNA) and SetWindowPos(TOPMOST, NOACTIVATE) only.
 #   New data only redraws the content; it never shows, raises or focuses the window.
@@ -8,9 +8,9 @@
 # - Recent judgement: one "full list" button per search query, opened in the default browser (URL prefix checked).
 # - No login, cookies, purchases or chat sending. Names are prefixed mw* because PowerShell names are
 #   case-insensitive and helper.ps1 already uses $P, $S, $G, $win, ...
-$MwPath = @{ market = Join-Path $Dir 'market.json'; req = Join-Path $Dir 'req.jsonl'; req1 = Join-Path $Dir 'req.1.jsonl' }
+$MwPath = @{ market = Join-Path $Dir 'market.json'; wealth = Join-Path $Dir 'wealth.json'; req = Join-Path $Dir 'req.jsonl'; req1 = Join-Path $Dir 'req.1.jsonl' }
 $MW = @{ visible = $false; hotkey = 'Ctrl+`'; hotkeyOk = $false; tray = $false; shownId = $null; lastOpenAt = $null
-         mtime = [DateTime]::MinValue; data = $null; flash = (New-Object System.Collections.ArrayList)
+         mtime = [DateTime]::MinValue; wealthAt = [DateTime]::MinValue; data = $null; flash = (New-Object System.Collections.ArrayList)
          dirtyPos = $false; posAt = [DateTime]::MinValue
          urlPrefix = 'https://poe.kakaogames.com/trade2/search/poe2/'; pos = @{ x = 40; y = 120; w = 1380; h = 840 }
          tabs = @{}; tab = 'home'; homeSig = ''; lookAgain = [DateTime]::MinValue; prices = $null
@@ -44,7 +44,7 @@ function MW-ReadSettings {
     if ($j.market_url_prefix) { $MW.urlPrefix = [string]$j.market_url_prefix }
     if ($j.market_win) {
       foreach ($k in @('x', 'y', 'w', 'h')) { if ($null -ne $j.market_win.$k) { $MW.pos[$k] = [double]$j.market_win.$k } }
-      if (@('home', 'market', 'judge') -contains $j.market_win.tab) { $MW.tab = [string]$j.market_win.tab }      # the tab last looked at (user, 12-27)
+      if (@('home', 'market', 'judge', 'wealth') -contains $j.market_win.tab) { $MW.tab = [string]$j.market_win.tab }      # the tab last looked at (user, 12-27)
     }
   } catch { $G.lastError = 'mw-settings: ' + $_.Exception.Message }
   # a size saved by the old (smaller) table window grows to the paper doll minimum; clamp inside screen work area
@@ -110,13 +110,13 @@ function MW-Build {
   $strip = New-Object System.Windows.Controls.StackPanel
   $strip.Orientation = 'Horizontal'; $strip.Margin = New-Object System.Windows.Thickness 10, 6, 10, 0
   foreach ($t in @(@('home', '컨텐츠', '컨텐츠 시작과 화면 표시 켜고 끄기'), @('market', '장비', '장비 15칸과 칸마다의 제작 카드'),
-                   @('judge', '최근 판정', '마지막으로 복사한 아이템의 판정과 검색 링크'))) {
+                   @('judge', '최근 판정', '마지막으로 복사한 아이템의 판정과 검색 링크'), @('wealth', '재산', '창고 화면을 찍어 복사하면 센 것'))) {
     $b = MW-Btn $t[1] $true $t[0] $t[2]
     $b.Margin = New-Object System.Windows.Thickness 0, 0, 4, 0; $b.FontSize = 14; $b.Padding = New-Object System.Windows.Thickness 14, 3, 14, 4
     $b.Add_Click({ param($s, $e) try { MW-SetTab ([string]$s.Tag) } catch { $G.lastError = 'mw-tab: ' + $_.Exception.Message } })
     [void]$strip.Children.Add($b)
     $sp = New-Object System.Windows.Controls.StackPanel; $sp.Margin = New-Object System.Windows.Thickness 10, 6, 14, 14
-    [void]$sp.Children.Add((MW-Tb '서버가 정보를 아직 보내지 않았습니다.' $MwC.dim 12))
+    [void]$sp.Children.Add((MW-Tb $(if ($t[0] -eq 'wealth') { '창고를 열고 화면 전체를 찍어 클립보드에 복사하면 여기에 나옵니다.' } else { '서버가 정보를 아직 보내지 않았습니다.' }) $MwC.dim 12))
     $MW.tabs[$t[0]] = @{ btn = $b; body = $sp }
   }
   $script:mwBody = $MW.tabs.market.body
@@ -243,6 +243,16 @@ function MW-FileTick {
   MW-Render $d
   $MW.shownId = [string]$d.id
   Write-State
+}
+
+function MW-WealthTick {
+  # its own file, so a window of an earlier version still takes market.json
+  if (-not (Test-Path -LiteralPath $MwPath.wealth)) { return }
+  $mt = [IO.File]::GetLastWriteTimeUtc($MwPath.wealth)
+  if ($mt -eq $MW.wealthAt) { return }
+  $d = Wire-Read 'WealthView' $MwPath.wealth; if ($null -eq $d) { return }
+  $MW.wealthAt = $mt
+  if ($d -isnot [bool]) { MW-RenderWealth $d }
 }
 
 # ---- drawing helpers ----
@@ -482,6 +492,52 @@ function MW-PlanCard([string]$title, $lines) {
   return $card
 }
 
+function MW-Tiles($tiles) {
+  $tg = New-Object System.Windows.Controls.Grid
+  $tg.Margin = New-Object System.Windows.Thickness 0, 6, 0, 8
+  for ($i = 0; $i -lt $tiles.Count; $i++) {
+    $cd = New-Object System.Windows.Controls.ColumnDefinition
+    $cd.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
+    [void]$tg.ColumnDefinitions.Add($cd)
+    $t = $tiles[$i]
+    $tone = [string]$t.tone
+    $fg = if ($tone -eq 'good') { $MwC.good } elseif ($tone -eq 'bad') { $MwC.bad } elseif ($tone -eq 'accent') { $MwC.accent } elseif ($tone -eq 'dim') { $MwC.dim } else { $MwC.text }
+    $bg = if ($tone -eq 'good') { MW-Brush 255 26 46 36 } else { MW-Brush 255 32 36 44 }
+    $bd = New-Object System.Windows.Controls.Border
+    $bd.Background = $bg; $bd.BorderBrush = $MwC.line; $bd.BorderThickness = New-Object System.Windows.Thickness 1
+    $bd.CornerRadius = New-Object System.Windows.CornerRadius 5
+    $bd.Padding = New-Object System.Windows.Thickness 10, 7, 10, 7
+    $bd.Margin = New-Object System.Windows.Thickness 0, 0, ($(if ($i -lt $tiles.Count - 1) { 6 } else { 0 })), 0
+    $tsp = New-Object System.Windows.Controls.StackPanel
+    [void]$tsp.Children.Add((MW-Tb ([string]$t.k) $MwC.dim 11))
+    [void]$tsp.Children.Add((MW-Tb ([string]$t.v) $fg 14 'SemiBold'))
+    if ($t.sub) { [void]$tsp.Children.Add((MW-Tb ([string]$t.sub) $MwC.text 12)) }
+    $bd.Child = $tsp
+    [System.Windows.Controls.Grid]::SetColumn($bd, $i)
+    [void]$tg.Children.Add($bd)
+  }
+  return $tg
+}
+
+function MW-RenderWealth($d) {
+  # wealth.json: every word is the server's
+  $box = $MW.tabs.wealth.body
+  $box.Children.Clear(); $box.Width = 900; $box.HorizontalAlignment = 'Left'
+  [void]$box.Children.Add((MW-Tiles @($d.tiles)))
+  [void]$box.Children.Add((MW-Section '읽은 탭'))
+  foreach ($l in @($d.tabs | Where-Object { $_ })) { [void]$box.Children.Add((MW-Tb ([string]$l) $MwC.text 13)) }
+  [void]$box.Children.Add((MW-Section '가진 것(값이 큰 것부터)'))
+  foreach ($r in @($d.rows | Where-Object { $null -ne $_ })) {
+    $g = New-Object System.Windows.Controls.Grid; $g.Width = 560; $g.HorizontalAlignment = 'Left'; $g.Margin = New-Object System.Windows.Thickness 0, 1, 0, 1
+    foreach ($w in @(300, 110, 150)) { $cd = New-Object System.Windows.Controls.ColumnDefinition; $cd.Width = New-Object System.Windows.GridLength $w; [void]$g.ColumnDefinitions.Add($cd) }
+    $v = @($r.name, $r.n, $r.value)
+    for ($i = 0; $i -lt 3; $i++) { $tb = MW-Tb ([string]$v[$i]) $(if ($i -eq 1) { $MwC.dim } else { $MwC.text }) 13; if ($i) { $tb.TextAlignment = 'Right' }; MW-Cell $g $tb $i }
+    [void]$box.Children.Add($g)
+  }
+  if (@($d.days | Where-Object { $_ }).Count) { [void]$box.Children.Add((MW-Section '날마다(그날 마지막으로 읽은 것)')) }
+  foreach ($l in @($d.days | Where-Object { $_ })) { [void]$box.Children.Add((MW-Tb ([string]$l) $MwC.dim 13)) }
+}
+
 function MW-RenderJudge($d) {
   $box = $MW.tabs.judge.body
   $box.Children.Clear(); $box.Width = 900; $box.HorizontalAlignment = 'Left'
@@ -490,30 +546,7 @@ function MW-RenderJudge($d) {
   [void]$box.Children.Add((MW-Tb ('{0}  ·  {1}' -f $sl.title, (MW-Ago ([string]$sl.at))) $MwC.text 15 'SemiBold'))
   $tiles = @($sl.tiles | Where-Object { $null -ne $_ })
   if ($tiles.Count -gt 0) {
-    $tg = New-Object System.Windows.Controls.Grid
-    $tg.Margin = New-Object System.Windows.Thickness 0, 6, 0, 8
-    for ($i = 0; $i -lt $tiles.Count; $i++) {
-      $cd = New-Object System.Windows.Controls.ColumnDefinition
-      $cd.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
-      [void]$tg.ColumnDefinitions.Add($cd)
-      $t = $tiles[$i]
-      $tone = [string]$t.tone
-      $fg = if ($tone -eq 'good') { $MwC.good } elseif ($tone -eq 'bad') { $MwC.bad } elseif ($tone -eq 'accent') { $MwC.accent } elseif ($tone -eq 'dim') { $MwC.dim } else { $MwC.text }
-      $bg = if ($tone -eq 'good') { MW-Brush 255 26 46 36 } else { MW-Brush 255 32 36 44 }
-      $bd = New-Object System.Windows.Controls.Border
-      $bd.Background = $bg; $bd.BorderBrush = $MwC.line; $bd.BorderThickness = New-Object System.Windows.Thickness 1
-      $bd.CornerRadius = New-Object System.Windows.CornerRadius 5
-      $bd.Padding = New-Object System.Windows.Thickness 10, 7, 10, 7
-      $bd.Margin = New-Object System.Windows.Thickness 0, 0, ($(if ($i -lt $tiles.Count - 1) { 6 } else { 0 })), 0
-      $tsp = New-Object System.Windows.Controls.StackPanel
-      [void]$tsp.Children.Add((MW-Tb ([string]$t.k) $MwC.dim 11))
-      [void]$tsp.Children.Add((MW-Tb ([string]$t.v) $fg 14 'SemiBold'))
-      if ($t.sub) { [void]$tsp.Children.Add((MW-Tb ([string]$t.sub) $MwC.text 12)) }
-      $bd.Child = $tsp
-      [System.Windows.Controls.Grid]::SetColumn($bd, $i)
-      [void]$tg.Children.Add($bd)
-    }
-    [void]$box.Children.Add($tg)
+    [void]$box.Children.Add((MW-Tiles $tiles))
     foreach ($l in @($sl.extra | Where-Object { $_ })) { $tb = MW-Tb ([string]$l) $MwC.text 13; $tb.Margin = New-Object System.Windows.Thickness 2, 0, 0, 8; [void]$box.Children.Add($tb) }
   } else { foreach ($l in @($sl.lines)) { [void]$box.Children.Add((MW-Tb ([string]$l) $MwC.text 13)) } }
   $lists = MW-ListButtons $sl
@@ -574,6 +607,7 @@ $HwSwitch = @(
   @{ id = 'tree'; name = '패시브 노드 안내'; text = '패시브 화면을 열 때마다 보입니다.' }
   @{ id = 'judge'; name = '아이템 복사 판정'; text = '복사하면 시세와 끼울지를 보여 줍니다.' }
   @{ id = 'info'; name = '짧은 알림'; text = '처리 결과를 20초쯤 띄웁니다.' }
+  @{ id = 'stash'; name = '창고 재산'; text = '창고 화면을 찍어 복사하면 재산을 셉니다.' }
   @{ id = 'timer'; name = '완벽한 타격 타이머' }
   @{ id = 'sound'; name = '타이머 소리'; under = $true }
   @{ id = 'deathcap'; name = '사망 화면 캡처' })

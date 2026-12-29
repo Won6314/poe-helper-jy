@@ -1,4 +1,4 @@
-# Draws the window with one of its tabs (home, market, judge), one detail panel of it, or the small content window on a saved game screen (slot "content"),
+# Draws the window with one of its tabs (home, market, judge, wealth), one detail panel of it, or the small content window on a saved game screen (slot "content"),
 # with the installed marketwin.ps1, in its own process.
 # The running helper, its window and market.json are not touched. Not installed: app/pc/device.py sends this text for each run.
 Set-ExecutionPolicy -Scope Process Bypass -Force
@@ -8,7 +8,7 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 $P = @{ settings = Join-Path $Dir 'settings.json' }; $G = @{ lastError = $null; ovHidden = $false; stale = @{} }
 . (Join-Path $Dir 'dto.ps1'); . (Join-Path $Dir 'wire.ps1')
 . (Join-Path $Dir 'marketwin.ps1')
-$d = [IO.File]::ReadAllText($in, $utf8) | ConvertFrom-Json      # a WindowView, or for "content" a ContentFile
+$d = [IO.File]::ReadAllText($in, $utf8) | ConvertFrom-Json      # a WindowView, for "content" a ContentFile, for "wealth" a WealthView
 Remove-Item -LiteralPath $in -Force
 if (__SLOT__ -eq "content") {
   $d = $d.panel
@@ -32,8 +32,8 @@ foreach ($x in [System.Management.Automation.Language.Parser]::ParseFile((Join-P
 SW-Load (Settings-Read)
 . (Join-Path $Dir 'pstimer.ps1'); PsTimer-LoadCfg
 $slot = __SLOT__
-$page = MW-Build; $MW.data = $d; $MW.detail = New-Object System.Windows.Controls.StackPanel; MW-Render $d
-if (@('home', 'market', 'judge') -contains $slot) {      # the whole window with that tab
+$page = MW-Build; if ($slot -eq 'wealth') { MW-RenderWealth $d } else { $MW.data = $d; $MW.detail = New-Object System.Windows.Controls.StackPanel; MW-Render $d }
+if (@('home', 'market', 'judge', 'wealth') -contains $slot) {      # the whole window with that tab
   MW-SetTab $slot
   $b = $page; $b.Width = $MwDefaultPos.w; $b.Height = $MwDefaultPos.h
 } else {                                                 # one slot's detail

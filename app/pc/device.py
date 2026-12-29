@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import threading
 import urllib.request
 import zipfile
 from contextlib import suppress
@@ -26,8 +27,10 @@ WARM_SEC = 180
 TREE_SRC = ("treeov_gpu.cs", "tree_banner.cs", "tree_banner_1.png", "tree_banner_2.png", "rune_title.png")     # dcomp_lib에 두고 게임 PC에서 컴파일한다
 SETTINGS = {"x": -1, "y": 160, "width": 520, "opacity": 0.3, "font_size": 16, "market_hotkey": "Ctrl+`", "overlay_hotkey": "Alt+`", "market_win": {"x": 40, "y": 200, "w": 980, "h": 560},
             "market_url_prefix": "https://poe.kakaogames.com/trade2/search/poe2/"}
-TABS = {"컨텐츠": "home", "장비": "market", "최근 판정": "judge"}
+TABS = {"컨텐츠": "home", "장비": "market", "최근 판정": "judge", "재산": "wealth"}
 DEATH_FILE = re.compile(r"\d{8}-\d{6}-(\d+\.png|(before|after)-\d+\.jpg)")
+STASH_FILE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.png")
+STASH_TITLE = "stash-title.json"      # 창고 화면을 알아보는 자료(windows/). check.py가 견본에서 뽑는다
 TRACE = "poe2-load"      # poe pc load가 켜는 추적의 이름
 
 
@@ -59,6 +62,8 @@ def package(icons: dict[str, str]) -> tuple[dict[str, bytes], str]:
             raw = f.read()
         out[n if n in mine else "dcomp_lib\\new\\" + n] = b"\xef\xbb\xbf" + raw.removeprefix(b"\xef\xbb\xbf") if n.endswith((".ps1", ".cs")) else raw
     out["content-icons.json"] = json.dumps(_icons(icons),ensure_ascii=False).encode()
+    with open(os.path.join(WIN, STASH_TITLE), "rb") as f:
+        out[STASH_TITLE] = f.read()
     h = hashlib.sha1()
     for n in sorted(out):
         h.update(n.encode() + b"\0" + out[n])
@@ -274,6 +279,21 @@ def put_filter(name: str, text: str) -> bool:
     return True
 
 
+def fetch_stash(name: str) -> str:
+    """게임 PC가 stash\\에 둔 창고 화면을 가져온 자리. 게임 PC의 것은 지운다. 지우기는 기다리지 않는다: 1초쯤 걸리고, 못 지워도 게임 PC가 최근 몇 개만 남긴다"""
+    if not STASH_FILE.fullmatch(name):
+        raise ToolError("bad_input", f"창고 화면의 이름이 아니다: {name[:80]}")
+    path, to = f"{link.conf()['dir']}\\stash\\{name}", base.var("screen", "stash", name)
+    link.get(path, to)
+    threading.Thread(target=_drop, args=(path,), name="pc-stash", daemon=True).start()
+    return to
+
+
+def _drop(path: str) -> None:
+    try:
+        link.run(f"Remove-Item -LiteralPath {q(path)} -Force", 40)
+    except ToolError as e:
+        base.log("pc", "stash_left", error=e.say[:300])
 
 
 def deaths_ps(d: str, keys: list[str], wait: list[str], wait_s: float) -> str:
@@ -415,11 +435,16 @@ $m=@(Select-String -LiteralPath {q(link.conf()['log'])} -Encoding UTF8 -Pattern 
 # ---- 창을 그림으로 ----
 
 def preview(tab: str) -> str:
-    """깔려 있는 창이 지금 것을 어떻게 그리는지. tab = 컨텐츠, 장비, 최근 판정, 장비 칸(helmet …), 견본 단계(확인 …). 떠 있는 창은 건드리지 않는다"""
+    """깔려 있는 창이 지금 것을 어떻게 그리는지. tab = 컨텐츠, 장비, 최근 판정, 재산, 장비 칸(helmet …), 견본 단계(확인 …). 떠 있는 창은 건드리지 않는다"""
     slot, d = TABS.get(tab, tab), link.conf()["dir"]
     if slot in demo.stages():
         p, slot = demo.stage(slot), "content"
         data = dto.plain(ContentFile(1, "demo", None, p))
+    elif slot == "wealth":
+        view = screen.outgoing("wealth.json", screen.load())
+        if view is None:
+            raise ToolError("not_found", "아직 읽은 창고가 없다")
+        data = dto.plain(view)
     elif slot in (*TABS.values(), *screen.SLOTS):
         data = dto.plain(screen.window_view(screen.load()))
     else:

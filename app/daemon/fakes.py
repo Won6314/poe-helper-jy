@@ -72,8 +72,11 @@ class Fakes:
     def __init__(self, messages, real=(), broken=None, craft_sec: float = 0.3, wire: bool = False):
         """wire면 pc도 진짜로 두고 게임 PC로 나가는 선(link)만 막아 부른 것을 적는다."""
         self.wire, self.out = wire, []
+        self.files: dict[str, bytes] = {}      # wire일 때 게임 PC에 있는 파일: 이름 → 내용
+        self.told: list[str] = []              # wire일 때 ssh로 시킨 것
         self.messages, self.real, self.broken, self.craft_sec = messages, set(real), broken, craft_sec
         self.worn_sec = 0.2
+        self.stash_div = 12.0
         self.lock = threading.Lock()
         self.sent: list = []             # 화면에 보낸 DTO
         self.sent_at: list[float] = []   # 그것을 보낸 때
@@ -89,7 +92,7 @@ class Fakes:
         self.fresh0, self.spawn0 = base.fresh, base.spawn
         self._put(base, "fresh", self.fresh)
         self._put(base, "spawn", self.spawn)
-        for name, funcs in (("pc", ("stream", "show", "panel", "close_panel", "done", "status", "resend", "fetch_deaths", "clean", "plans")), ("content", ("step",) if "content" in self.real else ("step", "isle_ask", "isle_plans"))):
+        for name, funcs in (("pc", ("stream", "show", "panel", "close_panel", "done", "status", "resend", "fetch_deaths", "fetch_stash", "clean", "plans")), ("content", ("step",) if "content" in self.real else ("step", "isle_ask", "isle_plans"))):
             if name == "pc" and self.wire:
                 from app.pc import link
                 self._put(link, "conf", lambda: {"dir": "C:\\x", "host": "없는-곳", "log": "x", "game_process": "x"})
@@ -111,7 +114,12 @@ class Fakes:
             setattr(m, k, old) if old is not None else delattr(m, k)
 
     def _called(self, cmd, timeout_s, stdin=None):
+        if cmd[0] == "scp" and (data := self.files.get(cmd[-2].split("/")[-1])):
+            pathlib.Path(cmd[-1]).write_bytes(data)
+            return ""
         self.out.append(cmd[0])
+        if cmd[0] == "ssh":
+            self.told.append(cmd[-1])
         raise ToolError("outside", "막아 둔 선")
 
     def _put(self, m, k, v):
@@ -183,7 +191,7 @@ class Fakes:
     def judge_clean(self):
         return 0
 
-    character_clean = craft_clean = judge_clean
+    character_clean = craft_clean = wealth_clean = judge_clean
 
     def character_refresh(self, why):
         if "character" in self.real:
@@ -219,6 +227,17 @@ class Fakes:
 
     def ninja_prices(self):
         return blank(C.PriceTable, at="2026-12-27T00:00:00+09:00")
+
+    def wealth_take(self, path, at):
+        if not pathlib.Path(path).stat().st_size:
+            raise ToolError("bad_input", "모르는 탭")
+        return blank(C.Wealth, v=1, at=at, div=self.stash_div, tabs=(C.WealthTab("오브", at, self.stash_div, 1, 0, 0),), lines=(C.WealthLine("divine", "신성한 오브", 12, 12.0),))
+
+    def wealth_card(self, w, tab):
+        return blank(C.OverlayCard, slot="rare", lines=(f"{tab} {w.div:g} div",), ttl_sec=20)
+
+    def wealth_total(self):
+        return blank(C.Wealth, tabs=(blank(C.WealthTab),))
 
     def content_rune_prices(self):
         return blank(C.RunePrices)
@@ -287,6 +306,12 @@ class Fakes:
 
     def pc_fetch_deaths(self, keys, wait_s=0, over=()):
         return {k: (True, (), "찍힌 그림이 없음") for k in keys}
+
+    def pc_fetch_stash(self, name):
+        path = pathlib.Path(base.var("screen", "stash", name))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"" if name == "other" else b"png")
+        return str(path)
 
     def pc_clean(self):
         return 0

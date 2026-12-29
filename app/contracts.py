@@ -796,6 +796,60 @@ class PriceTable:
     ex: dict[str, float]          # 이름 → 1개의 ex. 표에 없으면 모름(0이 아니다)
     errors: dict[str, str]        # 못 받은 종류 → 까닭
 
+# wealth → daemon, cli, web · helper-autosave/wealth/tabs/<탭>.json. 창고 화면 한 장에서 읽은 것
+@dataclass(frozen=True)
+class StashCell:                  # 물건이 있는 칸 하나. 빈 칸은 넣지 않는다. 가려져 빈 칸인지 모르는 칸은 넣는다(id도 n도 None)
+    at: str                       # 칸의 자리 이름("a1", 자유 칸은 "free3")
+    id: str | None                # 닌자의 화폐 이름. 무엇인지 모르면 None(모름)
+    ko: str | None                # 한국어 이름. 모르면 None
+    n: int | None                 # 개수. 못 읽었으면 None(모름)
+    old: str | None               # 이 그림에서는 모름이라 앞서 읽은 값을 이어 쓰는 칸이면 그것을 읽은 때
+
+@dataclass(frozen=True)
+class StashRead:
+    v: int                        # 1
+    tab: str                      # "오브"
+    at: str                       # 찍은 때
+    cells: tuple[StashCell, ...]
+
+# wealth → daemon, pc, cli, web. 탭마다 마지막으로 읽은 것을 지금 시세로 합친 것
+@dataclass(frozen=True)
+class WealthLine:
+    id: str
+    ko: str
+    n: int
+    div: float | None             # 모두의 값. 시세가 없으면 None이고 합계에 안 든다
+
+@dataclass(frozen=True)
+class WealthTab:
+    tab: str
+    at: str                       # 그 탭을 읽은 때
+    div: float                    # 시세가 있는 것만
+    unknown: int                  # 종류나 개수를 못 읽었고 앞서 읽은 것도 없는 칸
+    unpriced: int                 # 시세가 없는 화폐의 종류 수
+    kept: int                     # 이번에 가려져 앞서 읽은 값을 이어 쓴 칸. unknown에는 안 든다
+
+@dataclass(frozen=True)
+class WealthDay:                  # 그날 마지막으로 읽었을 때의 합계
+    day: str                      # "2026-12-29"
+    div: float
+    tabs: tuple[str, ...]         # 그 합계에 든 탭. 앞날과 다르면 늘고 준 것을 견줄 수 없다
+    unknown: int                  # 그때 못 읽은 칸. 앞서 읽은 값을 이어 쓴 칸도 센다
+
+@dataclass(frozen=True)
+class Wealth:
+    v: int                        # 1
+    at: str                       # 셈한 때
+    prices_at: str                # 시세를 받은 때
+    ex_per_div: float
+    div: float                    # 탭들의 합계. 올려 둔 매물은 안 든다
+    tabs: tuple[WealthTab, ...]
+    lines: tuple[WealthLine, ...] # 탭을 합친 것. 값이 큰 것부터, 시세 없는 것은 끝에
+    asking_div: float | None      # 올려 둔 매물의 호가를 더한 것. 팔린 돈이 아니다. 모르면 None
+    asking_n: int                 # 그 매물 수
+    asking_at: str | None         # 매물을 본 때
+    days: tuple[WealthDay, ...]   # 오래된 것부터
+
 # ninja → cli
 @dataclass(frozen=True)
 class UsageReport:
@@ -1159,10 +1213,10 @@ class TreeMarks:
 # pc → live, daemon
 @dataclass(frozen=True)
 class PcMessage:
-    f: Literal["log", "clip", "isle", "beat", "hello", "lost"]  # isle = 지도 엔진이 폭약 자리를 청함. lost = 끊김, 늘 마지막에 온다
+    f: Literal["log", "clip", "stash", "isle", "beat", "hello", "lost"]  # stash = 클립보드에 창고 화면이 들어옴. isle = 지도 엔진이 폭약 자리를 청함. lost = 끊김, 늘 마지막에 온다
     o: int | None                 # log일 때: 여기까지 읽었다(바이트)
-    ts: str | None                # clip과 isle이 생긴 때
-    t: str | None                 # log의 줄, clip의 아이템 글
+    ts: str | None                # clip, stash, isle이 생긴 때
+    t: str | None                 # log의 줄, clip의 아이템 글, stash의 그림 이름(pc.fetch_stash에 준다)
     game: bool | None             # beat일 때: 게임이 켜졌나
     isle: IsleAsk | None          # isle일 때: 청한 것. 데몬이 content.isle_ask에 넘긴다
 

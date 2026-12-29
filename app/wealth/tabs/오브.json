@@ -1,0 +1,24 @@
+{
+ "설명": "칸의 가운데 자리는 1920×1080 화면의 픽셀이고 견본에서 게임 그림을 맞대어 쟀다. cells = 놓이는 것이 정해진 칸(자리: [x, y, 닌자의 이름]), free = 무엇이든 놓이는 칸(자리: [x, y]). 가운데의 큰 칸(333, 447)은 만들 아이템을 두는 자리라 읽지 않는다",
+ "tab": "오브",
+ "cells": {
+  "a1": [63.5, 180.5, "transmute"], "a2": [124, 180.5, "greater-orb-of-transmutation"], "a3": [185, 180.5, "perfect-orb-of-transmutation"],
+  "b1": [63.5, 247.5, "aug"], "b2": [124, 247.5, "greater-orb-of-augmentation"], "b3": [185, 247.5, "perfect-orb-of-augmentation"],
+  "c1": [63.5, 315.5, "regal"], "c2": [124, 315.5, "greater-regal-orb"], "c3": [185, 315.5, "perfect-regal-orb"],
+  "d1": [63.5, 382.5, "exalted"], "d2": [124, 382.5, "greater-exalted-orb"], "d3": [185, 382.5, "perfect-exalted-orb"],
+  "e1": [63.5, 450.5, "chaos"], "e2": [124, 450.5, "greater-chaos-orb"], "e3": [185, 450.5, "perfect-chaos-orb"],
+  "f1": [266, 180.5, "alch"], "f2": [333.5, 180.5, "vaal"], "f3": [401, 180.5, "annul"],
+  "g1": [266, 247.5, "chance"], "g2": [333.5, 247.5, "fracturing-orb"], "g3": [401, 247.5, "divine"],
+  "h1": [299.5, 315.5, "mirror"], "h2": [367.5, 315.5, "hinekoras-lock"],
+  "i1": [482, 180.5, "lesser-jewellers-orb"], "i2": [542.5, 180.5, "greater-jewellers-orb"], "i3": [603.5, 180.5, "perfect-jewellers-orb"],
+  "j1": [603.5, 247.5, "artificers"],
+  "k1": [468.5, 335.5, "etcher"], "k2": [536, 335.5, "scrap"], "k3": [603.5, 335.5, "whetstone"],
+  "l1": [536, 403, "bauble"], "l2": [603.5, 403, "gcp"],
+  "m1": [603.5, 490.5, "wisdom"],
+  "n1": [232.5, 578.5, "transmutation-shard"], "n2": [300, 578.5, "regal-shard"], "n3": [367.5, 578.5, "chance-shard"], "n4": [434.5, 578.5, "artificers-shard"]
+ },
+ "free": {
+  "free1": [151.5, 652.5], "free2": [212, 652.5], "free3": [272.5, 652.5], "free4": [333.5, 652.5], "free5": [394.5, 652.5], "free6": [455, 652.5], "free7": [515.5, 652.5],
+  "free8": [151.5, 713.5], "free9": [212, 713.5], "free10": [272.5, 713.5], "free11": [333.5, 713.5], "free12": [394.5, 713.5], "free13": [455, 713.5], "free14": [515.5, 713.5]
+ }
+}

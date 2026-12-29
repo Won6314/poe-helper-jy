@@ -268,10 +268,9 @@ def login(_ask):
             'more': f'{s.until[11:16]}까지 마쳐야 합니다. PC를 떠나기 전에 그 새 창에서 로그아웃하세요.', 'links': [{'label': '로그인 창 열기', 'url': s.login_url}] if LINK.fullmatch(s.login_url) else []}
 
 
-def temple(data: bytes):
+def shot(data: bytes):
+    """붙인 게임 화면: 창고면 재산, 아니면 바알 사원"""
     from PIL import Image
-    from app import content
-    from app.content import commands
     kind, folder = shot_kind(data), tempfile.mkdtemp(prefix='shot-')
     try:
         path = os.path.join(folder, 'shot')
@@ -284,14 +283,37 @@ def temple(data: bytes):
                 im.load()
         except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
             raise ToolError('bad_input', '그림이 깨졌습니다. 게임 화면을 다시 찍어 붙여 주세요') from None
-        r = content.temple(path, None, None)
-        first, *rest = [x for x in commands.COMMANDS['temple'].text(r).split('\n') if not x.startswith('그림(')]
-        out = io.BytesIO()
-        with Image.open(r.picture) as im:
-            im.convert('RGB').save(out, 'JPEG', quality=88)      # 사원 그림은 PNG로 3MB쯤이라 줄여 보낸다
-        os.remove(r.picture)
+        try:
+            return stash(path)
+        except ToolError as e:             # 창고가 아니거나, 견줄 그림을 못 받았거나
+            no = e
+        try:
+            return temple(path)
+        except ToolError as e:
+            if e.code != 'bad_input':
+                raise
+            raise no if no.code != 'bad_input' else ToolError('bad_input', '바알 사원 콘솔도, 읽을 줄 아는 창고 탭(오브)도 아니거나 많이 가려졌습니다. 창을 치우고 화면 전체를 다시 찍어 붙여 주세요') from None
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def stash(path):
+    from app import wealth
+    from app.wealth import commands
+    first, *rest = commands.text(wealth.take(path)).split('\n')
+    return _answer('재산', '\n'.join(rest), [(first, None), ('여기서 읽은 것은 화면을 끄면 사라집니다. 집의 도우미에는 안 남습니다.', 'dim')])
+
+
+def temple(path):
+    from PIL import Image
+    from app import content
+    from app.content import commands
+    r = content.temple(path, None, None)
+    first, *rest = [x for x in commands.COMMANDS['temple'].text(r).split('\n') if not x.startswith('그림(')]
+    out = io.BytesIO()
+    with Image.open(r.picture) as im:
+        im.convert('RGB').save(out, 'JPEG', quality=88)      # 사원 그림은 PNG로 3MB쯤이라 줄여 보낸다
+    os.remove(r.picture)
     return _answer('바알 사원', '\n'.join(rest), [(first, None)], image='data:image/jpeg;base64,' + base64.b64encode(out.getvalue()).decode())
 
 
@@ -411,15 +433,15 @@ def handler(web: Web):
             if self.headers.get(HEAD) != '1' or not inside and self.path != '/in':
                 self.close_connection = True
                 return self._no(403, '이 화면에서 보낸 것이 아닙니다') if inside or self.path == '/in' else self._no(401, '들어온 시간이 끝났습니다. 비밀번호를 새로 받아 주세요')
-            shot = self.path == '/temple'
-            body = self._body(SHOT_MAX if shot else 1024 if self.path == '/in' else ASK_MAX)
+            picture = self.path == '/shot'
+            body = self._body(SHOT_MAX if picture else 1024 if self.path == '/in' else ASK_MAX)
             if body is None:
                 return
             try:
-                ask = None if shot else json.loads(body or b'{}')
+                ask = None if picture else json.loads(body or b'{}')
             except ValueError:
                 ask = None
-            if not shot and not isinstance(ask, dict):
+            if not picture and not isinstance(ask, dict):
                 return self._no(400, '보낸 것을 읽지 못했습니다')
             if self.path == '/in':
                 return self._in(ask)
@@ -428,10 +450,10 @@ def handler(web: Web):
             if self.path == '/off':
                 self._json(200, {'title': '껐습니다'})
                 return web.end('화면에서 껐다')
-            work = temple if shot else WORKS.get(self.path)
+            work = shot if picture else WORKS.get(self.path)
             if not work:
                 return self._no(404, '없는 것입니다')
-            code, x = answer(web, work, body if shot else ask)
+            code, x = answer(web, work, body if picture else ask)
             self._json(code, x)
 
         def _in(self, ask):

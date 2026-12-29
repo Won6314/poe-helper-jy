@@ -110,10 +110,11 @@ def summary_text(s: LedgerSummary) -> str:
     return "\n".join(out)
 
 
-def sales_text(x: LedgerSummary | list[Sale]) -> str:
-    if isinstance(x, LedgerSummary):
-        return summary_text(x)
-    return "\n".join([f"장부에 없는 판매 {len(x)}건", *(f"  {s.key[:10]} · {_t(s.at)} · {' '.join(filter(None, [s.item.name, s.item.base]))} · {_amount(s.price)}" for s in x[:20]),
+def sales_text(x: list[Sale]) -> str:
+    ids = core.linked()
+    none = sum(s.key not in ids for s in x)
+    return "\n".join([f"장부에 없는 판매 {none}건" if none == len(x) else f"판매 {len(x)}건 · 장부에 없는 것 {none}건",
+                      *(f"  {s.key[:10]} · {_t(s.at)} · {' '.join(filter(None, [s.item.name, s.item.base]))} · {_amount(s.price)} · {f'장부 {ids[s.key]}' if s.key in ids else '장부에 없음'}" for s in x[:20]),
                       *([f"  … 옛것 {len(x) - 20}건"] if len(x) > 20 else [])])
 
 
@@ -229,6 +230,13 @@ def _money(kind):
     return run
 
 
+def _sales(a):
+    if a.unlinked:
+        return core.unlinked()
+    core.sync_sales(force=True)
+    return core.sold()
+
+
 def _fix(a):
     if a.drop:
         if a.step is None:
@@ -250,6 +258,6 @@ COMMANDS = {
     "ledger spent": Cmd(_money_args("spent"), _money("spent"), item_text),
     "ledger fix": Cmd(_fix_args, _fix, item_text),
     "ledger mine": Cmd(lambda p: None, lambda a: core.my_listings(), mine_text),
-    "ledger sales": Cmd(_sales_args, lambda a: core.unlinked() if a.unlinked else core.sync_sales(force=True), sales_text),
+    "ledger sales": Cmd(_sales_args, _sales, sales_text),
     "ledger backup": Cmd(lambda p: None, lambda a: core.backup(), str),
 }

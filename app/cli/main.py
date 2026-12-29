@@ -8,7 +8,7 @@ from . import place
 
 # doc check가 여기의 글자열을 'cli가 부르는 모듈'로 센다
 MODULES = ('app.engine', 'app.pc', 'app.account', 'app.ninja', 'app.wiki', 'app.gamedata', 'app.live', 'app.setting', 'app.market', 'app.character', 'app.value',
-           'app.ledger', 'app.content', 'app.filter', 'app.craft', 'app.tree', 'app.judge', 'app.web', 'app.daemon')
+           'app.wealth', 'app.ledger', 'app.content', 'app.filter', 'app.craft', 'app.tree', 'app.judge', 'app.web', 'app.daemon')
 HEAVY = {'swap', 'redo', 'compare', 'numbers', 'weights', 'find', 'share', 'stock', 'price', 'judge', 'craft', 'tree', 'check'}      # 셈이 큰 명령은 CPU 한도 안에서
 
 

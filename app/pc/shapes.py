@@ -81,6 +81,23 @@ class WindowView:
     rune_prices: RunePrices | None
     done: dict[str, RequestDone]  # PcRequest.id → 결과. 최근 20개
 
+# → wealth.json. 도우미 창의 [재산] 탭. market.json에 넣지 않는 까닭: 모르는 칸이 있으면 옛 창이 파일을 통째로 안 받는다(wire.ps1의 Dto-Wrong)
+@dataclass(frozen=True)
+class WealthRow:                  # 화폐 하나
+    name: str
+    n: str                        # "51개"
+    value: str                    # "12.3 div", 시세가 없으면 "시세 없음"
+
+@dataclass(frozen=True)
+class WealthView:
+    v: int                        # 1
+    id: str
+    ts: str
+    tiles: tuple[Tile, ...]       # 합계, 앞날과의 차이, 못 센 것, 호가
+    tabs: tuple[str, ...]         # 탭마다 한 줄
+    rows: tuple[WealthRow, ...]   # 값이 큰 것부터
+    days: tuple[str, ...]         # 새것부터
+
 # → content.json. 컨텐츠의 작은 창
 @dataclass(frozen=True)
 class ContentFile:
@@ -99,11 +116,16 @@ class IsleFile:
 
 # -------- 게임 PC → 서버 --------
 
-# ← clip.jsonl, req.jsonl의 한 줄, overlay.state.json
+# ← clip.jsonl, stash.jsonl, req.jsonl의 한 줄, overlay.state.json
 @dataclass(frozen=True)
 class ClipLine:
     ts: str
     text: str
+
+@dataclass(frozen=True)
+class StashLine:                  # 클립보드에 들어온 창고 화면
+    ts: str                       # 복사한 때
+    name: str                     # stash\ 아래의 그림 이름
 
 @dataclass(frozen=True)
 class PcRequest:
@@ -122,5 +144,5 @@ class PcStateFile:
     last_error: str | None
 
 
-OUT = {"overlay.json": OverlayFile, "market.json": WindowView, "content.json": ContentFile, "isle.json": IsleFile, "tree_overlay.json": TreeMarks, "deathcap.json": DeathcapConfig}
-IN = {"clip.jsonl": ClipLine, "req.jsonl": PcRequest, "overlay.state.json": PcStateFile}
+OUT = {"overlay.json": OverlayFile, "market.json": WindowView, "wealth.json": WealthView, "content.json": ContentFile, "isle.json": IsleFile, "tree_overlay.json": TreeMarks, "deathcap.json": DeathcapConfig}
+IN = {"clip.jsonl": ClipLine, "stash.jsonl": StashLine, "req.jsonl": PcRequest, "overlay.state.json": PcStateFile}

@@ -9,15 +9,15 @@ from app.base import ToolError
 from app.contracts import ToolStatus
 
 from . import link, screen
-from .device import fetch_deaths, install, load, preview, put_filter, rollback, search_log, status
+from .device import fetch_deaths, fetch_stash, install, load, preview, put_filter, rollback, search_log, status
 from .feed import stream
 from .screen import close_panel, done, panel, plans, resend, show
 from .treelog import tree_log
 
 
 def clean() -> int:
-    """보내다 끊겨 남은 임시 파일 가운데 하루 지난 것을 지운다"""
-    old = [p for p in glob.glob(base.var("screen", "*.tmp")) if time.time() - os.path.getmtime(p) > 86400]
+    """보내다 끊겨 남은 임시 파일과 셈하다 끊겨 남은 창고 화면 가운데 하루 지난 것을 지운다"""
+    old = [p for p in glob.glob(base.var("screen", "*.tmp")) + glob.glob(base.var("screen", "stash", "*")) if time.time() - os.path.getmtime(p) > 86400]
     for p in old:
         os.remove(p)
     return len(old)

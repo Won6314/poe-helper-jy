@@ -12,9 +12,9 @@ from datetime import timedelta, timezone
 
 from app import base
 from app.base import ToolError, dto
-from app.contracts import (SLOT_KO, CharacterSummary, Death, DeathcapConfig, IslePlans, NextSteps, OverlayCard, Panel, RunePrices, SlotCard, TreeMarks, Verdict)
+from app.contracts import (SLOT_KO, CharacterSummary, Death, DeathcapConfig, IslePlans, NextSteps, OverlayCard, Panel, RunePrices, SlotCard, Tile, TreeMarks, Verdict, Wealth)
 from app.pc import link
-from app.pc.shapes import (OUT, ContentFile, IsleFile, JudgeLink, JudgeView, OverlayFile, OverlaySlot, PaperSlot, RequestDone, WindowHeader, WindowView)
+from app.pc.shapes import (OUT, ContentFile, IsleFile, JudgeLink, JudgeView, OverlayFile, OverlaySlot, PaperSlot, RequestDone, WealthRow, WealthView, WindowHeader, WindowView)
 
 KST = timezone(timedelta(hours=9))
 SLOTS = ("weapon1", "helmet", "amulet", "weapon2", "ring1", "body", "ring2", "gloves", "belt", "boots", "flask1", "flask2", "charm1", "charm2", "charm3")
@@ -25,7 +25,7 @@ DONE_KEEP = 20
 WINDOW_WAIT = 2.0       # 창은 잦아서 이만큼 모아 한 번에 보낸다
 DOWN_SEC = 60           # 끊긴 것을 안 지 이만큼이 안 됐으면 보내 보지 않는다
 IMAGE_MAX, IMAGE_SIDE = 300 * 1024, 2400
-SAVED = {"tree_overlay.json": TreeMarks, "deathcap.json": DeathcapConfig, "isle.json": IsleFile}      # 통째로 받은 것. screen/에 그대로 둔다
+SAVED = {"tree_overlay.json": TreeMarks, "wealth.json": WealthView, "deathcap.json": DeathcapConfig, "isle.json": IsleFile}      # 통째로 받은 것. screen/에 그대로 둔다
 KEY_SKIP = ("id", "ts")
 
 
@@ -249,7 +249,41 @@ def _judge_view(v: Verdict) -> JudgeView:
     return JudgeView(v.title, v.at, v.lines, v.tiles, v.extra, tuple(reversed(list(links.values()))), v.card)
 
 
-def show(what: OverlayCard | CharacterSummary | Verdict | NextSteps | TreeMarks | SlotCard | RunePrices | Death | DeathcapConfig) -> bool:
+# ---- 재산 ----
+
+ROWS_MAX, DAYS_MAX = 80, 14
+
+
+def _div(x: float) -> str:
+    return f"{x:,.1f} div" if abs(x) >= 1 or not x else f"{x:.2f} div"
+
+
+def _when(iso: str) -> str:
+    return iso[5:16].replace("T", " ")
+
+
+def wealth_view(w: Wealth) -> WealthView:
+    tabs, unknown, unpriced = {t.tab for t in w.tabs}, sum(t.unknown for t in w.tabs), sum(t.unpriced for t in w.tabs)
+    last = next((d for d in reversed(w.days) if d.day < w.at[:10]), None)
+    if last is None:
+        change = Tile("앞날보다", "아직 모름", "내일부터 견준다", "dim")
+    elif set(last.tabs) != tabs:
+        change = Tile(f"{last.day[5:]}보다", "견줄 수 없음", f"그날 읽은 탭: {', '.join(last.tabs)}", "dim")
+    else:
+        gain = w.div - last.div
+        change = Tile(f"{last.day[5:]}보다", f"{'+' if gain > 0 else ''}{_div(gain)}", f"그날 {_div(last.div)}" + (f", 모름 {last.unknown}칸" if last.unknown else ""), "good" if gain > 0 else "bad" if gain < 0 else None)
+    tiles = (Tile("합계", _div(w.div), f"1 div = {w.ex_per_div:,.0f} ex, 시세 {_when(w.prices_at)}", "accent"), change,
+             Tile("합계에 못 넣은 것", f"모름 {unknown}칸", f"시세 없음 {unpriced}종", "bad" if unknown else "dim"),
+             Tile("올려 둔 매물의 호가", "모름" if w.asking_div is None else _div(w.asking_div), ", ".join(([f"{w.asking_n}개"] if w.asking_div is not None else []) + ([f"{_when(w.asking_at)}에 봄"] if w.asking_at else []) + ["합계에 안 듦"]), "dim"))
+    rows = tuple(WealthRow(x.ko, f"{x.n:,}개", "시세 없음" if x.div is None else _div(x.div)) for x in w.lines[:ROWS_MAX])
+    if rest := w.lines[ROWS_MAX:]:
+        rows += (WealthRow(f"그 밖의 {len(rest)}종", "", _div(sum(x.div or 0 for x in rest))),)
+    return WealthView(1, str(int(time.time() * 1000)), base.now(), tiles,
+                      tuple(f"{t.tab}: {_div(t.div)} · {_when(t.at)}에 읽음 · 모름 {t.unknown}칸 · 시세 없음 {t.unpriced}종" + (f" · 가려져 앞서 읽은 값 {t.kept}칸" if t.kept else "") for t in w.tabs), rows,
+                      tuple(f"{d.day[5:]}: {_div(d.div)} ({', '.join(d.tabs)}" + (f", 모름 {d.unknown}칸)" if d.unknown else ")") for d in reversed(w.days[-DAYS_MAX:])))
+
+
+def show(what: OverlayCard | CharacterSummary | Verdict | NextSteps | TreeMarks | SlotCard | RunePrices | Death | DeathcapConfig | Wealth) -> bool:
     if isinstance(what, OverlayCard):
         return _put_slot(what.slot, what.title, what.lines, what.tiles, what.ttl_sec)
     if isinstance(what, NextSteps):
@@ -260,6 +294,8 @@ def show(what: OverlayCard | CharacterSummary | Verdict | NextSteps | TreeMarks 
         set_window(judge=_judge_view(what))
         seen = what.by == "game" and _put_slot("rare", what.title, what.lines, what.tiles, base.config().overlay_ttl.get("rare", 20), what.extra)
         return _send_window() or seen
+    if isinstance(what, Wealth):
+        what = wealth_view(what)
     if isinstance(what, CharacterSummary):
         return _summary(what)
     if isinstance(what, SlotCard):
