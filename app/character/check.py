@@ -127,7 +127,7 @@ def _files(same, typed):
     for skill in ('Stampede', 'Perfect Strike'):
         m = table.numbers([(ME, ME)], skill, put=OLD_BOSS).people[0]
         same(f'{skill}의 줄과 합', (m.err, m.notes, bool(m.rows)), (None, (), True))
-        scene = next(s.name for s in setting.resolve('내빌드').rules.scenes if s.skill == skill)
+        scene = next(s.name for s in setting.resolve(files.get(ME).setting).rules.scenes if s.skill == skill)
         detail = [r for r in table.compare([], ME, put=OLD_BOSS, detail=True).base.detail if r.scene == scene]
         for g in ('firePen', 'fireInc', 'gainAsFire'):
             same(f'{skill}의 {g}', round(table.total(m.rows, g), 3), round(sum(r.value for r in detail if r.group == g), 3))
