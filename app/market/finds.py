@@ -6,7 +6,6 @@ from app.base import ToolError, dto
 from app.contracts import FindQuery, FindResult, GearGoal, Listing, Money, ReadySearch, StatNeed
 from . import limit, query, site, store
 
-KEEP = 300                  # 남기는 검색 수
 AGAIN = 4                   # 일부만 온 검색을 상한을 낮춰 다시 찾는 횟수
 FILL_N = 30
 FILL_EVERY = 3 * 3600       # 같은 조건은 이 안에 다시 찾지 않는다
@@ -25,9 +24,6 @@ def _keep(r: FindResult, mark: bool) -> FindResult:
         no = (nos[-1] if nos else 0) + 1
         r = replace(r, no=no, listings=tuple(replace(x, no=f'{no}.{i}', search=f'f{no}' if mark else x.search) for i, x in enumerate(r.listings, 1)))
         base.write(base.var('finds', f'{no}.json'), dto.dump(r))
-        for n in nos:
-            if n <= no - KEEP:
-                os.remove(base.var('finds', f'{n}.json'))
     return r
 
 
@@ -226,7 +222,7 @@ def like_url(x: Listing) -> str | None:
     for no in filter(None, [x.no and x.no.split('.')[0], x.search[1:] if re.fullmatch(r'f\d+', x.search or '') else None]):
         try:
             r = result(int(no))
-        except ToolError:                       # 오래된 검색은 기록에서 지워진다
+        except ToolError:                       # 12-30 전에 지워진 검색(그때까지는 최근 300개만 남겼다)
             continue
         if r.query and r.url and not r.query.seller and not r.query.name:
             return r.url
@@ -248,13 +244,22 @@ def refresh(xs: list[Listing], patient: bool = False) -> list[Listing]:
     return out
 
 
+def _latest(x: Listing) -> Listing:
+    """검색 기록의 매물을 그 뒤에 본 것으로 바꾼다. 지금 있는지는 모르므로 alive는 False(사라진 것을 봤다)나 None이다. ex는 지금 시세로 셈한다"""
+    y = store.get([x.id]).get(x.id)
+    if y and y.seen_at > x.seen_at:
+        return replace(y, no=x.no, capped=x.capped, search=x.search, url=y.url or x.url)
+    price = x.price and (store.money(x.price.amount, x.price.currency) if x.price.currency else x.price)
+    return replace(x, alive=False if y and y.alive is False else None, price=price)
+
+
 def saved(ref: str) -> Listing:
     """저장된 매물. '1328.1'이나 거래소의 매물 id(앞부분만도 됨)"""
     if m := re.fullmatch(r'(\d{1,9})\.(\d+)', ref.strip()):
         r = result(int(m[1]))
         if not 1 <= int(m[2]) <= len(r.listings):
             raise ToolError('not_found', f'검색 {m[1]}에는 매물이 {len(r.listings)}개다: {ref}')
-        return r.listings[int(m[2]) - 1]
+        return _latest(r.listings[int(m[2]) - 1])
     ids = [r['id'] for r in store.rows('id>=? AND id<?', (ref, ref + 'g'))] if re.fullmatch(r'[0-9a-f]{8,64}', ref) else []
     if len(ids) != 1:
         raise ToolError('not_found', f'그런 매물이 없다: {ref}. 1328.1처럼 검색 번호와 차례를 적거나 거래소의 매물 id를 준다')
@@ -262,10 +267,15 @@ def saved(ref: str) -> Listing:
 
 
 def listing(ref: str) -> Listing:
-    """지금 값과 남아 있는지를 다시 받는다. 받지 못하면(한도 등) 저장한 것을 alive=None으로 준다"""
-    x = saved(ref)
+    """저장된 매물 가운데 가장 늦게 본 것. 거래소에 묻지 않는다(사용자 12-30 '한번 받은 매물은 평생 활용 가능'). 언제 본 값인지는 seen_at, 다시 묻는 것은 recheck"""
+    return saved(ref)
+
+
+def recheck(refs: list[str]) -> list[Listing]:
+    """아직 있는지와 지금 값을 한꺼번에 다시 받아 적는다. 못 물은 것(한도 등)은 alive=None"""
+    xs = [saved(r) for r in refs]
     try:
-        return refresh([x])[0]
+        return refresh(xs)
     except ToolError as e:
-        base.log('market', 'listing_fail', code=e.code, error=e.say[:200])
-        return replace(x, alive=None)
+        base.log('market', 'recheck_fail', code=e.code, error=e.say[:200])
+        return [replace(x, alive=None) for x in xs]

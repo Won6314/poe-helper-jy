@@ -22,6 +22,11 @@ def _listing(x):
     return f'{head} · {tail}\n     ' + ' | '.join([line(y) for y in i.lines if y.text and y.kind != 'enchant'] + list(i.unknown))
 
 
+def _one(x):
+    """매물 하나만 볼 때(stock 1395.1). 언제 본 호가인지를 붙인다"""
+    return f'{_listing(x)}\n     {x.seen_at[5:16].replace("T", " ")}에 본 호가. 지금 있는지는 poe share {x.no or x.id[:12]} --print'
+
+
 def _cut(r):
     if not r.cut:
         return []
@@ -76,7 +81,7 @@ def text(x) -> str:
         return _limits(x) if x and isinstance(x[0], LimitState) else ('\n' if x and isinstance(x[0], WatchReport) else '\n\n').join(map(text, x)) or '없다'
     if isinstance(x, str):
         return x
-    return {FindResult: _result, Listing: _listing, TextTable: _table, WatchReport: _watch, ReadySearch: lambda r: f'{r.label}\n{r.command}\n{r.url}'}[type(x)](x)
+    return {FindResult: _result, Listing: _one, TextTable: _table, WatchReport: _watch, ReadySearch: lambda r: f'{r.label}\n{r.command}\n{r.url}'}[type(x)](x)
 
 
 # ---- find ----

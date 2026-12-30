@@ -16,7 +16,7 @@ from .card import LEAST, gain, mats, money, odds as odds_text
 MEMORY = min(10, base.MEMORY_GB) * 2**30
 ENOUGH, FILLS = 60, 5       # 훑기에 있어야 할 매물, 한 명령에서 할 검색
 SHOWN = 10                  # 확률을 모르는 길까지 볼 매물
-ALIVE, LOOKS, SEEK = 3, 5, 2        # 목표에서 살 만한 매물이 이만큼 아직 있으면 그만 보고, 이만큼까지만 보고, 하나도 없을 때 새로 할 검색(사용자 12-29)
+LOOKS, SEEK = 5, 2         # 목표에서 살 만한 매물이 아직 있는지 이만큼까지 한 번에 보고, 하나도 없을 때 새로 할 검색(사용자 12-29)
 TRIES, SELLERS = 2, 3       # 거래소에서 확인할 결과(사용자 12-27), 값으로 칠 판매자의 수
 HERE = os.path.dirname(os.path.abspath(__file__))
 CODE = ('held.py', 'wearing.py', 'table.py', 'numbers.py', 'plan.py', 'scan.py', 'goals.py', 'shopping.py', *numbers.SOURCES)
@@ -466,11 +466,8 @@ def _stocked(plan, wait_sec, end) -> CraftPlan:
     seen, tried, said = {}, [], []              # seen = {매물 id: 아직 있나(None은 확인 못 함)}
     offers = lambda: {_listed(p.listing).id: p.listing for p in sorted((*plan.paths, *plan.guessed), key=lambda p: -p.net_ex)} if plan.state == '다 풂' else {}
     have = offers()
-    for i, no in list(have.items())[:LOOKS]:
-        seen[i] = market.listing(no).alive
-        if seen[i] is None or sum(map(bool, seen.values())) == ALIVE:       # 한도에 걸렸으면 더 묻지 않는다
-            break
-    if seen:
+    if look := list(have.items())[:LOOKS]:
+        seen = {i: x.alive for (i, _), x in zip(look, market.recheck([no for _, no in look]))}      # 한 번에 묻는다
         plan = _answer(plan.ask, wait_sec, end, None)       # 사라진 것과 값이 바뀐 것을 다시 센다
         have = offers()
     while plan.state == '다 풂' and not have and len(tried) < SEEK:

@@ -187,6 +187,7 @@ def enter(name: str | None, listing: str | None, money: Money | None, way: str |
         it, ref = got.item, listing
         if money is None:
             money, source = got.price and then(got.price, t), SEARCHED
+            note = " · ".join(filter(None, [note, f"산 값은 {got.seen_at[5:16].replace(chr(84), chr(32))}에 본 호가"])) if money else note
     elif base_ko:
         it = gamedata.read_lines(base_ko, list(lines)) if lines else None
     else:

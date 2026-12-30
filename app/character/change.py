@@ -112,6 +112,24 @@ def _other_kind(item, slots, base):
     return any(weapon(gamedata.read_pob(gear[s])) != weapon(item) for s in slots if s in gear)
 
 
+def _asking(changes):
+    """매물마다 값과 그 값을 언제 봤는지. 거래소에 묻지 않는다"""
+    out = []
+    for c in changes:
+        if c.kind != 'item' or c.source.kind != 'listing':
+            continue
+        from app import market
+        try:
+            x = market.listing(c.source.ref)
+        except ToolError:                       # 다시 하기: 12-30 전에 지워진 검색 번호일 수 있다
+            x = None
+        paid = f'{c.paid.amount:g} {c.paid.currency}'.replace(' divine', ' div').replace(' exalted', ' ex') if c.paid else '값 없음'
+        same = x and (x.price and (x.price.amount, x.price.currency)) == (c.paid and (c.paid.amount, c.paid.currency))
+        when = f"{x.seen_at[5:16].replace('T', ' ')} 호가" if same else '언제 본 호가인지 모름'
+        out.append(f"{slot_ko(c.slot)}: {c.source.ref} {paid} ({when})" + (' · 팔렸거나 내린 매물' if x and x.alive is False else ''))
+    return out
+
+
 def lost_lines(item: Item):
     """값에 안 들어가는 줄. 영어로 못 옮겼거나 못 읽은 것"""
     return [x.text for x in item.lines if x.en is None and not x.hidden] + list(item.unknown)
@@ -230,7 +248,7 @@ def swap(base: str, changes: list[Change], name: str | None = None, keep: Litera
     if len(set(used)) < len(used):
         raise ToolError('bad_input', '같은 칸을 두 번 바꿀 수 없다. 따로 견주려면 /로 나눈다')
     _check_hands(b, done)
-    notes, lost = [], [(slot_ko(c.slot), x) for c in done if c.got for x in lost_lines(c.got)]
+    notes, lost = _asking(done), [(slot_ko(c.slot), x) for c in done if c.got for x in lost_lines(c.got)]
     if lost and not anyway:
         raise ToolError('bad_input', 'PoB가 읽는 영어로 못 옮긴 줄이 있어 파일을 만들지 않았다: ' + ' / '.join(f'{s}: {x}' for s, x in lost), fix='빠져도 되면 같은 명령에 --anyway')
     notes += [f'값에 안 들어간 줄: {s}: {x}' for s, x in lost]
@@ -269,7 +287,7 @@ def redo(name: str, on: str | None = None) -> CharacterFile:
         raise ToolError('bad_input', '자기 자신을 바탕으로 할 수 없다')
     if not files.exists(on):
         raise ToolError('bad_input', f"바탕이던 '{on}'이 지워졌다", fix=f'poe redo "{name}" --on 지금')
-    b, notes = files.get(on), []
+    b, notes = files.get(on), _asking(f.changes)
     notes += [f'값에 안 들어간 줄: {slot_ko(c.slot)}: {x}' for c in f.changes if c.got for x in lost_lines(c.got)]
     _check_hands(b, f.changes)
     todo = [e for c in f.changes for e in _to_engine(c, b, setting.get(b.setting).score.carry == 'fit', notes)]

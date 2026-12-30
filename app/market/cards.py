@@ -63,7 +63,7 @@ def card(picks: tuple[str, ...], notes: dict[str, str]) -> str:
         now = [replace(x, alive=None) for x in old]
     out, opened = [], set()
     for (ref, was), x in zip(chosen, now):
-        mark = {None: '지금 있는지 확인 못 함', False: '팔렸거나 내림', True: '있음'}[x.alive] + (f' (값 바뀜, 전에는 {price(was)})' if x.alive and price(x) != price(was) else '')
+        mark = {None: f"지금 있는지 확인 못 함({x.seen_at[5:16].replace('T', ' ')} 호가)", False: '팔렸거나 내림', True: '있음'}[x.alive] + (f' (값 바뀜, 전에는 {price(was)})' if x.alive and price(x) != price(was) else '')
         i, title = x.item, f'{x.item.name or x.item.base} · {price(x)}'
         fixed = [y.text.replace('\n', ' / ') for y in i.lines if y.kind == 'implicit' and y.text]
         head = ' · '.join([ref, (i.base or '') + (f' i{i.ilvl}' if i.ilvl else ''), *extra(i), mark, *fixed])

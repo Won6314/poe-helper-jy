@@ -733,7 +733,7 @@ class Listing:
     search: str                   # 이 매물을 가져온 검색의 표시(값 모델이 검색마다 나눠 배운다)
     url: str                      # 이 물건 하나만 나오는 주소
 
-# market → value, craft, cli · finds/<번호>.json (300개까지)
+# market → value, craft, cli · finds/<번호>.json
 @dataclass(frozen=True)
 class FindResult:
     v: int                        # 1

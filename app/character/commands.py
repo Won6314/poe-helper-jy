@@ -129,6 +129,11 @@ def _groups(words, on):
 # ---- 하기 ----
 
 def _do_swap(a):
+    if a.check and (refs := list(dict.fromkeys(m[1] for w in a.what if (m := re.fullmatch(r'(?:[^=]*=)?(\d+\.\d+)', w))))):
+        from app import market
+        if left := [r for r, x in zip(refs, market.recheck(refs)) if x.alive is None]:
+            until = max((x.blocked_until for x in market.limits() if x.blocked_until), default=None)
+            raise ToolError('blocked' if until else 'outside', f"거래소에 못 물은 매물: {', '.join(left)}. 한도는 poe limit으로 본다", fix='--check를 빼면 저장된 매물로 잰다', until=until)
     groups = _groups(a.what, a.base)
     if a.as_is:
         groups = [[dataclasses.replace(c, as_is=True) if c.kind == 'item' else c for c in g] for g in groups]
@@ -544,6 +549,7 @@ def _swap_args(p):
     p.add_argument('--against', help='견줄 기준. 안 주면 바탕')
     p.add_argument('--as-is', action='store_true', help='룬과 품질을 옮기지 않고 매물 그대로')
     p.add_argument('--anyway', action='store_true', help='못 옮긴 옵션 줄이 있어도 만든다')
+    p.add_argument('--check', action='store_true', help='매물이 아직 있는지와 지금 값을 거래소에 먼저 묻는다. 안 주면 저장된 매물로 잰다')
     p.add_argument('--detail', action='store_true', help='계산식의 종류별 합계까지')
 
 

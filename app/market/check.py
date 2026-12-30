@@ -155,8 +155,17 @@ def flow():
             bad.append(f"저장된 답의 때가 아니다: {r.at}, 받은 때 {x['at']}")
         if store.rows_count() != len(r.listings) or store.get([r.listings[0].id])[r.listings[0].id].item != r.listings[0].item:
             bad.append('찾은 매물이 창고에 그대로 쌓이지 않았다')
-        if finds.listing(f'{r.no}.1').alive is not True:
-            bad.append('매물 하나를 다시 받지 못했다')
+        # 번호로 읽는 것은 거래소에 안 묻고, 다시 묻는 것은 여럿이어도 한 번이다. 사라진 것은 그 뒤로도 사라진 것이다
+        refs, asked, real = [y.no for y in r.listings[:3]], [], site.fetch
+        with mock.patch.object(site, 'fetch', lambda ids, patient, kakao=False: asked.append(ids) or real(ids, patient, kakao)):
+            mine = [finds.listing(n) for n in refs]
+            if asked or any(y.alive is not None or (y.item, y.seen_at) != (z.item, z.seen_at) for y, z in zip(mine, r.listings)):
+                bad.append(f'저장된 매물을 읽는데 거래소에 묻거나 내용이 다르다: 물음 {len(asked)}번')
+            if [y.alive for y in finds.recheck(refs)] != [True] * len(refs) or len(asked) != 1:
+                bad.append(f'매물 {len(refs)}개를 한 번에 다시 받지 못했다: 물음 {len(asked)}번')
+        store.put([], [mine[0].id])
+        if [finds.listing(n).alive for n in refs[:2]] != [False, None]:
+            bad.append('사라진 매물이 저장된 것을 읽을 때 드러나지 않는다')
         one, two = finds.fill(q), finds.fill(q)
         if (one[0], two[0]) != (True, False):
             bad.append(f'채우기 두 번: {one}, {two}')
