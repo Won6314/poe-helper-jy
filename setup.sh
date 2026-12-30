@@ -110,7 +110,7 @@ if [ ${#failed[@]} -gt 0 ]; then echo "까닭은 위에 있다. 고친 뒤 ./set
 cat <<'EOF'
 
 다음에 할 것
-  ./poe open 첫캐릭 -        PoB 코드를 표준 입력으로. 그 뒤 ./poe compare 첫캐릭
+  docs/구축.md의 3           내 캐릭터 이름을 적고, PoB에 로그인하고(./poe account login), ./poe refresh와 ./poe compare
   ./poe status               무엇이 비어 있고 무엇을 하면 되는지
   내 캐릭터, 게임 PC, 계정은 helper/helper-settings/config.json에 적는다(칸의 뜻은 그 파일의 _뜻)
 EOF
