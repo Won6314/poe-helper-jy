@@ -145,7 +145,7 @@ class CraftRule:
     id: str                       # "exalted" "omen-of-the-sovereign" …. 에센스와 합금은 재료마다 한 줄: "규칙:재료"
     ko: str
     materials: tuple[tuple[str, int], ...]            # (닌자 이름, 개수)
-    when: dict[str, Any]          # 쓸 수 있는 상태. 징조는 for(듣는 제작의 id들), 처음에 꺼 둔 제작은 off=true, 함께 쓰면 꺼 둔 제작도 켜는 징조는 opens=true, 얻을 수 없으면 gone=까닭과 출처, steps가 비면 reason. 기폭제는 stats(키우는 옵션)와 raises(그 이름표. Item.props의 "품질:<이름표>"와 같은 말). 확률을 모르는 제작은 may에 성공하면 무엇이 되는지만 적는다: [{do: add·enchant·scale, …}]
+    when: dict[str, Any]          # 쓸 수 있는 상태. 징조는 for(듣는 제작의 id들), 처음에 꺼 둔 제작은 off=true, 함께 쓰면 꺼 둔 제작도 켜는 징조는 opens=true, 얻을 수 없으면 gone=까닭과 출처, steps가 비면 reason. 기폭제는 stats(키우는 옵션)와 raises(그 이름표. Item.props의 "품질:<이름표>"와 같은 말). 확률을 모르는 제작은 may에 성공하면 무엇이 되는지만 적는다: [{do: add·replace·enchant·scale, …}]. replace는 고른 쪽(side)의 한 줄을 전용 옵션으로 바꿔 분열로 굳힌다
     steps: tuple[dict[str, Any], ...]                 # erase·add·mark·change·rarity(to="Magic"·"Rare"). erase의 mode="lowest"는 옵션 레벨이 가장 낮은 줄, add의 rerolls는 후보를 다시 뽑는 횟수. pool·extra·side_pool은 "normal"이나 {mod_id: 비중}, 유동체는 pairs=[[앞, 뒤], …], 단계마다의 p
     chance: Literal["certain", "weights", "uniform", "assumed", "unknown"]   # 확정, 비중표, 원문이 무작위라고만 함(똑같다고 봄), 출처 없는 추정, 모름
     source: str

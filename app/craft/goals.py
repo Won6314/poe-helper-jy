@@ -742,9 +742,9 @@ class Goal:
             if r.when.get('off') and r.id not in self.goal.allow or r.id in self.goal.ban or not fits(r.when, self.category, b.level) or any(b.recipes.prices.get(m) is None for m, _ in r.materials):
                 continue
             for may in r.when.get('may', ()):
-                if self.part and may['do'] == 'add':        # 길 밖의 아이템의 값을 알아야 센다
+                if self.part and may['do'] in ('add', 'replace'):        # 길 밖의 아이템의 값을 알아야 센다
                     continue
-                find = {'add': self._may_add, 'enchant': self._may_enchant, 'scale': self._may_scale}[may['do']]
+                find = {'add': self._may_add, 'replace': self._may_replace, 'enchant': self._may_enchant, 'scale': self._may_scale}[may['do']]
                 found = [(*x, n) for n, k in enumerate(spots) for x in find(b, i, k, r, may, item if not n or may['do'] != 'scale' else None)]     # 품질은 뒤의 아이템에도 남지만, 줄의 실제 수치는 지금 아이템만 안다
                 if found:
                     _, need, mats, luck, names, p, left, n = max(found, key=lambda x: x[0])
@@ -800,6 +800,27 @@ class Goal:
                 use = (*(named(kind, (), ((kind.materials[0][0], more),)) if more else ()), *named(rule, (*omens, omen), (*mats, *omen.materials)))
                 for bet in self._bet(b, i, key, use, after, item, won / total):
                     yield (*bet, use, f'이 종류의 옵션이 붙을 확률이 공개되지 않음. 이 종류만 나온다면 바라는 것은 {won / total:.0%}', [ko for ko, _ in names.most_common()], p, left)
+
+    def _may_replace(self, b, i, key, rule, may, item):
+        """고른 줄 하나를 전용 옵션으로 바꿔 분열로 굳힌다. 전용 옵션 저마다의 확률을 모르므로 가장 나은 것이 나온 때만 센다"""
+        have = list(codes(key))
+        if any(c in b.markers.values() or c & LOCK for c in have):
+            return
+        side, names = 'PS'.index(may['side']), [b.options[m].ko for s in rule.steps if s['do'] == 'add' for m in s['pool'] if m in b.options]
+        for lose in {c for c in have if b.lines[(c >> 3) - 1].side == side}:
+            rest = list(have)
+            rest.remove(lose)
+            used, copies, best = Counter(b.lines[(c >> 3) - 1].group for c in rest), {x.group: x.copies for x in b.lines}, {}
+            for m in (m for s in rule.steps if s['do'] == 'add' for m in s['pool'] if m in b.options and m in b.lookup):
+                if used[group := b.group[b.options[m].side, b.options[m].group]] < copies[group]:
+                    for hit in self.targets.classes(b.options[m]):
+                        best.setdefault(self._after(i, pack([*rest, b.lookup[m][hit] | LOCK])), []).append(b.options[m].ko)
+            if not best:
+                continue
+            after, p, left = top = max(best)
+            use = named(rule, (), rule.materials)
+            for bet in self._bet(b, i, key, use, after, item) if after else ():
+                yield (*bet, use, f"접미 '{b.label(lose >> 3)}' 자리에 노리는 것: {' 또는 '.join(dict.fromkeys(best[top]))}. 이것이 목표의 수치로 붙을 확률은 공개되지 않음. 분열되어 한 번뿐이다", list(dict.fromkeys(names)), p, left)
 
     def _may_enchant(self, b, i, key, rule, may, item):
         """남은 한 칸을 타락 인챈트로 채운다"""

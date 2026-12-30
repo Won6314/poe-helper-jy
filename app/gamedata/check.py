@@ -105,6 +105,8 @@ def check() -> ToolStatus:
     found = {b: any('SkillGemLevel' in o.mod_id for o in v) for b, v in vaal.items()}
     if found != {'호박 목걸이': True, '거대한 미트': False} or any(o.side or o.weight is not None or not o.ko or o.ko.startswith('stat_') for v in vaal.values() for o in v):
         bad.append(f'타락 인챈트: 모든 스킬 레벨은 목걸이에만 붙어야 하는데 {found}, 또는 쪽이나 이름이 틀림')
+    if [o.ko for o in gamedata.craft_options('무거운 허리띠') if any(s == 'stat_264262054' for s, *_ in o.ranges)] != ['마법사의 유산']:
+        bad.append('허리띠의 피의 징표에 붙는 마법사의 유산의 이름이 없음')
     skills = {o.ladder: o.group for o in gamedata.craft_options('호박 목걸이') if 'SkillGemLevel' in o.ladder}
     if len(skills) < 6 or len(set(skills.values())) != 1:
         bad.append(f'목걸이의 스킬 레벨 옵션은 등급 사다리가 저마다이고 묶음은 하나여야 하는데 {skills}')

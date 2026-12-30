@@ -180,6 +180,16 @@ def flow():
         like = query.parse(query.decode(finds.like_url(replace(x, no=None, search='')).rsplit('/', 1)[1]))
         if like.seller or like.base != x.item.base or not like.some:
             bad.append(f'찾은 조건이 없는 매물의 제목 링크: {like}')
+        # '이 매물만 보기'는 옵션의 수치까지 똑같은 것만 찾고 판매자로 안 거른다. 거래소에 없는 줄은 빠지고, 줄이 많으면 거절되지 않을 만큼만 건다
+        line = lambda *stats: replace(x.item.lines[0], kind='explicit', hidden=False, stats=stats)
+        only = lambda item: query.parse(query.decode(query.item_url(item, x.seller, '').rsplit('/', 1)[1]))
+        real = [s for y in r.listings for l in y.item.lines if l.kind not in ('implicit', 'rune', 'enchant') for s, _ in l.stats if query.known(f'explicit.{s}')]
+        a, *many = dict.fromkeys(real)
+        one = only(replace(x.item, lines=(line((a, 20.0)), line((a, 5.0), ('stat_0', 7.0)))))
+        if one.seller or one.base != x.item.base or [(n.stat, n.min, n.max) for n in one.need] != [(f'explicit.{a}', 25, 25)]:
+            bad.append(f'이 매물만 보는 조건: {one}')
+        if len(many) < query.EXACT_MAX or len(only(replace(x.item, lines=(line(*((s, 1.0) for s in many)),))).need) != query.EXACT_MAX:
+            bad.append(f'줄이 많은 매물({len(many)}줄)의 조건을 {query.EXACT_MAX}줄로 못 줄였다')
     return bad
 
 

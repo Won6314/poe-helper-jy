@@ -305,7 +305,7 @@ def _from(ask) -> dict:
         return dict(state='못 풂', why=str(e), unknown=_unknown(g))
     lost = _lost(g)
     why = [f'앞서 물은 재료의 길에 남긴 것으로 답했다. 순서와 확률은 {_when(at)} 시세로 고른 것이고, 재료비와 값은 지금 시세다' + ('' if out[0] or lost else '. 출처 있는 확률만으로 남는 길이 있는지는 거기에 없다') if old
-           else None if out[0] or lost else '이 아이템에서 목표까지 가는 길은 재료비가 완성품 값보다 비싸다', lost]
+           else None if out[0] or lost else '확률을 셈할 수 있는 제작만으로 이 아이템에서 목표까지 가는 길은 재료비가 완성품 값보다 비싸다', lost]
     return dict(paths=out[0], guessed=out[1], possible=possible, why=' · '.join(filter(None, why)) or None, unknown=(*_unknown(g), *(('기폭제에 거는 길: 푼 표를 지워 안 셈',) if old else ())))
 
 

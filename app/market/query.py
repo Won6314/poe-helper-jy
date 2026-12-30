@@ -1,6 +1,6 @@
 """FindQuery와 거래소의 검색문, 주소, 명령 사이를 옮긴다. 거래소에 묻지 않는다."""
 import base64, gzip, json, math, re, shlex, urllib.parse, zlib
-from app import base
+from app import base, gamedata
 from app.base import ToolError
 from app.contracts import FindQuery, StatNeed
 
@@ -159,11 +159,48 @@ def url(x: dict) -> str:
     return f"{base.config().kakao['site']}/{urllib.parse.quote(base.config().league)}/{encode(x)}"
 
 
+def known(stat):
+    """거래소에 그 번호의 옵션이 있나"""
+    try:
+        return bool(gamedata.stats(stat))
+    except ToolError:
+        return False
+
+
+EXACT_MAX = 9      # 로그인하지 않은 카카오는 옵션 10줄이면 '너무 복잡합니다'로 거절한다(12-30에 9줄은 됨)
+
+
+def _exact(v):
+    """그 수치만. 소수는 화면에서 반올림한 것일 수 있어 조금 넓힌다"""
+    return (v, v) if v is None or v == int(v) else (round(v - 0.05, 2), round(v + 0.05, 2))
+
+
+def exact(item) -> FindQuery | None:
+    """이 물건과 베이스(고유는 이름까지), 아이템 레벨, 모든 옵션의 수치가 똑같은 것만 찾는 조건(사용자 12-30 '정확히 옵션 딱맞는것만'). 한글 이름을 모르거나 걸 옵션이 없으면 None"""
+    korean = lambda s: bool(s) and not s.isascii()                          # 한글 화면은 영어 이름을 못 찾는다
+    have = {}
+    for line in item.lines:
+        if line.kind == 'rune' or line.hidden:                              # 룬은 바꿔 끼울 수 있다
+            continue
+        for stat, v in line.stats:
+            k = f"{line.kind if line.kind in ('implicit', 'enchant') else 'explicit'}.{stat}"      # 분열, 훼손, 제작도 explicit으로 찾아진다
+            if known(k):                                                    # 거래소에 없는 줄만 뺀다
+                have[k] = v if v is None or have.get(k) is None else have[k] + v      # 거래소는 같은 옵션 두 줄을 더해서 본다
+    unique = item.rarity == 'Unique'
+    if not korean(item.base) or not (korean(item.name) if unique else have):
+        return None
+    rarity = {'Unique': 'unique', 'Rare': 'rare', 'Magic': 'magic', 'Normal': 'normal'}.get(item.rarity, 'any')
+    first = sorted(have.items(), key=lambda x: (('explicit', 'enchant', 'implicit').index(x[0].split('.')[0]), x[1] is None))[:EXACT_MAX]      # 매물마다 다른 줄부터. 고정 옵션은 같은 베이스면 거의 같다
+    return new(base=item.base, unique=item.name if unique else None, rarity=rarity, ilvl=(item.ilvl, item.ilvl), corrupted=item.corrupted, need=tuple(StatNeed(k, *_exact(v), k) for k, v in first))
+
+
 def item_url(item, seller, whole: str) -> str:
-    """그 물건 하나만 나오는 주소: 판매자가 올린 것 가운데 이 이름. 이름이 없으면(마법, 일반) 같은 베이스까지만 좁힌다. 판매자를 모르면 검색 전체의 주소"""
+    """그 물건만 나오는 주소. 옵션으로 못 만들면 판매자와 이름이나 베이스로, 그것도 모르면 검색 전체의 주소"""
+    if q := exact(item):
+        return url({**body(q)['query'], 'status': {'option': 'any'}})
     who = {'trade_filters': {'filters': {'account': {'input': seller}}}}
     stats = [{'type': 'and', 'filters': []}]                                # 비어 있어도 없으면 거래소 화면이 조건을 못 읽는다
-    if seller and item.name and not item.name.isascii():                    # 한글 화면은 영어 이름을 못 찾는다
+    if seller and item.name and not item.name.isascii():
         return url({'status': {'option': 'any'}, 'stats': stats, 'filters': who, 'term': item.name})
     if seller and item.base:
         return url({'status': {'option': 'securable'}, 'stats': stats, 'filters': who, 'type': item.base})

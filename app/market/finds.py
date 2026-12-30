@@ -208,7 +208,7 @@ def _like(i) -> FindQuery | None:
         if line.kind in ('implicit', 'rune', 'enchant') or line.hidden:
             continue
         for stat, v in line.stats:
-            if gamedata.stats(f'explicit.{stat}'):
+            if query.known(f'explicit.{stat}'):
                 have[stat] = v if v is None or have.get(stat) is None else have[stat] + v      # 거래소는 같은 옵션 두 줄을 더해서 본다
     needs = tuple(StatNeed(f'explicit.{s}', math.floor(v * LIKE_LOW * 10) / 10 if v and v > 0 else None, None, f'explicit.{s}') for s, v in have.items())
     rarity = {'Unique': 'unique', 'Rare': 'rare', 'Magic': 'magic', 'Normal': 'normal'}.get(i.rarity, 'any')
@@ -249,7 +249,7 @@ def _latest(x: Listing) -> Listing:
     if y and y.seen_at > x.seen_at:
         return replace(y, no=x.no, capped=x.capped, search=x.search, url=y.url or x.url)
     price = x.price and (store.money(x.price.amount, x.price.currency) if x.price.currency else x.price)
-    return replace(x, alive=False if y and y.alive is False else None, price=price)
+    return replace(x, alive=False if y and y.alive is False else None, price=price, url=query.item_url(x.item, x.seller, x.url))      # 옛 기록에는 옛 방식의 주소가 적혀 있다
 
 
 def saved(ref: str) -> Listing:
