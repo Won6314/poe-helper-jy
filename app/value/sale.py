@@ -12,7 +12,7 @@ from app.value import fit, rare
 from app.value.fit import affixes, nothing, query
 from app.value.rare import FIRST, GOOD_ROLL, WITHIN, need as _need, options as _options, short as _short
 
-RULES = 'v5.1-2'         # 값 보는 규칙의 판. 규칙을 바꾸면 올린다. 저장된 답을 안 쓰게 된다
+RULES = 'v5.1-3'         # 값 보는 규칙의 판. 규칙을 바꾸면 올린다. 저장된 답을 안 쓰게 된다
 NTH = 3                 # 셋째로 싼 값
 HOURS = 48
 PILE = 2000             # 1 ex 바닥에 이만큼 쌓였으면 쓰레기(사용자 12-19)
@@ -114,6 +114,17 @@ def _rare(item, label, m):
 
 # ---- 일반, 마법, 그 밖: 분류로 찾기 ----
 
+def special(item) -> str:
+    """특출난 것이면 무엇이 특출난지: "특출난 · 3홈 · 품질 25%". 아니면 ''. 품질이 최대(20%)를 넘거나 보통 뚫을 수 있는 것보다 홈이 많은 일반과 마법 장비다(위키 '아이템 레벨')"""
+    if item.rarity not in ('Normal', 'Magic') or not (item.category or '').startswith(('armour.', 'weapon.')):
+        return ''
+    most = next(r for r in gamedata.craft_rules() if r.id == 'artificers').when['sockets'].get(item.category)
+    got = [f'{item.sockets}홈'] if most and (item.sockets or 0) > most else []
+    got += [f'품질 {item.quality}%'] if (item.quality or 0) > 20 else []
+    return ' · '.join(['특출난', *got]) if got else ''
+
+
+
 def _mods(item):
     """마법 옵션마다 [(스탯, 하한, 최고 굴림의 몇 할, 글)]. 하한은 그 옵션이 속한 등급의 바닥이다."""
     out, options = [], _options(item.base)
@@ -139,8 +150,10 @@ def _class(item):
     if item.rarity in ('Normal', 'Magic'):
         lo, hi, band = next(b for b in BANDS if (b[0] is None or (item.ilvl or 0) >= b[0]) and (b[1] is None or (item.ilvl or 0) <= b[1]))
         mods = _mods(item) if item.rarity == 'Magic' else []
-        return '|'.join([item.rarity, item.base_en or item.base, band, c, *(f'{s}>={v:g}' for s, v, *_ in mods)]), \
-            query(base=item.base, rarity=item.rarity.lower(), ilvl=(lo, hi), corrupted=item.corrupted, listed_within=WITHIN, need=tuple(_need(s, v, 1, t) for s, v, _, t in mods))
+        extra = special(item)               # 홈이나 품질이 넘치는 것끼리만 견준다(사용자 12-31: 특출난 활을 보통 활의 값으로 봤다)
+        holes, quality = item.sockets if '홈' in extra else None, item.quality if '품질' in extra else None
+        return '|'.join([item.rarity, item.base_en or item.base, band, c, *([extra] if extra else []), *(f'{s}>={v:g}' for s, v, *_ in mods)]), \
+            query(base=item.base, rarity=item.rarity.lower(), ilvl=(lo, hi), corrupted=item.corrupted, listed_within=WITHIN, need=tuple(_need(s, v, 1, t) for s, v, _, t in mods), sockets_min=holes, quality_min=quality)
     props = {k: v for k, v in sorted(item.props.items()) if k in ('젬 레벨', '지역 레벨')}
     quality = item.quality if item.rarity == 'Gem' and item.quality else None
     name = item.base or item.name
@@ -358,7 +371,7 @@ def price(item: Item) -> PriceReport:
         except ToolError:       # PriceReport의 모양이 바뀌기 전에 저장한 것은 버리고 새로 매긴다
             pass
     level = f', {item.ilvl}' if item.ilvl and item.rarity in ('Normal', 'Magic', 'Rare') else ''
-    label = f"{item.name if item.rarity not in ('Normal', 'Magic', 'Rare') and item.name else item.base or item.name or ('유물' if item.category == 'sanctum.relic' else '이름 없는 것')}({RARITY_KO[item.rarity]}{level}{', 타락' if item.corrupted else ''})"
+    label = f"{item.name if item.rarity not in ('Normal', 'Magic', 'Rare') and item.name else item.base or item.name or ('유물' if item.category == 'sanctum.relic' else '이름 없는 것')}({RARITY_KO[item.rarity]}{level}{', 타락' if item.corrupted else ''}{', ' + extra if (extra := special(item)) else ''})"
     rep, keep = _price(item, label)
     if keep:
         _keep(key, json.loads(dto.dump(rep)))
@@ -423,6 +436,8 @@ def _price(item, label):
             return _unidentified(item, tried, report)
         else:
             search, left = _ask(q, label), ()
+            if not search.full and special(item) and q.quality_min:      # 같은 품질의 것이 모자라면 품질이 넘치는 것 모두와 견준다. 낮은 쪽의 값이라 부풀지 않는다
+                search = _ask(dataclasses.replace(q, quality_min=21), label)
             seen = [search]
         tried += [s.est for s in seen]
     except ToolError as e:
@@ -437,7 +452,7 @@ def _price(item, label):
         if salvage and salvage.ex > (est.ex or 0) and (est.ex is not None or salvage.ex >= floor):
             return report(salvage, search.raw, left, keep=not bad)
         return report(est, search.raw, left, trash=search.junk, keep=not bad)
-    if salvage and salvage.ex >= floor:
+    if salvage and salvage.ex >= floor and not special(item):      # 특출난 것은 견줄 매물이 없다고 부수라고 하지 않는다
         return report(salvage, keep=not bad)
     if guess:
         why = tried[-1].why if bad or est else '값을 크게 올리는 옵션이 없어 찾지 않음'

@@ -1,6 +1,8 @@
 """복사 한 번에 하는 일: 판정 → 화면 → 제작 길, 유니크 숨기기. 줄 셋이 따로 돌아 서로 기다리지 않는다."""
 from __future__ import annotations
 
+import contextlib
+import os
 import threading
 import time
 
@@ -15,6 +17,7 @@ CRAFT_SEC = 60       # 화면의 제작 길을 기다리는 시간. 풀이 뒤�
 SAY_SEC = 20
 LATE = "시간 안에 못 풂"
 BESIDE_SEC = 15      # 옛 판정이 검색까지 끝내는 데 9초쯤 걸린다
+UNDONE_SEC = 180     # 꺼지면서 끊긴 판정을 다시 켜진 뒤 이어서 하는 것은 이 안에 복사한 것만
 
 
 def say(slot: str, *lines: str) -> OverlayCard:
@@ -66,6 +69,28 @@ class Judging:
         if job:
             job.kill()
 
+    @staticmethod
+    def undone() -> str:
+        """판정하는 동안만 있는 파일: 그 복사 글. 데몬이 꺼지면서 끊기면 남는다"""
+        return base.var("judging.json")
+
+    def _over(self) -> None:
+        if not self.beside:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(self.undone())
+
+    def resume(self) -> None:
+        """꺼지면서 끊긴 판정을 이어서 한다. 꺼져 있는 사이에 다시 복사한 것은 게임 PC가 알려 주지 않는다"""
+        try:
+            fresh = time.time() - os.path.getmtime(self.undone()) < UNDONE_SEC
+            with open(self.undone(), encoding="utf-8") as f:
+                clip = base.dto.load(Clip, f.read())
+            os.remove(self.undone())
+        except FileNotFoundError:
+            return
+        if fresh:
+            self.copied(clip)
+
     # ---- 게임에서 복사한 것 ----
     def copied(self, clip: Clip) -> None:
         """읽기 줄이 부른다. 기다리지 않는다."""
@@ -83,14 +108,20 @@ class Judging:
         if self.beside:
             time.sleep(BESIDE_SEC)
         began = time.time()
+        if not self.beside:
+            base.write(self.undone(), base.dto.dump(clip))
         try:
             v = base.fresh("judge", "judge", clip, timeout_s=90)
+        except base.Stopped:                    # 화면에는 말하지 않고 파일을 남긴다. 다시 켜지면 이어서 한다
+            raise
         except Exception as e:
+            self._over()
             self.show(say("rare", f"판정 못 함: {getattr(e, 'say', None) or type(e).__name__}"[:40]))
             raise
         finally:
             if not self.beside:
                 self.unique.put("유니크 숨기기", self._hide, clip)      # 판정이 실패해도 한다. 다른 줄이라 화면이 기다리지 않는다
+        self._over()
         self._took("판정", clip, began)
         self.show(v)
         self.craft.put("제작 길", self._craft, clip, turn, v, began)

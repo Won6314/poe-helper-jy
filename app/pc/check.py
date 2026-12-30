@@ -243,6 +243,9 @@ def run(real: list[str] | None = None) -> tuple[list[str], dict]:
     want(texts["marks"] == 8, f"지도 위 표시: {texts['marks']}")
     say = [x.split(" | ")[1].split(" (12-")[0] for x in texts["prices"]]
     want(say == ["270 ex (18.0카)", "값 모름", "3.0 div", "도박(최대 404d)", "보스 은혜(10룬) · 값 모름"], f"룬 값: {say}")
+    # 판정 창 옮기기: 화면 1920x1080, 창 520x200. 32 = 클릭이 게임으로 지나간다
+    want(texts["move"] == {"home": "18,560", "locked": "18,560", "on": [0, True, True, True], "high": ["900,100", "900,100"], "low": ["600,700", "600,-180"], "out": "1400,879", "small": ["760,500", "1400,-20"],
+                           "back": "1400,860", "off": [32, False, False], "closed": 32, "reset": ["18,560", "18,-320"], "keep": 1, "hide": True, "old": "1376,160"}, f"판정 창 옮기기: {texts.get('move')}")
     # 사망 화면: 찍은 것과, 받으러 갈 때 게임 PC에서 돌리는 글. 한 덩이에 든 사망과 부활은 그 사이에 찍는 스레드가 먼저 돌면 후가 한 장 있다. 둘 다 맞다
     want(texts["death"] in (["전 후 revive", x, "전  switch"] for x in ("전  revive", "전 후 revive")) and texts["skipped"] == 1, f"사망 화면: {texts['death']}, 건너뜀 {texts['skipped']}, {texts['dc']}")
     want(texts["px"] == ["2x2 203040", "5x4 102030"] and not any(n.endswith(".png") for n in texts["shots"]), f"찍은 것과 옛 그림 지우기: {texts['px']}, {texts['shots']}")

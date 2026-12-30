@@ -2,7 +2,7 @@
 
 DTO를 쓰고 읽는 것은 base.dto(dump, load, from_table, sample), 명령의 모양은 base.cmd(Cmd)."""
 from . import dto
-from .jobs import Job, ask, fresh, pack, pack_error, spawn
+from .jobs import Job, Stopped, ask, fresh, pack, pack_error, spawn
 from .chrome import Tab, tab
 from .cmd import Cmd
 from .errors import ToolError

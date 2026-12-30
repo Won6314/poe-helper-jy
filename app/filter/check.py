@@ -33,7 +33,8 @@ def _hide_over_build(old, raw, version, strictness, stage):
 
 
 def check() -> ToolStatus:
-    made = core._on_pc() if os.path.exists(core._on_pc()) else base.var('filter', core.NAME)      # 지금 깔린 것. 새 툴이 깐 적이 없으면 옛 툴의 것
+    mine = core._built() if core.state().hide_pending else core._on_pc()      # 지금 깔린 것. 숨길 베이스를 정하고 아직 안 깔았으면, 상태의 숨긴 목록과 맞는 것은 만든 것이다
+    made = mine if os.path.exists(mine) else base.var('filter', core.NAME)      # 새 툴이 만든 적이 없으면 옛 툴의 것
     if not os.path.exists(made):
         return ToolStatus('filter', True, '만든 필터가 없어 견줄 것이 없다', None)
     with open(made, 'rb') as f:

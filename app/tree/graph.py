@@ -26,6 +26,30 @@ def spent(spec: TreeSpec, nodes) -> tuple[int, int, int]:
     return n[0], n[1], n[2]
 
 
+def linked(have, want, start, nodes) -> set[int]:
+    """시작점에서 이어진 노드 가운데 have와 want의 자리가 같은 것. have, want: 노드 → 세트"""
+    links = {i: set() for i in have.keys() | start}
+    for i in links:
+        for j in nodes[i].links:
+            if j in links:
+                links[i].add(j)
+                links[j].add(i)
+    kept = set(start)
+    for g in (0, 1, 2):
+        q = [i for i in kept if i in start or have[i] == 0]
+        while q:
+            for j in links[q.pop()]:
+                if j not in kept and have.get(j) == g and want.get(j) == g:
+                    kept.add(j)
+                    q.append(j)
+    return kept
+
+
+def adrift(have, start, nodes) -> set[int]:
+    """길 없이 찍힌 노드. PoB는 허무의 산물(From Nothing)의 반경 안에서만 이렇게 찍게 한다"""
+    return have.keys() - linked(have, have, start, nodes)
+
+
 class Graph:
     def __init__(self, nodes, spec: TreeSpec, level: int, rule, ban=(), allow=()):
         """nodes: gamedata.nodes(). allow: 잠겼거나 빼기로 한 것이라도 지도에 둘 노드(순서표에서 지금 찍혀 있는 것)"""
@@ -67,6 +91,7 @@ class Graph:
         self.conly = self.sock | np.array([z == "keystone" for z in kind])      # 공용으로만 찍는 것
         self.attr = np.array([z == "attribute" for z in kind])
         self.new_jewel = rule.new_jewel
+        self.loose = frozenset()      # 길이 없어도 되는 칸. 순서표만 채운다(set_loose)
         self.now, self.lost = self.load(spec)
         self.anoint = spec.anoint
         self.keep = {self.ix[i]: None if s is None else s + 1 for i, s in rule.keep.items()
@@ -80,6 +105,11 @@ class Graph:
         if i in self.ix:
             self.big[self.ix[i]] = False
             self.keep.pop(self.ix[i], None)
+
+    def set_loose(self, ids):
+        """길 없이 찍어도 되는 노드를 정하고 지금 트리를 다시 읽는다"""
+        self.loose = frozenset(self.ix[i] for i in ids if i in self.ix)
+        self.now, self.lost = self.load(self.spec)
 
     @property
     def pinned(self):
@@ -122,8 +152,8 @@ class Graph:
         return TreeSpec(level=self.level, nodes=nodes, attr={i: pick.get(i, "Strength") for i in slots}, jewels=jewels, fill=fill, anoint=self.anoint)
 
     # 모양
-    def reach(self, m):
-        """시작점에 이어진 것만 남긴다: 공용은 공용끼리, 세트는 공용과 자기 세트로"""
+    def reach(self, m, loose=True):
+        """시작점에 이어진 것만 남긴다: 공용은 공용끼리, 세트는 공용과 자기 세트로. 길이 없어도 되는 칸은 그대로 두지만 거기서 더 잇지는 않는다"""
         L, r = m.tolist(), np.zeros_like(m)
         seen, q = {0}, [0]
         while q:
@@ -140,6 +170,9 @@ class Graph:
                         s2.add(k)
                         q.append(k)
                         r[k] = g
+        if loose and self.loose:
+            z = list(self.loose)
+            r[z] = m[z]
         r[0] = 0
         return r
 

@@ -9,7 +9,7 @@ from app import base, character, engine, gamedata, setting
 from app.base import ToolError, dto
 from app.contracts import NextSteps, TreeMark, TreeMarks, TreePlan, TreeStep
 from . import search
-from .graph import ATTR_KO, Graph, plain, spent
+from .graph import ATTR_KO, Graph, adrift, linked, plain, spent
 from .score import Goal
 
 NOW = "지금"
@@ -41,6 +41,12 @@ def _near(T, k, m):
     return f"「{T.name(j)}」 " + ("바로 옆" if n == 1 else f"{n}칸")
 
 
+def _taken(spec, nodes):
+    """→ (포인트로 찍은 노드 → 세트, 시작점)"""
+    return ({i: s for i, s in spec.nodes.items() if i in nodes and plain(nodes[i])},
+            {i for i in spec.nodes if i in nodes and nodes[i].kind == "start"} or {i for i, n in nodes.items() if n.kind == "start"})
+
+
 class Order:
     def __init__(self, goal, via, lock):
         self.build = character.get(NOW)
@@ -50,11 +56,13 @@ class Order:
         self.targets = []
         for lv, name in (*sorted(via.items()), (None, goal)):
             spec = character.sheet(name).tree
-            self.targets.append((max(self.build.level, lv or spec.level), spec))
+            c, a, b = spent(spec, gamedata.nodes())
+            self.targets.append((max(self.build.level, lv or max(spec.level, min(100, c + max(a, b) + 1 - rule.passive_points))), spec))      # poe swap으로 만든 목표는 레벨이 지금 그대로라 드는 포인트로 센다
         specs = [s for _, s in self.targets]
         self.last = specs[-1]
         nodes = gamedata.nodes()
         self.T = T = Graph(nodes, now, self.targets[-1][0], rule, allow={i for s in (now, *specs) for i in s.nodes})
+        T.set_loose({i for name in (NOW, *via.values(), goal) if "From Nothing" in character.get(name).xml for i in adrift(*_taken(character.sheet(name).tree, nodes), nodes)})
         T.set_anoint(self.last.anoint)
         self.rule, self.spec0 = rule, now
         self.lock = []
@@ -109,11 +117,17 @@ class Order:
     def paths(self, m, goal):
         """goal 안에서 m에 붙일 수 있는 묶음 [(끝 칸, 길, 붙인 트리)]. 큰 노드가 없으면 남은 칸"""
         T, big, small = self.T, [], []
+        for k in T.loose:
+            if goal[k] and not m[k]:
+                t = m.copy()
+                t[k] = goal[k]
+                (big if T.big0[k] else small).append((k, [k], t))
+        tied = T.reach(m, loose=False)
         for g in (1, 2, 3):
             ok = (m == 0) & ((goal == 1) | (goal == g))
-            d, before = T.dist([0] + np.flatnonzero((m == 1) | (m == g)).tolist(), ok)
+            d, before = T.dist([0] + np.flatnonzero((tied == 1) | (tied == g)).tolist(), ok)
             for k in range(1, T.n):
-                if before[k] is None or goal[k] != g:
+                if before[k] is None or goal[k] != g or k in T.loose:
                     continue
                 p, j = [], k
                 while before[j] is not None:
@@ -216,23 +230,8 @@ def next(character: str = NOW) -> NextSteps:
 
 def diff(now, goal, nodes):
     """지금 → 목표의 차이 {노드: (kind, from, to)}. 바꿀 칸 뒤에 달려 같이 빠졌다가 다시 찍히는 것도 move다"""
-    at = [{i: s for i, s in t.nodes.items() if i in nodes and plain(nodes[i])} for t in (now, goal)]
-    have, want = at
-    start = {i for i in now.nodes if i in nodes and nodes[i].kind == "start"} or {i for i, n in nodes.items() if n.kind == "start"}
-    links = {i: set() for i in have.keys() | start}
-    for i in links:
-        for j in nodes[i].links:
-            if j in links:
-                links[i].add(j)
-                links[j].add(i)
-    kept = set(start)
-    for g in (0, 1, 2):
-        q = [i for i in kept if i in start or have[i] == 0]
-        while q:
-            for j in links[q.pop()]:
-                if j not in kept and have.get(j) == g and want.get(j) == g:
-                    kept.add(j)
-                    q.append(j)
+    (have, start), (want, _) = _taken(now, nodes), _taken(goal, nodes)
+    kept = linked(have, want, start, nodes) | {i for i in adrift(have, start, nodes) if want.get(i) == have[i]}
     out = {i: ("move", s, want[i]) if i in want else ("refund", s, s) for i, s in have.items() if i not in kept}
     out.update({i: ("alloc", -1, s) for i, s in want.items() if i not in have})
     return out

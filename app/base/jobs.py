@@ -51,6 +51,10 @@ def unpack(line: str) -> Any:
 
 # ---- 새 프로세스 ----
 
+class Stopped(ToolError):
+    """함수가 틀린 것이 아니라 프로세스가 밖에서 끊겼다(데몬 끄기)"""
+
+
 class Job:
     """띄워 둔 함수 하나"""
 
@@ -80,6 +84,8 @@ class Job:
         text = self._out.read().decode()
         if not text and self._p.returncode in (-signal.SIGKILL, -signal.SIGABRT):       # 운영체제가 끊었거나, C++의 갈래 안에서 메모리를 못 얻었다
             raise _no_memory(self.what, sure=False)
+        if not text and self._p.returncode == -signal.SIGTERM:      # 데몬이 꺼지면 systemd가 띄운 것까지 함께 끊는다
+            raise Stopped("busy", f"{self.what}를 밖에서 끊었다")
         if not text:
             raise ToolError("bug", f"{self.what}가 답 없이 끝났다(코드 {self._p.returncode})")
         return unpack(text)

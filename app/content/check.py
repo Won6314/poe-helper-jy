@@ -105,10 +105,10 @@ def _expedition(say):
     if not _answers(dataclasses.replace(ask, bomb=(-999., -999.)))[-1].error:
         bad.append('대탐험: 지도 밖의 기폭 장치에 까닭을 안 준다')
     x, y = (int(b - o) for b, o in zip(ask.bomb, ask.origin))
-    for what, size, inside in (('벽 위', 3, True), ('좁은 고리 안', 4, False)):      # 폭탄 자리에 벽을 그려 넣는다
+    for what, size, inside, free in (('벽으로 읽힌 그림 위', 9, True, True), ('좁은 고리 안', 4, False, True), ('큰 벽 속', 45, True, False)):      # 폭탄 자리에 벽을 그려 넣는다. 그림만 한 것은 비우고 찾는다(사용자 12-31)
         got = _answers(dataclasses.replace(ask, wall=_walled(ask.wall, x, y, size, inside)))[-1]
         say(f'대탐험: 폭탄이 {what}이면 {got.error}')
-        if got.error != '폭탄 둘레가 벽으로 막혀 있습니다' or got.plans:
+        if bool(got.plans) != free or got.error != (None if free else '폭탄 둘레가 벽으로 막혀 있습니다'):
             bad.append(f'대탐험: 폭탄이 {what}인데 {got.error}, 배치 {len(got.plans)}개')
     press = PanelPress(content='expedition', run='1', id='1', op='start', button=None, x=None, y=None, shift=None, cancel=False)
     panel = step(press, LIVE)

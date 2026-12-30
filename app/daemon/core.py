@@ -63,6 +63,7 @@ class Daemon:
         for line in (*self.judging.lines(), self.window.line, self.stash.line, self.chores):
             line.start()
         if self.send:                # 보내기를 끄면 창이 뜨지 않으니 작은 창의 일도 없다
+            self.judging.resume()
             self.sender.start()
             self.isle.start()
 

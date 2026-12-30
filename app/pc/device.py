@@ -25,7 +25,7 @@ ISLE = ("isle_engine.py", "isle_edit.html")      # 대탐험의 지도 엔진과
 PYTHON = r"C:\ProgramData\anaconda3\python.exe"      # isle.ps1의 $ISLE.python과 같다(확인이 본다)
 WARM_SEC = 180
 TREE_SRC = ("treeov_gpu.cs", "tree_banner.cs", "tree_banner_1.png", "tree_banner_2.png", "rune_title.png")     # dcomp_lib에 두고 게임 PC에서 컴파일한다
-SETTINGS = {"x": -1, "y": 160, "width": 520, "opacity": 0.3, "font_size": 16, "market_hotkey": "Ctrl+`", "overlay_hotkey": "Alt+`", "market_win": {"x": 40, "y": 200, "w": 980, "h": 560},
+SETTINGS = {"x": 18, "y": -320, "width": 520, "opacity": 0.3, "font_size": 16, "market_hotkey": "Ctrl+`", "overlay_hotkey": "Alt+`", "market_win": {"x": 40, "y": 200, "w": 980, "h": 560},
             "market_url_prefix": "https://poe.kakaogames.com/trade2/search/poe2/"}
 TABS = {"컨텐츠": "home", "장비": "market", "최근 판정": "judge", "재산": "wealth"}
 DEATH_FILE = re.compile(r"\d{8}-\d{6}-(\d+\.png|(before|after)-\d+\.jpg)")

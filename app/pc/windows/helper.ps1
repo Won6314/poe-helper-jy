@@ -764,7 +764,7 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 $G = @{ lastMtime = [DateTime]::MinValue; lastId = $null; lastError = $null; clipCount = 0; clipDropped = 0
         drawnAt = $null; beat = [DateTime]::MinValue
         started = (Get-Date).ToString('o'); v2 = $null; gameUp = $true; gameAt = [DateTime]::MinValue
-        hotkeySeen = 0; mw = $false; treeov = $false; treeOpen = $false; ovHidden = $false; ovSeen = 0; ovHotkeyOk = $false
+        hotkeySeen = 0; mw = $false; treeov = $false; treeOpen = $false; ovHidden = $false; moving = $false; dragging = $false; screen = ''; plain = $null; ovSeen = 0; ovHotkeyOk = $false
         ocrCount = 0; ocrMs = $null; ocrMatched = 0; ocrErr = $null; stale = @{}; installed = '' }
 # the server sends the whole state {slots:{guide,info,rare}}; each slot is replaced, never stacked.
 if (Test-Path -LiteralPath (Join-Path $Dir 'installed.txt')) { $G.installed = [IO.File]::ReadAllText((Join-Path $Dir 'installed.txt')).Trim() }
@@ -821,9 +821,54 @@ try {
   foreach ($k in @('x', 'y', 'width', 'opacity', 'font_size', 'overlay_hotkey')) { if ($null -ne $j.$k) { $S[$k] = $j.$k } }
   SW-Load $j
 } catch { $G.lastError = 'settings: ' + $_.Exception.Message }
-$AnchorBottom = ($S.y -lt 0)
-$BottomPad = [Math]::Abs([double]$S.y)
-if ($S.x -lt 0) { $S.x = [System.Windows.SystemParameters]::PrimaryScreenWidth - $S.width - 24 }
+
+# ---- the place of the overlay ----
+# y below 0: the lower edge stays that far above the bottom of the screen and the window grows upward. x below 0: at the right edge (the place an older install wrote).
+# The place in settings.json is kept as it was chosen; a smaller screen only moves what is seen.
+# $script:S and not $S: a button's handler has its own $s (the button), and the two names are one to PowerShell.
+$MoveHome = @{ x = 18; y = -320 }
+function Overlay-Place {
+  if ($G.dragging) { return }
+  $w = [double][System.Windows.SystemParameters]::PrimaryScreenWidth; $h = [double][System.Windows.SystemParameters]::PrimaryScreenHeight
+  $G.screen = "$w x $h"; $tall = [Math]::Max(120, [double]$win.ActualHeight)
+  $x = [double]$script:S.x; if ($x -lt 0) { $x = $w - $script:S.width - 24 }
+  $y = [double]$script:S.y; if ($y -lt 0) { $y = [Math]::Max(12, $h + $y - [double]$win.ActualHeight) }
+  $win.Left = [Math]::Max(0, [Math]::Min($x, $w - $script:S.width)); $win.Top = [Math]::Max(0, [Math]::Min($y, $h - $tall))
+}
+function Overlay-Screen {
+  # after another resolution
+  if ($G.screen -ne "$([double][System.Windows.SystemParameters]::PrimaryScreenWidth) x $([double][System.Windows.SystemParameters]::PrimaryScreenHeight)") { Overlay-Place }
+}
+function Overlay-Keep($x, $y) { $script:S.x = [int]$x; $script:S.y = [int]$y; Settings-Put 'x' $script:S.x; Settings-Put 'y' $script:S.y; Overlay-Place }
+function Move-Set([bool]$on) {
+  # only while this is on does the overlay take the mouse (user 2026-12-30: it must be movable, and clicks go to the game the rest of the time)
+  $G.moving = $on
+  $now = [P2Win]::GetWindowLong($hwnd, -20)
+  [void][P2Win]::SetWindowLong($hwnd, -20, $(if ($on) { $now -band (-bnot 0x20) } else { $now -bor 0x20 }))
+  $win.IsHitTestVisible = $on
+  if ($on) {
+    $G.plain = $border.Background      # a place with no color lets the mouse through
+    $border.Background = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromArgb(170, 20, 24, 32))
+    $border.BorderBrush = $Colors.rare; $border.BorderThickness = New-Object System.Windows.Thickness 2
+  } else { $border.Background = $G.plain; $border.BorderThickness = New-Object System.Windows.Thickness 0 }
+  Render
+  if (-not $on -and $null -eq $G.v2 -and $win.IsVisible) { $win.Hide() }
+  Write-State
+}
+function Move-Note([int]$n) {
+  $say = '여기를 끌어 옮기세요. 끝나면 도우미 창에서 [여기에 두기]를 누르세요.'; if (-not $n) { $say += "`n판정과 알림이 이 자리에 뜹니다." }
+  $tb = New-Object System.Windows.Controls.TextBlock
+  $tb.Text = $say; $tb.TextWrapping = 'Wrap'; $tb.FontSize = 14; $tb.Foreground = $Colors.rare; $tb.Margin = New-Object System.Windows.Thickness 10, 8, 10, 10
+  [void]$stack.Children.Add($tb)
+}
+function Move-Drag {
+  if (-not $G.moving) { return }
+  $G.dragging = $true
+  try { $win.DragMove() } finally { $G.dragging = $false }      # comes back when the button is let go
+  $h = [double][System.Windows.SystemParameters]::PrimaryScreenHeight; $tall = [double]$win.ActualHeight
+  $low = ($win.Top + $tall / 2) -gt ($h / 2)      # in the lower half the lower edge is kept, so a longer text does not run off the screen
+  Overlay-Keep ([Math]::Max(0, $win.Left)) $(if ($low) { -[Math]::Max(1, $h - $win.Top - $tall) } else { [Math]::Max(0, $win.Top) })
+}
 
 # ---- overlay window ----
 $win = New-Object System.Windows.Window
@@ -838,16 +883,9 @@ $win.IsHitTestVisible = $false
 $win.ResizeMode = 'NoResize'
 $win.SizeToContent = 'Height'
 $win.Width = $S.width
-$win.Left = $S.x
-if ($AnchorBottom) {
-  $win.Top = [Math]::Max(12, [System.Windows.SystemParameters]::PrimaryScreenHeight - $BottomPad - 120)
-  $win.Add_SizeChanged({
-    $h = $win.ActualHeight
-    if ($h -gt 0) { $win.Top = [Math]::Max(12, [System.Windows.SystemParameters]::PrimaryScreenHeight - $BottomPad - $h) }
-  })
-} else {
-  $win.Top = $S.y
-}
+$win.Add_SizeChanged({ Overlay-Place })
+$win.Add_MouseLeftButtonDown({ try { Move-Drag } catch { $G.lastError = 'move: ' + $_.Exception.Message } })
+Overlay-Place
 $win.Title = 'poe2-helper'
 $border = New-Object System.Windows.Controls.Border
 $border.Background = if ([double]$S.opacity -le 0.01) { [System.Windows.Media.Brushes]::Transparent } else { New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromArgb([byte]([Math]::Round([double]$S.opacity * 255)), 0, 0, 0)) }
@@ -1047,7 +1085,7 @@ function Render-V2 {
       $tb = New-Object System.Windows.Controls.TextBlock
       $tb.Text = [string]$l
       $tb.Foreground = $brush
-      $tb.FontSize = [double]$S.font_size
+      $tb.FontSize = [double]$script:S.font_size
       $tb.TextWrapping = 'Wrap'
       $top = 2; if ($first) { $top = 0 } elseif ($firstLine) { $top = 10 }
       $tb.Margin = New-Object System.Windows.Thickness 0, $top, 0, 0
@@ -1055,13 +1093,14 @@ function Render-V2 {
       [void]$stack.Children.Add($tb)
     }
   }
-  if ($live.Count -gt 0 -and -not $hide) {
+  if ($G.moving) { Move-Note $live.Count }
+  if ($G.moving -or ($live.Count -gt 0 -and -not $hide)) {
     if (-not $win.IsVisible) { $win.Show() }
     [void][P2Win]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x0001 -bor 0x0002 -bor 0x0010)
   } elseif ($win.IsVisible) { $win.Hide() }
 }
 
-function Render { if ($null -ne $G.v2) { Render-V2 } }
+function Render { if ($null -ne $G.v2 -or $G.moving) { Render-V2 } }
 
 function Wire-Read([string]$type, [string]$path) {
   # a file from the server -> its content, $null while it is being replaced (read it again), $false when it is of another version (the window says so: $G.stale)
@@ -1074,6 +1113,7 @@ function Wire-Read([string]$type, [string]$path) {
 
 function Overlay-Tick {
   $changed = $false
+  Overlay-Screen
   if (Test-Path -LiteralPath $P.overlay) {
     $mt = [IO.File]::GetLastWriteTimeUtc($P.overlay)
     if ($mt -ne $G.lastMtime) {

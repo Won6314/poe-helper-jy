@@ -9,15 +9,18 @@ import json
 import os
 import pathlib
 import shutil
+import signal
 import socket
 import sys
 import tempfile
 import time
+from unittest import mock
 
 from app import base
 from app import contracts as C
 
 from .fakes import Fakes, blank, clip_text
+from .judging import Judging
 
 LOG = pathlib.Path(__file__).parent.parent / "live/sample-log.txt"
 UNIQUE = "고유/목걸이"
@@ -313,11 +316,41 @@ def more(f: Fakes, d) -> list[str]:
     return bad
 
 
+def cut() -> list[str]:
+    """데몬이 꺼지면서 끊긴 판정: 화면에 말하지 않고, 다시 켜지면 이어서 한다. 틀린 판정은 말하고 다시 하지 않는다"""
+    bad, clip = [], base.dto.sample("Clip")
+    with tempfile.TemporaryDirectory(prefix="poe-daemon-") as var, mock.patch.dict(os.environ, {"POE_VAR": var}):
+        for e, said, left in ((base.Stopped("busy", "끊음"), 0, [clip]), (base.ToolError("bug", "틀림"), 1, [])):
+            shown, again = [], []
+            j = Judging(shown.append, lambda: True, lambda *a: None)
+            with mock.patch.object(base, "fresh", side_effect=e):
+                try:
+                    j._judge(clip, 1)
+                except base.ToolError:
+                    pass
+            new = Judging(shown.append, lambda: True, lambda *a: None)
+            new.copied = again.append
+            new.resume()
+            new.resume()
+            if len(shown) != said or again != left:
+                bad.append(f"끊긴 판정({e.say}): 화면에 {len(shown)}번, 다시 {len(again)}번")
+        job = base.spawn("setting", "names")
+        os.kill(job._p.pid, signal.SIGTERM)
+        try:
+            job.result(20)
+        except base.Stopped:
+            pass
+        except base.ToolError as x:
+            bad.append(f"끊긴 프로세스를 못 알아봄: {x.say}")
+    return bad
+
+
 def check() -> C.ToolStatus:
     bad = play()[1] + silent() + wealth()
     broken = sorted({m for need in NEED.values() for m in need})
     lost = CALLS - set(play(broken="pc", wait_s=5)[0].did)       # 보내기가 다 실패해도 부르는 일은 이어진다
     bad += [f"pc 고장: {x}를 안 부름" for x in sorted(lost)]
+    bad += cut()
     for m in broken:
         bad += [f"{m} 고장: {x}" for x in play(broken=m)[1]]
     return C.ToolStatus("daemon", not bad, "; ".join(bad) or f"로그와 복사 글이 판정, 제작, 숨기기, 창까지 이어지고 모듈 {len(broken) + 1}개를 하나씩 고장 내도 나머지가 돈다", None)

@@ -124,7 +124,8 @@ function dab(X,Y,PX_,PY_){const r=+$('#size').value,n=Math.max(1,Math.ceil(Math.
 cv.onpointerdown=e=>{if(!M)return;cv.setPointerCapture(e.pointerId);const[x,y,X,Y]=at(e),mx=X+OX,my=Y+OY;if(e.button){drag={pan:1,x,y};return}
  if(tool=='chunk'){const L=chunk(X,Y);if(L){const h=off.has(L),old=new Map;each(l=>l===L,p=>put(old,p,h?code[p]&3:code[p]|4));h?off.delete(L):off.add(L);undoPixels(old);changed()}else drag={pan:1,x,y}}
  else if(tool=='pen'||tool=='erase'){drag={X,Y,old:new Map};undoPixels(drag.old);dab(X,Y,X,Y);flood();paint()}
- else if(tool=='bomb'){undoMarks();E.bomb=[mx,my];changed()}
+ else if(tool=='bomb'){const old=new Map;undoMarks();const back=undos.pop();E.bomb=[mx,my];for(let y=-15;y<=15;y++)for(let x=-11;x<=11;x++)if((x/11)**2+(y/15)**2<=1&&X+x>=0&&Y+y>=0&&X+x<W&&Y+y<H){const p=plane(X+x,Y+y);if(wall[(Y+y)*W+X+x])put(old,p,code[p]&4|2)}      // 찍은 자리의 그림은 폭탄이지 벽이 아니다
+  undos.push(()=>{back();for(const[p,v]of old)code[p]=v;recount()});changed()}
  else if(tool=='must'){const i=near(icons,mx,my,Math.max(9,9/z));if(i>=0){undoMarks();const[,a,b]=icons[i],k=near(E.must,a,b);k<0?E.must.push([a,b]):E.must.splice(k,1);changed()}else drag={pan:1,x,y}}
  else{undoMarks();const i=near(icons,mx,my);if(i<0){const u=near(M.unknown,mx,my);E.add.push([kind,...(u<0?[mx,my]:M.unknown[u])])}else{const[,a,b]=icons[i],k=near(E.add,a,b);if(k>=0)E.add.splice(k,1);if(near(M.icons,a,b)>=0)E.del.push([a,b]);const q=near(E.must,a,b);if(q>=0)E.must.splice(q,1)}changed()}};
 cv.onpointermove=e=>{if(!M)return;const[x,y,X,Y]=at(e);cur=[x,y];if(drag&&drag.pan){ox+=x-drag.x;oy+=y-drag.y;drag.x=x;drag.y=y;draw()}else if(drag){dab(X,Y,drag.X,drag.Y);drag.X=X;drag.Y=Y;flood();paint()}else if(tool=='chunk'){const L=chunk(X,Y);if(L!==hover){hover=L;paint()}cv.style.cursor=L?'pointer':'grab'}else{cv.style.cursor=tool=='pen'||tool=='erase'?'none':tool=='must'?'pointer':'crosshair';draw()}};
@@ -153,7 +154,7 @@ let lost=0,mapAt=0,busy=false,lastView='edit';
 async function poll(){let s;try{s=await get('/page');lost=0}catch(e){if(++lost>3)bar('지도 엔진이 꺼졌습니다. 고친 것은 저장돼 있으니 이 창은 닫아도 됩니다.',true);return}
  const old=S;S=s;bar(s.error?s.error:!M?'지도를 읽는 중입니다. 지도를 켠 채 걸어 주세요.':s.full||!s.left?'':s.left=='폭탄'?'폭탄 자리를 아직 못 찾았습니다.':`남은 곳: ${s.left} (지도 ${Math.floor(s.known*100)}%)`,!!s.error);
  if(M&&s.view=='edit'&&lastView!='edit'&&s.here){centre(...s.here);draw()}lastView=s.view;found();if(old&&(JSON.stringify(old.job)!=JSON.stringify(s.job)||old.pick!==s.pick))draw();
- if(!busy&&s.version!==ver&&Date.now()-mapAt>3000){busy=true;try{const m=await get('/map');mapAt=Date.now();if(m){const first=!M;await setMap(m);ver=m.version;if(first){was=[cv.clientWidth,cv.clientHeight];fit();if(s.here){z*=1.5;centre(...s.here)}draw()}}}catch(e){mapAt=Date.now()}finally{busy=false}}}
+ if(!busy&&s.version!==ver&&Date.now()-mapAt>3000){busy=true;try{const m=await get('/map');mapAt=Date.now();if(m){const first=!M;await setMap(m);ver=m.version;if(first){if(!bomb()&&s.left=='폭탄')pickTool('bomb');was=[cv.clientWidth,cv.clientHeight];fit();if(s.here){z*=1.5;centre(...s.here)}draw()}}}catch(e){mapAt=Date.now()}finally{busy=false}}}
 addEventListener('pagehide',()=>{if(unsaved)send();navigator.sendBeacon('/bye','{}')});
 (async()=>{for(;;)try{const ics=await get('/icons');for(const k in ics){const u='data:image/png;base64,'+ics[k];IC[k]=await img(u);const b=document.createElement('button');b.innerHTML=`<img src="${u}" alt="">${k}`;b.onclick=()=>{kind=k;document.querySelectorAll('#pick button').forEach(q=>q.classList.toggle('on',q==b))};b.classList.toggle('on',k==kind);$('#pick').append(b)}
  await restore();await post('/here',{});break}catch(e){$('#pick').textContent='';bar('지도 엔진에 잇는 중입니다.',true);await new Promise(r=>setTimeout(r,1000))}

@@ -168,6 +168,7 @@ function MW-Init {
     $menu = New-Object System.Windows.Forms.ContextMenuStrip
     $i1 = $menu.Items.Add('도우미 창 열기/닫기'); $i1.Add_Click({ try { MW-Toggle } catch { $G.lastError = 'mw-tray: ' + $_.Exception.Message } })
     $i2 = $menu.Items.Add('창 위치 초기화'); $i2.Add_Click({ try { MW-ResetPos } catch { $G.lastError = 'mw-tray: ' + $_.Exception.Message } })
+    $i4 = $menu.Items.Add('판정 창을 처음 자리로'); $i4.Add_Click({ try { Overlay-Keep $MoveHome.x $MoveHome.y } catch { $G.lastError = 'mw-tray: ' + $_.Exception.Message } })
     $i3 = $menu.Items.Add('오버레이 다시 그리기'); $i3.Add_Click({ try { $G.v2sig = $null; $G.lastMtime = [DateTime]::MinValue; $G.lastId = $null } catch { } })
     $mwTray.ContextMenuStrip = $menu
     $mwTray.Add_MouseClick({ param($src, $ev) if ($ev.Button -eq [System.Windows.Forms.MouseButtons]::Left) { try { MW-Toggle } catch { $G.lastError = 'mw-tray: ' + $_.Exception.Message } } })
@@ -182,7 +183,7 @@ function MW-Show {
   [void][P2Win]::SetWindowPos($mwHwnd, [IntPtr](-1), 0, 0, 0, 0, 0x0001 -bor 0x0002 -bor 0x0010)
   $MW.visible = $true
 }
-function MW-Hide { if ($mwWin.IsVisible) { $mwWin.Hide() }; $MW.visible = $false }
+function MW-Hide { if ($G.moving) { Move-Set $false }; if ($mwWin.IsVisible) { $mwWin.Hide() }; $MW.visible = $false }
 function MW-Toggle {
   # the key: prices on and off while the rune list is on screen, this window everywhere else
   if (Ocr-PinsVisible) { Ocr-PinsHide; Write-State; return }
@@ -620,19 +621,20 @@ function HW-Copied {
   return (@($sl.title, (MW-Ago ([string]$sl.at)), $(if (@($sl.tiles).Count) { $sl.tiles[0].v } elseif (@($sl.lines).Count) { $sl.lines[0] })) | Where-Object { $_ }) -join ' · '
 }
 
-function HW-Sig { return (@($HwSwitch | ForEach-Object { SW-On $_.id }) + @($CT.run, $G.ovHidden, $G.stale.Count, (HW-Copied))) -join '|' }      # drawn again when this changes
+function HW-Sig { return (@($HwSwitch | ForEach-Object { SW-On $_.id }) + @($CT.run, $G.ovHidden, $G.moving, $G.stale.Count, (HW-Copied))) -join '|' }      # drawn again when this changes
 
 function HW-Render {
+  # $grid and not $g: that name is $G to PowerShell, and the buttons below ask $G
   $box = $MW.tabs.home.body
   $box.Children.Clear()
   $MW.homeSig = HW-Sig
   if ($G.stale.Count) { [void]$box.Children.Add((MW-Tb $DtoOld $MwC.bad 15 'SemiBold')) }
-  $g = New-Object System.Windows.Controls.Grid
-  foreach ($w in @(3, 2)) { $cd = New-Object System.Windows.Controls.ColumnDefinition; $cd.Width = New-Object System.Windows.GridLength($w, [System.Windows.GridUnitType]::Star); [void]$g.ColumnDefinitions.Add($cd) }
+  $grid = New-Object System.Windows.Controls.Grid
+  foreach ($w in @(3, 2)) { $cd = New-Object System.Windows.Controls.ColumnDefinition; $cd.Width = New-Object System.Windows.GridLength($w, [System.Windows.GridUnitType]::Star); [void]$grid.ColumnDefinitions.Add($cd) }
   $left = New-Object System.Windows.Controls.StackPanel; $left.Margin = New-Object System.Windows.Thickness 0, 4, 20, 0
   $right = New-Object System.Windows.Controls.StackPanel; $right.Margin = New-Object System.Windows.Thickness 0, 4, 0, 0
-  MW-Cell $g $left 0; MW-Cell $g $right 1
-  [void]$box.Children.Add($g)
+  MW-Cell $grid $left 0; MW-Cell $grid $right 1
+  [void]$box.Children.Add($grid)
 
   foreach ($c in $CtList) { [void]$left.Children.Add((HW-Content $c)) }
   $n = MW-Tb '룬형태 조합 시세는 판이 열려 있을 때 같은 키(Ctrl+백틱)로 켜고 끕니다.' $MwC.dim 13
@@ -651,6 +653,11 @@ function HW-Render {
   foreach ($o in $HwSwitch) { [void]$right.Children.Add((HW-Switch $o (SW-On $o.id))) }
   $b = HW-Button $(if ($G.ovHidden) { '화면 표시 다시 보이기 (Alt+백틱)' } else { '화면 표시 모두 숨기기 (Alt+백틱)' }) $(if ($G.ovHidden) { $CtC.hit } else { $CtC.btn }) 14 { param($s, $e) CT-Guard { Hide-All (-not $G.ovHidden) } }
   $b.Margin = New-Object System.Windows.Thickness 0, 12, 0, 0; [void]$right.Children.Add($b)
+  # the overlay's place: takes the mouse only between the two presses (helper.ps1 Move-Set)
+  $b = HW-Button $(if ($G.moving) { '여기에 두기' } else { '판정 창 옮기기' }) $(if ($G.moving) { $CtC.hit } else { $CtC.btn }) 14 { param($s, $e) CT-Guard { Move-Set (-not $G.moving); HW-Render } }
+  $b.Margin = New-Object System.Windows.Thickness 0, 8, 0, 0; [void]$right.Children.Add($b)
+  $b = HW-Button '판정 창을 처음 자리로' $CtC.btn 14 { param($s, $e) CT-Guard { Overlay-Keep $MoveHome.x $MoveHome.y } }
+  $b.Margin = New-Object System.Windows.Thickness 0, 8, 0, 0; [void]$right.Children.Add($b)
 }
 
 function HW-Card($child) {

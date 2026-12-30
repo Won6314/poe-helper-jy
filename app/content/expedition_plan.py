@@ -17,6 +17,7 @@ from app.contracts import ExpeditionRules, IsleAsk, IslePlan
 SQUASH = .791                               # 지도의 세로가 눌린 비율
 STEP = 5                                    # 폭약을 놓아 볼 자리의 간격
 HAND = .95                                  # 최대 거리의 이만큼까지만 써서 손으로 놓을 때 덜 막히게 한다
+BODY = (11, 15)                             # 지도에 그려진 폭탄이 차지하는 가로와 세로의 반
 BLOCKED = '폭탄 둘레가 벽으로 막혀 있습니다'
 WORKERS = int(os.environ.get('POE_CONTENT_WORKERS', max(2, CPUS)))      # 하나는 다듬고 하나는 새로 찾으므로 둘은 있어야 한다
 
@@ -48,10 +49,20 @@ def land(ask: IsleAsk) -> Land:
     x, y = ask.bomb[0] - ask.origin[0], ask.bomb[1] - ask.origin[1]
     if not (0 <= x <= ask.w - 1 and 0 <= y <= ask.h - 1):
         raise ToolError('bad_input', '기폭 장치가 지도 밖에 있다')
-    if line[round(y), round(x)]:
-        raise ToolError('bad_input', BLOCKED)
-    lab, _ = nd.label(~line)
+    line, lab = _free(line, round(x), round(y))
     return Land(line=line, area=lab == lab[round(y), round(x)], icons=[(kind, a - ask.origin[0], b - ask.origin[1]) for kind, a, b in ask.icons], start=(x, y), origin=ask.origin)
+
+
+def _free(line, x, y):
+    """기폭 장치 자리는 늘 갈 수 있는 곳이다. 그 그림을 벽으로 잘못 읽어 갇혔으면 그림 크기만큼 비운다. 가운데를 비껴 찍었을 수 있어 두 배까지 넓혀 본다."""
+    gy, gx = np.ogrid[:line.shape[0], :line.shape[1]]
+    far = np.hypot((gx - x) / BODY[0], (gy - y) / BODY[1])
+    for size in (0, 1, 1.5, 2):
+        open_ = line & (far > size) if size else line
+        lab, _ = nd.label(~open_)
+        if not open_[y, x] and ((lab == lab[y, x]) & (far > max(size, 1))).any():
+            return open_, lab
+    raise ToolError('bad_input', BLOCKED)
 
 
 class _Plan:

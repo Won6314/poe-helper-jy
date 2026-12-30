@@ -30,7 +30,8 @@ namespace System.Windows {
   }
   public class Box : El { public List<object> Children = new List<object>(); public List<object> ColumnDefinitions = new List<object>(), RowDefinitions = new List<object>(); }
   public class One : El { public object Child, Content; public bool IsVisible; public void Show() { IsVisible = true; } public void Hide() { IsVisible = false; } public void ScrollToTop() { } }
-  public class Window : One { public bool Topmost = true; }
+  public class Window : One { public bool Topmost = true; public double ToX, ToY; public void DragMove() { Left = ToX; Top = ToY; } }
+  public static class SystemParameters { public static double PrimaryScreenWidth = 1920, PrimaryScreenHeight = 1080; }
   public static class PresentationSource { public static object FromVisual(object e) { return null; } }
 }
 namespace System.Windows.Controls {
@@ -58,7 +59,7 @@ public class FakeTimer { public bool On; public void Start() { On = true; } publ
 namespace System.Windows.Media.Imaging { public class BitmapImage { public object CacheOption, StreamSource; public void BeginInit() { } public void EndInit() { } } }
 public class P2Eye { public bool Open, Hide, Found; public object Icons, Shift, Under, Shown; public int Frames; public void Forget() { } public void Place(int x, int y, int h) { } public void AddIcon(string n, byte[] b) { Icons = n; } public void Undab(int i) { }
   public void Marks(string[] n, double[] x, double[] y, byte[] p, int w, int h, int a, int b) { } }
-public static class P2Win { public static int GetWindowLong(IntPtr h, int i) { return 0; } public static int SetWindowLong(IntPtr h, int i, int v) { return 0; } public static bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int c, int d, uint f) { return true; }
+public static class P2Win { public static int Ex = 0x20; public static int GetWindowLong(IntPtr h, int i) { return Ex; } public static int SetWindowLong(IntPtr h, int i, int v) { Ex = v; return 0; } public static bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int c, int d, uint f) { return true; }
 SIM
 }
 '@.Replace('SIM', $sim))
@@ -94,20 +95,21 @@ public class FakeStash : P2Stash { public P2Pic Pic; public bool Game = true; pu
 
 $Dir = $Work; $utf8 = New-Object System.Text.UTF8Encoding $false
 . (Join-Path $Src 'dto.ps1'); . (Join-Path $Src 'wire.ps1')
-$P = @{ overlay = "$Dir/overlay.json"; state = "$Dir/overlay.state.json"; debug = "$Dir/helper.debug.json"; dc = "$Dir/deathcap.json"; dcDir = "$Dir/deathcap"; dcIndex = "$Dir/deathcap/index.jsonl"; stash = "$Dir/stash.jsonl"; stashDir = "$Dir/stash"; stashTitle = (Join-Path $Src 'stash-title.json') }
+$P = @{ settings = "$Dir/settings.json"; overlay = "$Dir/overlay.json"; state = "$Dir/overlay.state.json"; debug = "$Dir/helper.debug.json"; dc = "$Dir/deathcap.json"; dcDir = "$Dir/deathcap"; dcIndex = "$Dir/deathcap/index.jsonl"; stash = "$Dir/stash.jsonl"; stashDir = "$Dir/stash"; stashTitle = (Join-Path $Src 'stash-title.json') }
 foreach ($s in $ast['helper.ps1'].EndBlock.Statements) {      # 함수와, 화면이 없어도 되는 값
-  if ($s -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $s.Extent.Text -match '^\$(G|S|SW|OCR|DC|STASH|SlotOrder|Colors|GameProcess|ClipMaxBytes) = ') { . ([scriptblock]::Create($s.Extent.Text)) }
+  if ($s -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $s.Extent.Text -match '^\$(G|S|SW|MoveHome|OCR|DC|STASH|SlotOrder|Colors|GameProcess|ClipMaxBytes) = ') { . ([scriptblock]::Create($s.Extent.Text)) }
 }
+$S = @{ x = 18; y = -320; width = 520; opacity = 0.3; font_size = 16 }      # 위의 $s가 $S를 덮는다
 $PST = @{ cfg = @{ enabled = $true; sound = $false } }
-foreach ($s in $ast['marketwin.ps1'].EndBlock.Statements) {
-  if ($s -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $s.Extent.Text -match '^\$(M[Ww]\w*|Hw\w+|CT|Ct(List|Path|Icons|C|Tone)) = ') { . ([scriptblock]::Create($s.Extent.Text)) }
+foreach ($st in $ast['marketwin.ps1'].EndBlock.Statements) {
+  if ($st -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $st.Extent.Text -match '^\$(M[Ww]\w*|Hw\w+|CT|Ct(List|Path|Icons|C|Tone)) = ') { . ([scriptblock]::Create($st.Extent.Text)) }
 }
-foreach ($s in $ast['isle.ps1'].EndBlock.Statements) {
-  if ($s -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $s.Extent.Text -match '^\$ISLE = ') { . ([scriptblock]::Create($s.Extent.Text)) }
+foreach ($st in $ast['isle.ps1'].EndBlock.Statements) {
+  if ($st -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $st.Extent.Text -match '^\$ISLE = ') { . ([scriptblock]::Create($st.Extent.Text)) }
 }
 function CT-Picture($d, [double]$k) { if (@($d.marks).Count) { return @{ px = [byte[]]@(1, 2, 3, 4); w = 1; h = 1; x = 0; y = 0; boxes = @() } } }
 function Game-Up { return $true }
-$win = New-Object System.Windows.Window; $hwnd = [IntPtr]::Zero; $stack = New-Object System.Windows.Controls.StackPanel; $mwWin = New-Object System.Windows.Window
+$win = New-Object System.Windows.Window; $border = New-Object System.Windows.Controls.Border; $hwnd = [IntPtr]::Zero; $stack = New-Object System.Windows.Controls.StackPanel; $mwWin = New-Object System.Windows.Window
 $clip = New-Object FakeClip; $DC.eye = New-Object FakeDeath $P.dcDir; $ISLE.eng = New-Object FakeIsle; $ISLE.eng.Begin()
 $texts = [ordered]@{}
 function Words($x) { if ($null -eq $x) { return }; if ($x.Text) { $x.Text }; if ($x.Content -is [string]) { $x.Content } elseif ($x.Content) { Words $x.Content }; if ($x.Child) { Words $x.Child }; foreach ($c in @($x.Children)) { if ($c) { Words $c } } }
@@ -143,6 +145,22 @@ Try-It 'window' {
   $page = MW-Build; MW-FileTick; MW-WealthTick
   foreach ($k in 'home', 'market', 'judge', 'wealth') { MW-SetTab $k; $texts[$k] = @(Words $MW.tabs[$k].body) }
   MW-Select 'gloves'; $texts.detail = @(Words $MW.detail); $texts.title = $mwTitle.Text; $texts.tabs = @($MW.tabs.Keys | Sort-Object)
+}
+Try-It 'move' {      # 판정 창 옮기기: 단추를 누른 동안만 마우스를 받고, 놓은 자리를 적고, 화면이 바뀌면 보이는 데로 온다. 창의 높이는 200이다
+  $at = { '{0},{1}' -f $win.Left, $win.Top }; $file = { $j = Settings-Read; '{0},{1}' -f $j.x, $j.y }; $r = $texts.move = [ordered]@{}
+  $screen = [System.Windows.SystemParameters]; $drag = { param($x, $y) $win.ToX = $x; $win.ToY = $y; Move-Drag }
+  $press = { param($name) MW-SetTab 'home'; HW-Render; $b = Find-Button $MW.tabs.home.body $name; if (-not $b) { throw ($name + ' 단추가 없다: ' + ((Words $MW.tabs.home.body) -join ' | ')) }; $b.Press() }
+  [IO.File]::WriteAllText($P.settings, '{"width":520,"keep":1}'); $S.width = 520
+  Overlay-Place; $r.home = & $at; & $drag 900 100; $r.locked = & $at
+  & $press '판정 창 옮기기'; $r.on = @([P2Win]::Ex, $win.IsHitTestVisible, $win.IsVisible, [bool](@(Words $stack) -match '끌어 옮기세요'))
+  & $drag 900 100; $r.high = @((& $at), (& $file)); & $drag 600 700; $r.low = @((& $at), (& $file)); & $drag 1900 1000; $r.out = & $at
+  & $drag 1400 860; $screen::PrimaryScreenWidth = 1280; $screen::PrimaryScreenHeight = 720; Overlay-Tick; $r.small = @((& $at), (& $file))
+  $screen::PrimaryScreenWidth = 1920; $screen::PrimaryScreenHeight = 1080; Overlay-Tick; $r.back = & $at
+  & $press '여기에 두기'; $r.off = @([P2Win]::Ex, $win.IsHitTestVisible, [bool](@(Words $stack) -match '끌어 옮기세요'))
+  & $press '판정 창 옮기기'; MW-Hide; $r.closed = [P2Win]::Ex
+  & $press '판정 창을 처음 자리로'; $r.reset = @((& $at), (& $file)); $r.keep = (Settings-Read).keep
+  Hide-All $true; HW-Render; $r.hide = [bool](Find-Button $MW.tabs.home.body '화면 표시 다시 보이기 (Alt+백틱)'); Hide-All $false
+  $S.x = -1; $S.y = 160; Overlay-Place; $r.old = & $at; Remove-Item -LiteralPath $P.settings; $S.x = 18; $S.y = -320
 }
 Try-It 'prices' {
   $texts.prices = @(foreach ($raw in $MW.data.rune_prices.rows) { $n = @($raw.qty)[-1]; $h = Ocr-Reward ("$n" + 'x ' + $raw.text) @($MW.prices.runeshape); '{0} | {1}' -f $h.raw, (Ocr-Label $h $MW.prices) })

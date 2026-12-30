@@ -23,6 +23,7 @@ MIN_N, CAP_N = 12, 240                       # 이만큼은 봐야 안다 / 넘�
 R = 8                                        # 따라갈 때 견주는 조각의 반지름
 EIGHT = np.ones((3, 3), bool)
 SPECIAL = ('기폭장치', '체크포인트')
+ASK_BOMB = 90                               # 이만큼 쌓고도 폭탄을 못 찾았으면 사람에게 찍어 달라고 한다(걸어서 10초쯤)
 SIDES = ('오른쪽', '오른쪽 아래', '아래', '왼쪽 아래', '왼쪽', '왼쪽 위', '위', '오른쪽 위')
 
 
@@ -506,6 +507,7 @@ class _Icon:
 
 class Engine:
     def __init__(self, icon_dir):
+        self.hand = None                                     # 사람이 찍은 폭탄 자리(지도 좌표). 읽은 것보다 앞선다
         self.shot = np.zeros((1080, 1920, 3), np.uint8); self.hole = np.zeros((1080, 1920), np.uint8); self.holes = []; self.lock = threading.RLock(); self.work = threading.Lock(); self.busy = None; self._icons(icon_dir)
         self.at = self.fault = None; self.t_look = -1e9; self.gap = 1 / 30; self.frames = self.version = 0; self.full = False; self.left = ''; self.known = 0.; self.took = collections.defaultdict(lambda: collections.deque(maxlen=3000)); self._begin()
 
@@ -518,13 +520,15 @@ class Engine:
 
     # --- 견본 ---
     def _icons(self, d):
-        self.T = {}
+        self.T = {}; self.body = {}                          # body: 그림이 차지하는 자리. 견본에서 옅은 픽셀(투명도 110 이하)은 견주지 않고 자리로만 친다
         for k, im in icons(d).items():
             if im.width == im.height: im = im.resize((17, 17), Image.LANCZOS)
-            a = np.asarray(im, np.float32); self.T[k] = (a[..., :3], np.where(a[..., 3] > 110, (a[..., 3] / 255) ** 2, 0).astype(np.float32))
+            a = np.asarray(im, np.float32); self.body[k] = a[..., 3] > 0; self.T[k] = (a[..., :3], np.where(a[..., 3] > 110, (a[..., 3] / 255) ** 2, 0).astype(np.float32))
         self.names = [k for k in self.T if k not in SPECIAL]
         def pack(ks):
             t, m = np.stack([self.T[k][0] for k in ks]), np.repeat(np.stack([self.T[k][1] for k in ks])[..., None], 3, 3)
+            i, j = (min(int(q[0]), n - 1 - int(q[-1])) for q, n in ((np.flatnonzero(m[0].any((1, 2))), m.shape[1]), (np.flatnonzero(m[0].any((0, 2))), m.shape[2])))
+            if len(ks) == 1: t, m = (v[:, i:v.shape[1] - i, j:v.shape[2] - j] for v in (t, m))      # 견주지 않는 둘레는 훑지 않는다. 가운데는 그대로다
             t = (t - (t * m).sum((1, 2, 3), keepdims=True) / m.sum((1, 2, 3), keepdims=True)) * m
             return t.reshape(*t.shape[:2], -1).copy(), m.reshape(*m.shape[:2], -1).copy()
         self.packs = [(self.names, *pack(self.names))] + [([k], *pack([k])) for k in SPECIAL]
@@ -712,27 +716,32 @@ class Engine:
             for y, x in np.argwhere((r > .5) & (nd.maximum_filter(r, 5) == r)): hits.append((float(r[y, x]), ks[kd[y, x]], int(x), int(y)))
         pad = lambda a: np.pad(a, ((24, 24), (24, 24)) + ((0, 0),) * (a.ndim - 2))
         Af = pad(A); V, C = pad(V), pad(C); firm = pad(con > 25) & ((V < 30) | (C < .5 * V)); used = np.zeros(V.shape, bool)
-        def fit(k, x, y, free=None):
-            t, m = self.fine[k]; a, b = m.shape[1:]; q = np.s_[y + 24 - a // 2:y + 24 - a // 2 + a, x + 24 - b // 2:x + 24 - b // 2 + b]; see = np.ones((a, b), bool) if free is None else ~used[q]
+        def fit(k, x, y, over=None):                         # over: 다른 그림이 덮은 자리. 거기는 빼고 견준다
+            t, m = self.fine[k]; a, b = m.shape[1:]; q = np.s_[y + 24 - a // 2:y + 24 - a // 2 + a, x + 24 - b // 2:x + 24 - b // 2 + b]; see = np.ones((a, b), bool) if over is None else ~over[q]
             g = see & (np.pad(self.T[k][1], 1) > .5); v = V[q][g].sum(); return (*_fit(Af[q].astype(np.float32), t, m, see), 1. if v < 30 * g.sum() else 1 - C[q][g].sum() / v)
-        def stamp(k, x, y): m = nd.binary_dilation(np.pad(self.T[k][1] > 0, 1)); a, b = m.shape; used[y + 24 - a // 2:y + 24 - a // 2 + a, x + 24 - b // 2:x + 24 - b // 2 + b] |= m
-        cand = []
-        for r0, k, x, y in hits:
+        def stamp(k, x, y): m = nd.binary_dilation(np.pad(self.body[k] if k == '기폭장치' else self.T[k][1] > 0, 1)); a, b = m.shape; used[y + 24 - a // 2:y + 24 - a // 2 + a, x + 24 - b // 2:x + 24 - b // 2 + b] |= m
+        cand = []; text = np.zeros(V.shape, bool)
+        for r0, k, x, y in sorted(hits, key=lambda q: q[1] == '기폭장치'):      # 폭탄은 맨 뒤에: '체크포인트' 글자가 섬마다 다른 데를 가린다
             q = fit(k, x, y)
-            if q[0] >= .72 and q[1] >= .53 and q[2] >= .75 and q[4] >= (.5 if k in SPECIAL else .75): cand.append((q[0], q[1], k, x, y))
+            if k == '기폭장치':
+                v, u, x, y = max((fit(k, x + i, y + j, text), -i * i - j * j, x + i, y + j) for i in (-1, 0, 1) for j in (-1, 0, 1)); q = v if v[3] >= .35 and v[0] > q[0] else q
+            elif k == '체크포인트' and q[0] >= .6: text[y + 17:y + 32, x + 1:x + 48] = True
+            # 글자는 밝은 바탕에서 옅어 0.72까지 떨어진다. 글자가 아닌 데는 0.42가 가장 높았다(섬 셋)
+            if q[0] >= (.6 if k == '체크포인트' else .72) and q[1] >= .53 and q[2] >= .75 and q[4] >= (.5 if k in SPECIAL else .75): cand.append((q[0], q[1], k, x, y))
         cand.sort(reverse=True); usual = {k: np.median([c[1] for c in cand if c[2] == k and c[0] >= .8] or [1]) for k in self.T}; got = []
         for r, g, k, x, y in cand:                           # 같은 종류는 진하기가 한결같다
             d = min([np.hypot(x - q[2], y - q[3]) for q in got], default=99)
-            if d < 6 or g < (.6 if r > .85 else .75) * usual[k] or (r < .8 and d > 16): continue
+            if k == '기폭장치' and any(q[1] == k for q in got): continue      # 섬에 하나뿐이다
+            if d < 6 or g < (.6 if r > .85 else .75) * usual[k] or (r < .8 and d > 16 and k != '체크포인트'): continue
             if d < 14 and k not in SPECIAL:                  # 먼저 찾은 것과 겹치면 드러난 데만 다시 본다
-                q = fit(k, x, y, True)
+                q = fit(k, x, y, used)
                 if q[0] < .8 or q[3] < .3 or q[4] < .7: continue
             got.append((r, k, x, y)); stamp(k, x, y)
         t, m = np.stack([self.T[k][0] for k in self.names]), np.stack([self.T[k][1] for k in self.names]); todo = [q for q in got if q[1] not in SPECIAL]
         while todo:                                          # 다른 아이콘에 일부 가린 것
             _, _, x0, y0 = todo.pop(); r, k, y, x = _behind(Af, firm, used, y0 + 24, x0 + 24, t, m, 28)
             if r < .75: continue
-            k = self.names[k]; q = fit(k, x - 24, y - 24, True)
+            k = self.names[k]; q = fit(k, x - 24, y - 24, used)
             if q[0] > .9 and q[1] > .6 * usual[k] and q[3] > .28 and q[4] > .75: more = (q[0], k, x - 24, y - 24); got.append(more); stamp(*more[1:]); todo.append(more)
         layer = np.zeros((h + 48, w + 48), bool)
         for r, k, x, y in got:
@@ -740,7 +749,7 @@ class Engine:
             if k == '체크포인트':
                 layer[y - 6:y + 7, x - 22:x + 23] = True      # 글자 한 줄과 푸른 기둥
                 q = np.s_[y - 15:y + 21, x - 15:x + 16]; d = np.pad(D, ((24, 24), (24, 24), (0, 0)))[q]; c = np.abs(d).max(-1); p = (c > 20) & (d[..., 2] - d[..., 0] > 18); p[:, 6:-6] |= (c[:, 6:-6] > 45) & (Af[q][:, 6:-6].min(-1) > 150); layer[q] |= nd.binary_dilation(p, EIGHT); continue
-            m = self.T[k][1] > 0; m = m if k == '기폭장치' else nd.binary_dilation(np.pad(m, 1)); a, b = m.shape; layer[y - a // 2:y - a // 2 + a, x - b // 2:x - b // 2 + b] |= m
+            m = self.body[k] if k == '기폭장치' else self.T[k][1] > 0; m = nd.binary_dilation(np.pad(m, 1)); a, b = m.shape; layer[y - a // 2:y - a // 2 + a, x - b // 2:x - b // 2 + b] |= m
         layer = layer[24:-24, 24:-24].copy()
         return got, self._strange(D, new, V[24:-24, 24:-24], C[24:-24, 24:-24], layer), layer
 
@@ -772,14 +781,15 @@ class Engine:
             self.took['check'].append(time.perf_counter() - t); return z
 
     def _reach(self, z):
-        code, terr, layer = z['code'], z['terr'], z['layer']; bomb = next(((x, y) for r, k, x, y in z['got'] if k == '기폭장치'), None)
+        code, terr, layer = z['code'], z['terr'], z['layer']; bomb = next(((x, y) for r, k, x, y in z['got'] if k == '기폭장치'), None); hand = self.hand
+        if hand: bomb = tuple(int(np.clip(round(hand[i]) - z['o'][i], 13, code.shape[1 - i] - 14)) for i in (0, 1))
         cell = np.where((code == 0) | (code == 2), 2, 0).astype(np.uint8); cell[layer] = 0
         hl, n = nd.label(layer, EIGHT); t = np.unique(hl[nd.binary_dilation(terr, EIGHT, iterations=2) & layer]); hid = np.isin(hl, t[t > 0]); cell[hid] = 3
         rim = (cell == 2) & (code == 2) & nd.binary_dilation(terr, EIGHT); cell[rim] = 3; cell[terr] = 1      # 선의 옅은 가장자리. 지나가지는 못하되 모름으로 세지 않는다
         z['cell'], z['bomb'], z['hidden'] = cell, bomb, hid | (cell == 2) | (rim & nd.binary_closing(terr, EIGHT))
         if bomb is None: z['sure'] = False, 0., '폭탄'; return
         l, n = nd.label(cell == 2, EIGHT); few = np.bincount(l.ravel(), minlength=n + 1) < 14; few[0] = False; cell[few[l]] = 0      # 지형으로도 안 치는 크기의 모름 부스러기는 끝을 가를 때 세지 않는다
-        q = cell[bomb[1] - 12:bomb[1] + 13, bomb[0] - 12:bomb[0] + 13]; q[q == 3] = 0       # 폭탄 둘레는 폭탄 그림이 가린 것뿐이다
+        q = cell[bomb[1] - 12:bomb[1] + 13, bomb[0] - 12:bomb[0] + 13]; q[(q == 3) | (hand is not None)] = 0       # 폭탄 둘레는 폭탄 그림이 가린 것뿐이다. 사람이 찍었으면 그림을 벽으로 잘못 읽은 것도 있다
         hit = _flood(cell, bomb[1], bomb[0]); z['hit'] = hit; wall, unk = (hit == 2).sum(), (hit == 3)
         edge = hit[0].tolist() + hit[-1].tolist() + hit[:, 0].tolist() + hit[:, -1].tolist(); n = int(unk.sum()) + edge.count(1)
         left = ''
@@ -804,7 +814,7 @@ class Engine:
         lab, n = nd.label(T, EIGHT); lb = np.zeros((*T.shape, 3), np.uint8); lb[..., 0] = lab & 255; lb[..., 1] = lab >> 8
         at = lambda x, y: [float(x + z['o'][0]), float(y + z['o'][1])]
         return dict(version=z['version'], origin=[int(ox), int(oy)], w=T.shape[1], h=T.shape[0], terrain=_png(im), chunks=_png(lb), hidden=_png(z['hidden'][s], True),
-                    icons=[[k, *at(x, y)] for r, k, x, y in z['got'] if k not in SPECIAL], unknown=[at(*q) for q in z['unk']], bomb=at(*z['bomb']) if z['bomb'] else None)
+                    icons=[[k, *at(x, y)] for r, k, x, y in z['got'] if k not in SPECIAL], unknown=[at(*q) for q in z['unk']], bomb=next((at(x, y) for r, k, x, y in z['got'] if k == '기폭장치'), None))
 
     # --- 껐다 켜기 ---
     def save(self, path):
@@ -837,6 +847,7 @@ DIR = os.path.dirname(os.path.abspath(__file__))
 # 쌓은 지도와 준비 표시를 두는 자리. 설치하는 쪽이 ssh로 --warm을 돌릴 때와 도우미가 켤 때가 같은 윈도우 사용자여야 같은 자리가 된다(다르면 처음 켤 때 준비를 한 번 더 할 뿐이다)
 DATA = os.path.join(os.environ.get('LOCALAPPDATA') or os.path.expanduser('~\\AppData\\Local' if os.name == 'nt' else '~/.cache'), 'poe2-isle')
 NO_MAP = '지도를 못 찾았습니다. 겹쳐 보이는 지도를 켜 주세요.'
+NO_BOMB = '폭탄을 못 찾았습니다. 편집 창에서 [폭탄 자리]를 고르고 지도의 폭탄을 눌러 주세요.'
 MARK = dict(kind='line', x=None, y=None, n=None, text=None, color=None, points=[], w=None, h=None, png=None)
 
 
@@ -1005,6 +1016,17 @@ class App:
         if os.path.exists(self.file + '.json'):
             with open(self.file + '.json', encoding='utf-8') as f: self.mine.update(json.load(f))
 
+    def no_bomb(self):
+        """폭탄을 못 찾아 사람이 찍어 줘야 하나"""
+        e = self.engine; return bool(e and e.left == '폭탄' and not e.hand and e.added >= ASK_BOMB)
+
+    def hand(self):
+        """사람이 찍은 폭탄 자리를 엔진에 알린다"""
+        e, b = self.engine, (self.mine['edit'] or {}).get('bomb')
+        if e and e.hand != b:
+            e.hand = b
+            if e.box is not None and e.added >= MIN_N: threading.Thread(target=e._check, daemon=True).start()      # 편집 창을 보는 동안에는 새 화면이 안 와 저절로 다시 재지 않는다
+
     # --- 저장 ---
     def keep(self):
         with self.lock:
@@ -1036,7 +1058,7 @@ class App:
             if os.path.exists(old):
                 try: e = Engine.load(old, self.a.icons)
                 except (OSError, ValueError, KeyError, EOFError) as x: print(f'저장한 지도를 못 읽어 처음부터 쌓습니다: {x}', file=sys.stderr)
-            self.engine = e = e or Engine(self.a.icons)
+            self.engine = e = e or Engine(self.a.icons); self.hand()
             self.screen = Replay(self.a.replay) if self.a.replay else Windows(self.data); self.error = None
             if self.view == 'edit': self.turn('edit')
         except Exception as x: self.error = str(x) or type(x).__name__; raise
@@ -1053,9 +1075,9 @@ class App:
                     if e.started and e.lost == 0 and e.firm >= 5: found = now
                     missing = now - found > 10
                 elif now - got > .5: found = now                 # 게임이 앞에 없다
-                if e.full and not self.opened: self.turn('edit')
+                if (e.full or self.no_bomb()) and not self.opened: self.turn('edit')
                 if e.added != kept and now - saved > 60: threading.Thread(target=e.save, args=(self.file + '.npz',), daemon=True).start(); saved, kept = time.time(), e.added
-                self.error = e.fault or (NO_MAP if missing else None)
+                self.error = e.fault or (NO_MAP if missing else NO_BOMB if self.no_bomb() else None)
             except Exception as x: self.error = str(x) or type(x).__name__; time.sleep(1)
 
     def watch(self):
@@ -1167,7 +1189,7 @@ def server(app):
                 elif p == '/pick':
                     with app.lock: app.mine['pick'] = q['pick']; app.looks += 1; app.keep()
                 elif p == '/edit':
-                    with app.lock: app.mine.update(edit=q['edit'], look=q['look']); app.looks += 1; app.keep()
+                    with app.lock: app.mine.update(edit=q['edit'], look=q['look']); app.hand(); app.looks += 1; app.keep()
                 elif p == '/here': app.view, app.opened = 'edit', True       # 편집 창이 열렸다
                 elif p == '/bye': app.closed()
                 elif p != '/quit': return self.say(None, 404)
