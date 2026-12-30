@@ -276,7 +276,7 @@ ASIDE = tuple((re.compile(x, re.I), f' {y} ') for x, y in (
 WORD_SORT = (
     ('공격', r'damage|\bthorns\b|\bcritical\b|\bpenetrat|\battack speed|\bskill speed|\barea of effect|\bradius (?:is|are)\b|\bbase radius|\bstrike range|\bexplosion length',
      r'damage taken|damage reduction|appl(?:y|ies) to|contributes? to|\bextra damage from critical|damage of enemies hitting you|\bagainst you\b|\bleech|\brecoup'),
-    ('공격', r'〈방어구 파괴〉|〈적 저항〉|\bexposure\b|\baccuracy\b|\bevaded\b|\bcast speed|\bcrush', None),
+    ('공격', r'〈방어구 파괴〉|〈적 저항〉|\bexposure\b|\baccuracy\b|\bevaded\b|\bcast speed|\bcrush|\baftershock', None),
     ('방어', r'\barmour\b|\bblock chance|\bchance to block|\bresistances?\b|damage reduction|(?:less|reduced) [\w ]*damage taken|\brunic ward|\bextra damage from critical|damage of enemies hitting you|\bhits against you have\b', r'\bpenetrat|\bcosts?\b'),
     ('방어', r'〈피해 전환〉|\bevasion\b|\bevade\b|\bdeflect|\benergy shield\b', None),
     ('회복', r'〈보호막 재충전〉|\brecover|\bregenerat|\bleech|\brecoup|\bflasks?\b|\b(?:gain|grants?) [\d.]+ (?:life|mana)\b|\blife gained\b', None),

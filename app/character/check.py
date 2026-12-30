@@ -152,6 +152,8 @@ def _files(same, typed):
     written = {(s, k): int(v) for s, x in files.pobfile.gear(files.get(ME).xml).items() for k, v in re.findall(r"^(Armour|Evasion): (\d+)$", x, re.M)}
     same("아이템에 적힌 방어 수치", sorted(int(v) for g in m.gear for k, v in g.values.items() if k in ("Armour", "Evasion")), sorted(written.values()))
     same('분류한 화면에서 빠진 번호', {r.no for r in m.rows} - {int(x) for x in re.findall(r'^(\d+)\. ', commands.mods_text(m), re.M)}, set())
+    left = sum(not r.kinds for r in m.rows)
+    same('한 분류만 볼 때 알린 분류 안 된 줄', [int(x) for x in re.findall(table.UNSORTED_LEFT + r' (\d+)개', commands.mods_text(table.mods(ME, sort='공격')))], [left] if left else [])
 
     kept = files.keep(typed, '남긴것')
     child = change.swap(typed, [_item('gloves_jewel', PartSource('empty', ''))])

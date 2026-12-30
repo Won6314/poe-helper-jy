@@ -479,7 +479,7 @@ def _gear_text(t, sort):
 
 def mods_text(t):
     if not t.rows and not t.gear:
-        return '그런 옵션이 없다'
+        return '\n'.join(['그런 옵션이 없다', *(f'- {x}' for x in t.notes if x.startswith(_compare.UNSORTED_LEFT))])
     if t.open:
         r = t.rows[0]
         return '\n'.join([_mod_line(r), *[f'  {r.en}'.replace('\n', ' / ')] * (r.en != r.text), '  분류: ' + (', '.join(r.kinds) or gamedata.UNSORTED), *(_fam_open(r.affinity) if r.affinity else ()), *(_source_text(r, s) for s in r.sources)] + ['증폭과 감폭은 더하지 않는다'] * r.apart)

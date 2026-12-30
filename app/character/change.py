@@ -132,6 +132,8 @@ def _to_engine(c: Change, base, fit, notes):
     if not it.raw_en:
         raise ToolError('bad_input', f'{it.name or it.base}: PoB에 넣을 글을 못 만들었다')
     if it.category == 'jewel':
+        if it.base_en == 'Timeless Jewel':
+            notes.append(f'{slot_ko(c.slot)}: 무궁한 주얼이 바꾸는 반경 안의 큰 노드를 PoB가 아직 못 바꾼다. 잰 값은 실제와 다르다')
         return [_engine('item', slots=slots, raw=it.raw_en, corrupted=it.corrupted)]
     holes = None
     if fit and not c.as_is and _other_kind(it, slots, base):

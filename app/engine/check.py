@@ -402,6 +402,21 @@ def tags_filled(me: C.CharacterFile) -> int:
     return not ok
 
 
+def radius_filled(me: C.CharacterFile) -> int:
+    """반경 줄 없이 끼운 주얼도 반경을 적은 것과 같은 파일이 되나. 없으면 PoB가 반경 옵션을 말없이 0으로 친다"""
+    hole = next((m[1] for m in re.finditer(r'<Socket [^>]*nodeId="(\d+)"[^>]*>', me.xml) if 'itemId="0"' not in m[0]), None)
+    if not hole:
+        print('안 봄 반경: 주얼 홈이 없다')
+        return 0
+    bad = 0
+    for head, size, line in (('RARE\nRadius Check\nTime-Lost Ruby', 'Small', 'Notable Passive Skills in Radius also grant 7% increased Critical Damage Bonus'), ('UNIQUE\nUndying Hate\nTimeless Jewel', 'Very Large', 'Passives in radius are Conquered by the Abyssals')):
+        a, b = (engine.edit(me, [change('item', slots=(f'Jewel {hole}',), raw=f'Rarity: {head}{r}\nImplicits: 0\n{line}')]).xml for r in ('', f'\nRadius: {size}'))
+        ok = a == b and f'Radius: {size}' in a
+        print(f'{"같음" if ok else "다름"} 반경 {size}')
+        bad += not ok
+    return bad
+
+
 def health() -> C.ToolStatus:
     try:
         line = f'PoB {place.commit()[:9]}, 재는 코드 {place.stamp("*.lua", "build.py")}'
@@ -424,7 +439,7 @@ def check() -> C.ToolStatus:
     out = io.StringIO()
     try:
         with contextlib.redirect_stdout(out):
-            bad = {'트리': trees_same(me, []), '점수': weights_true(me), '퀘스트': quest_kept(me), '쌍수': two_hands(me), '친화': tags_filled(me)}
+            bad = {'트리': trees_same(me, []), '점수': weights_true(me), '퀘스트': quest_kept(me), '쌍수': two_hands(me), '친화': tags_filled(me), '반경': radius_filled(me)}
             if os.path.isdir(OLD) and os.path.exists(base.settings('conditions.json')):
                 with open(SAMPLE, encoding='utf-8') as f:      # 내 캐릭터가 쌍수면 옛 측정기가 못 잰다. 늘 같은 방패 캐릭터로 견준다
                     path = tmp(NOW + '.xml', json.load(f)['xml'])
@@ -440,7 +455,7 @@ def main(what: str = '', *rest: str) -> int:
     if what and me:
         path = tmp(NOW + '.xml', me.xml)
         one = {'옛값': lambda: same_as_old(list(rest) or [path]), '고치기': lambda: edit_as_old(path, rest[0]), '트리': lambda: trees_same(me, list(rest)), '표': lambda: table_as_old(path, int(rest[0]), rest[1:]),
-               '점수': lambda: weights_true(me), '퀘스트': lambda: quest_kept(me), '쌍수': lambda: two_hands(me), '친화': lambda: tags_filled(me), '못읽음': lambda: unread(me, list(rest))}
+               '점수': lambda: weights_true(me), '퀘스트': lambda: quest_kept(me), '쌍수': lambda: two_hands(me), '친화': lambda: tags_filled(me), '반경': lambda: radius_filled(me), '못읽음': lambda: unread(me, list(rest))}
         try:
             return int(bool(one[what]()))
         finally:

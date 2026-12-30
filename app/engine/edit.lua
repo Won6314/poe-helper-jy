@@ -5,7 +5,20 @@ local function carry(what, name) CARRIED[#CARRIED + 1] = { what, name } end
 local function buy(name, n) for _, b in ipairs(BUY) do if b[1] == name then b[2] = b[2] + (n or 1) return end end BUY[#BUY + 1] = { name, n or 1 } end
 
 -- ── 장비 ──
-local function item(raw) local it = new("Item"):Item(raw); if not it.base then bad("PoB가 못 읽는 아이템: " .. raw:sub(1, 120):gsub("\n", " / ")) end return it end
+local RADII
+local function radius(it)   -- 반경이 있는 주얼의 반경. 매물의 글과 직접 적은 글에는 없는데, 없으면 PoB가 반경 옵션을 0으로 친다. 고유는 PoB의 고유 목록에서, 나머지는 베이스의 종류에서 읽는다
+  if it.rarity == "UNIQUE" then
+    if not RADII then RADII = {}; for _, l in pairs(data.uniques) do for _, t in pairs(l) do local r = t:match("\nRadius: ([^\n]+)"); if r then RADII[t:match("^%s*([^\n]+)")] = r end end end end
+    return RADII[it.title]
+  end
+  return it.base.subType == "Radius" and "Small" or nil   -- PoB도 이 베이스로 새 주얼을 만들 때 Small로 둔다(Classes/ItemsTab.lua). 키우는 옵션은 PoB가 그 줄에서 읽는다
+end
+local function item(raw)
+  local it = new("Item"):Item(raw); if not it.base then bad("PoB가 못 읽는 아이템: " .. raw:sub(1, 120):gsub("\n", " / ")) end
+  local r = it.type == "Jewel" and not it.jewelRadiusLabel and radius(it); if not r then return it end
+  local a = raw:find("\nImplicits: ", 1, true) or #raw + 1
+  return new("Item"):Item(raw:sub(1, a - 1) .. "\nRadius: " .. r .. raw:sub(a))
+end
 local function slot(name) local s = IT.slots[name] or bad("없는 칸: " .. tostring(name)); if s.nodeId and not SP.allocNodes[s.nodeId] then bad("안 찍은 주얼 홈: " .. name) end return s end
 local function wear(name, raw)
   local s, it = slot(name), item(raw); it:BuildModList(); IT:AddItem(it, true); s:SetSelItemId(it.id)

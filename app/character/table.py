@@ -445,7 +445,10 @@ def _affinity(line, read, side):
     return Affinity(tag, items, tuple(steps))
 
 
-def mods(name: str, open: int | None = None, find: str | None = None, sort: str | None = None) -> ModTable:
+UNSORTED_LEFT = '분류 안 된 줄'
+
+
+def mods(name: str, open: int | None = None,find: str | None = None, sort: str | None = None) -> ModTable:
     """옵션을 모두 모아 문구가 같은 것끼리 합친다. 재지 않는다. find의 낱말이 모두 든 줄이나 sort의 분류만 남겨도 번호는 전체의 것이다"""
     f = files.get(name)
     gear, nodes, notes = _places(f.xml)
@@ -505,4 +508,7 @@ def mods(name: str, open: int | None = None, find: str | None = None, sort: str 
         raise ToolError('bad_input', f"그런 분류가 없다: {sort}. 있는 것: {', '.join((*gamedata.SORTS, gamedata.UNSORTED))}")
     stats, totals = _gear_stats(read, gear, only, words) if open is None else ((), {})
     said = lambda r: '\n'.join((r.text, r.en, *(t for x in (r.affinity.steps if r.affinity else ()) for t in (x.text, x.en)))).lower()
-    return ModTable(name, stats, totals, tuple(r for r in out if all(w in said(r) for w in words) and (not only or only in (r.kinds or (gamedata.UNSORTED,)))), open, only, lines, tuple(notes))
+    out = [r for r in out if all(w in said(r) for w in words)]
+    left = sum(not r.kinds for r in out) if only and only != gamedata.UNSORTED and open is None else 0      # 한 분류만 보면 분류 못 한 줄이 빠진 것을 모른다
+    notes += [f'{UNSORTED_LEFT} {left}개는 여기에 없다. 보기: poe mods "{name}"' + (f' --find "{find}"' if words else '') + f' --kind "{gamedata.UNSORTED}"'] if left else []
+    return ModTable(name, stats, totals, tuple(r for r in out if not only or only in (r.kinds or (gamedata.UNSORTED,))), open, only, lines, tuple(notes))
