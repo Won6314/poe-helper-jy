@@ -64,12 +64,12 @@ def _find(q: FindQuery, again: int) -> FindResult:
     body = query.body(q)
     whole = query.url(body['query'])
     a = site.search(body, q.count, q.patient)
-    got, gone, sure, cut = store.read_all(a.raws, a.at, whole, query.capped(q)), store.gone_of(a.raws), not a.cut, a.cut
+    got, gone, sure, cut = store.read_all(a.raws, a.at, whole, query.capped(q)), store.gone_of(a.raws), not (a.cut or a.missed), a.cut
     low = min(map(_ex, got), default=math.inf)
     while cut and again and low < math.inf and q.price_div is None and (site.saved() or limit.room()):
         cap = round(low * 0.97, 3)                  # 우리 시세와 거래소의 환율이 조금 달라 넉넉히 내린다
         if cap <= (q.price_ex[0] or 0):
-            sure = True
+            sure = not a.missed
             break
         part = replace(q, price_ex=(q.price_ex[0], cap))
         try:
@@ -79,9 +79,8 @@ def _find(q: FindQuery, again: int) -> FindResult:
             break
         more = store.read_all(b.raws, b.at, whole, True)
         got, gone, cut, again = more + got, gone + store.gone_of(b.raws), b.cut, again - 1
-        sure, low = not b.cut, min([cap, *map(_ex, more)])      # 이 값 아래를 다 봤으면 0건이어도 앞에서 본 것이 최저가다
-    if a.cut:
-        got = sorted({x.id: x for x in got}.values(), key=_ex)[:q.count]
+        sure, low = not (b.cut or b.missed), min([cap, *map(_ex, more)])      # 이 값 아래를 다 봤으면 0건이어도 앞에서 본 것이 최저가다
+    got = sorted({x.id: x for x in got}.values(), key=_ex)[:q.count]      # 영어 이름마다 나눠 찾거나 상한을 낮춰 다시 찾아 합친 것일 수 있다
     r = _keep(FindResult(v=1, no=0, at=a.at, query=q, total=a.total, cut=a.cut, first_is_cheapest=sure, via=a.via, via_why=a.why, url=whole, listings=tuple(got), note=a.note), True)
     store.put(r.listings, gone)
     return r

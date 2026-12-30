@@ -1,20 +1,17 @@
-"""거래소에 요청을 보내는 하나뿐인 곳. 검색과 받기는 로그인한 PoB로 글로벌에, 그 길이 안 되면 카카오에 바로 묻는다. 두 거래소의 매물은 같다.
+"""거래소에 요청을 보내는 하나뿐인 곳. 검색과 받기는 로그인한 PoB로 글로벌에만 묻는다(사용자 12-30). 카카오와 글로벌의 매물은 같다. 카카오에는 한국어 이름 목록과 상인 이력만 묻는다.
 
 한도에 걸리거나 거래소가 막으면 멈춘다. 다른 길로 돌아가지 않는다.
 POE_MARKET=saved면 아무것도 보내지 않고 app/samples/e2e/market/*.json({"at", "body", "search", "entries"})의 답만 쓴다.
+POE_MARKET=kakao면(웹 화면만) PoB가 안 될 때 카카오에 묻는다.
 """
-import copy, functools, glob, json, os, urllib.error, urllib.parse, urllib.request
-from dataclasses import dataclass
+import functools, glob, itertools, json, os, urllib.error, urllib.parse, urllib.request
+from dataclasses import dataclass, replace
 from app import account, base, gamedata
 from app.base import ToolError
 from . import limit
 
 SAVED = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'samples', 'e2e', 'market')
-NAMED = ('armour', 'weapon', 'accessory', 'jewel')          # 베이스의 영어 이름을 아는 종류
-
-
-class NoPob(Exception):
-    """PoB로는 이 물음을 못 한다. args[0] = 까닭"""
+MOST = 4                    # 한 번 찾을 때 나눠 묻는 영어 이름의 수
 
 
 @dataclass(frozen=True)
@@ -26,6 +23,7 @@ class Answer:
     via: str
     why: str | None             # 카카오로 간 까닭
     note: str | None            # 덜 받은 까닭
+    missed: bool = False        # 영어 이름 가운데 못 물은 것이 있다. 더 싼 것이 거기 있을 수 있다
 
 
 def saved():
@@ -61,7 +59,7 @@ def _body(r, policy):
     say = (err.get('message') if isinstance(err, dict) else None) or json.dumps(b, ensure_ascii=False)[:200]
     if r['status'] in (401, 403):
         if policy.endswith('_pob'):
-            raise NoPob('거래소가 PoB의 로그인을 거절했다')
+            raise ToolError('not_set', '거래소가 PoB의 로그인을 거절했다', 'poe account login')
         raise ToolError('not_set', '거래소가 로그인을 거절했다', '맥 Chrome에서 거래소에 다시 로그인한다')
     raise ToolError('bad_input' if r['status'] == 400 else 'outside', f"거래소가 거절했다({r['status']}): {say}")
 
@@ -102,47 +100,50 @@ def _fetch(ask, ids, policies, patient, ready):
 
 # ---- 로그인한 PoB ----
 
+def _unique(ko):
+    """젬과 이름이 같은 고유가 있어(이중성 = 고유 Duality, 젬 Duplicity) 고유의 이름에서만 찾는다"""
+    r = gamedata.name(ko)
+    return (r.en,) if r and r.group == 'Unique' else tuple(x.en for x in gamedata.names('Unique') if x.ko == ko)
+
+
+def _names(text, what, find=gamedata.english):
+    """검색에 쓸 영어 이름들. 영어로 적은 것은 그대로"""
+    if not text or text.isascii():
+        return (text,)
+    ens = find(text)
+    if not ens:
+        raise ToolError('bad_input', f'모르는 {what}: {text}', '게임에 보이는 이름을 그대로, 처음부터 끝까지 적는다')
+    return ens
+
+
 def _english(body):
-    """글로벌이 알아듣는 검색문. 못 옮기면 NoPob"""
-    x = copy.deepcopy(body)
-    q, f = x['query'], x['query'].get('filters') or {}
-    if q.get('term'):
-        raise NoPob('이름 글자로 찾기는 한글 거래소에서만 된다')
-    if (f.get('trade_filters', {}).get('filters') or {}).get('account'):
-        raise NoPob('판매자의 물건은 한글 이름 그대로 받는다')
-    cat = ((f.get('type_filters', {}).get('filters') or {}).get('category') or {}).get('option') or ''
-    if cat and cat.split('.')[0] not in NAMED:
-        raise NoPob('이 종류는 영어 이름 표가 없다')
-    if (t := q.get('type')) and not t.isascii():
-        try:
-            en = gamedata.read_lines(t, []).base_en
-        except ToolError:
-            en = None
-        if not en:
-            raise NoPob(f'{t}: 영어 이름을 모르는 베이스')
-        q['type'] = en
-    if (u := q.get('name')) and not u.isascii():
-        row = gamedata.name(u)
-        if not (row and row.en):
-            raise NoPob(f'{u}: 영어 이름을 모르는 고유')
-        q['name'] = row.en
-    return x
+    """글로벌이 알아듣는 검색문들. 한국어 이름 하나에 영어가 여럿이면(유물 = Remains, Remnant, Relic) 하나씩 따로 묻는다"""
+    q = body['query']
+    terms = _names(q.get('term'), '이름')
+    terms = [t for t in terms if not any(t != o and t.startswith(o) for o in terms)]      # 거래소는 앞부분만 맞아도 찾는다: Corpse Finger가 Corpse Fingers까지 준다
+    ways = [dict(zip(('type', 'name', 'term'), x)) for x in itertools.product(_names(q.get('type'), '베이스'), _names(q.get('name'), '고유', _unique), terms)]
+    if len(ways) > MOST:
+        raise ToolError('bad_input', f"영어 이름이 {len(ways)}개라 한 번에 못 찾는다: {', '.join(' '.join(filter(None, w.values())) for w in ways)}", '이 가운데 하나를 영어로 적는다')
+    return [{**body, 'query': {**q, **{k: v for k, v in w.items() if v}}} for w in ways]
 
 
 def _by_pob(use, reserve, patient):
-    """자리를 잡고 PoB를 빌려 use(pob)를 한다. PoB를 못 쓰면 NoPob"""
+    """자리를 잡고 PoB를 빌려 use(pob)를 한다"""
     limit.reserve(reserve, patient)
-    try:
-        with account.open_pob() as p:
-            return use(p)
-    except ToolError as e:
-        if e.code in ('not_set', 'busy', 'engine', 'outside'):      # blocked는 넘어가지 않는다
-            raise NoPob(e.say) from None
-        raise
+    with account.open_pob() as p:
+        return use(p)
 
 
 def _kakao(path, body=None):
     return _http(f"{base.config().kakao['base']}/{path}", body)
+
+
+def _to_kakao(e):
+    """PoB가 안 될 때 카카오에 묻나. 웹 화면(app/web의 도커)만 그런다: PoB 로그인을 갖지 않고 켜지기 때문이다. 화면에서 로그인을 끝까지 마치는 것이 확인되면 지운다(12-30)"""
+    if os.environ.get('POE_MARKET') != 'kakao' or e.code not in ('not_set', 'busy', 'engine', 'outside'):      # 한도(blocked)는 넘어가지 않는다
+        return False
+    base.log('market', 'kakao', why=e.say)
+    return True
 
 
 def _league():
@@ -156,7 +157,7 @@ def _partial(s):
 # ---- 밖에서 부르는 것 ----
 
 def search(body: dict, count: int, patient: bool) -> Answer:
-    """검색 하나와 앞쪽 매물 count개"""
+    """검색 하나와 앞쪽 매물 count개. 영어 이름이 여럿이라 나눠 물었으면 합친 답이고, 매물은 물은 차례대로다"""
     if saved():
         x = next((x for x in _answers() if x['body'] == body), None)
         if not x:
@@ -165,45 +166,45 @@ def search(body: dict, count: int, patient: bool) -> Answer:
         have = {e['id']: e for e in x['entries'] if e}
         return Answer(x['at'], x['search'].get('total') or 0, _partial(x['search']), {i: have[i] for i in ids if i in have}, 'PoB', None, None)
 
-    def run(s, ask, policies):
+    def run(s, ask, policies, via, why=None):
         raws, stop = _fetch(ask, (s.get('result') or [])[:count], policies, patient, True)
         if keep := os.environ.get('POE_MARKET_KEEP'):      # 시험에 쓸 답을 이 폴더에 남긴다. 저장된 답과 같은 모양이다
             base.write(os.path.join(keep, s['id'][-24:] + '.json'), json.dumps({'at': base.now(), 'body': body, 'search': s, 'entries': list(raws.values())}, ensure_ascii=False))
-        return s, raws, stop
+        return Answer(base.now(), s.get('total') or 0, _partial(s), raws, via, why, stop)
 
-    def pob(p):
+    def pob(p, en):
         s = _body(p.search(en), 'search_pob')
-        return run(s, lambda ten: p.fetch(ten, s['id']), ('fetch_pob', 'fetch'))
-    try:
-        en = _english(body)
-        s, raws, stop = _by_pob(pob, ('search_pob', 'search', 'fetch_pob', 'fetch'), patient)
-        return Answer(base.now(), s.get('total') or 0, _partial(s), raws, 'PoB', None, stop)
-    except NoPob as e:
-        why = str(e)
-    base.log('market', 'kakao', why=why)
-    path = f'search/poe2/{_league()}'
-    if any(g['type'] == 'weight' for g in body['query']['stats']):      # 로그인하지 않으면 무게를 곱한 합은 한 줄부터 '너무 복잡'으로 거절된다. 로그인한 맥 Chrome으로 묻는다
-        limit.reserve(('search_login', 'fetch'), patient)
-        s = _body(site_fetch(f"{base.config().kakao['base']}/{path}", body), 'search_login')
-    else:
-        limit.reserve(('search', 'fetch'), patient)
-        s = _body(_kakao(path, body), 'search')
-    s, raws, stop = run(s, lambda ten: _kakao(f"fetch/{','.join(ten)}?query={s['id']}"), ('fetch',))
-    return Answer(base.now(), s.get('total') or 0, _partial(s), raws, '카카오', why, stop)
+        return run(s, lambda ten: p.fetch(ten, s['id']), ('fetch_pob', 'fetch'), 'PoB')
+    out, ways = [], _english(body)
+    for en in ways:
+        try:
+            out.append(_by_pob(lambda p: pob(p, en), ('search_pob', 'search', 'fetch_pob', 'fetch'), patient))
+        except ToolError as e:
+            if out and e.code == 'blocked':      # 앞에서 받은 것은 살린다
+                out[-1] = replace(out[-1], missed=True, note=f'영어 이름 {len(ways)}개 가운데 {len(out)}개까지만 찾았다: {e.say}')
+                break
+            if out or any(g['type'] == 'weight' for g in body['query']['stats']) or not _to_kakao(e):      # 무게를 곱한 합은 로그인하지 않은 카카오가 거절한다
+                raise
+            limit.reserve(('search', 'fetch'), patient)
+            s = _body(_kakao(f'search/poe2/{_league()}', body), 'search')
+            return run(s, lambda ten: _kakao(f"fetch/{','.join(ten)}?query={s['id']}"), ('fetch',), '카카오', e.say)
+    if len(out) == 1:
+        return out[0]
+    return replace(out[0], missed=out[-1].missed, total=sum(a.total for a in out), cut=any(a.cut for a in out), raws={k: v for a in out for k, v in a.raws.items()}, note=' · '.join(a.note for a in out if a.note) or None)
 
 
-def fetch(ids: list[str], patient: bool, kakao: bool = False) -> dict[str, dict | None]:
-    """매물 번호로 다시 받기만 한다 -> 번호마다 원문. kakao = 한글 원문이 있어야 할 때"""
+def fetch(ids: list[str], patient: bool) -> dict[str, dict | None]:
+    """매물 번호로 다시 받기만 한다 -> 번호마다 원문"""
     if not ids:
         return {}
     if saved():
         have = {e['id']: e for x in _answers() for e in x['entries'] if e}
         return {i: have[i] for i in ids if i in have}
-    if not kakao:
-        try:
-            return _by_pob(lambda p: _fetch(lambda ten: p.fetch(ten, ''), ids, ('fetch_pob', 'fetch'), patient, True), ('fetch_pob', 'fetch'), patient)[0]
-        except NoPob as e:
-            base.log('market', 'kakao', why=str(e))
+    try:
+        return _by_pob(lambda p: _fetch(lambda ten: p.fetch(ten, ''), ids, ('fetch_pob', 'fetch'), patient, True), ('fetch_pob', 'fetch'), patient)[0]
+    except ToolError as e:
+        if not _to_kakao(e):
+            raise
     return _fetch(lambda ten: _kakao(f"fetch/{','.join(ten)}?query="), ids, ('fetch',), patient, False)[0]
 
 
@@ -217,7 +218,7 @@ def data(name: str) -> list[dict]:
     return r['body']['result']
 
 
-# ---- 맥 Chrome의 로그인으로만 되는 것: 상인 이력, 카카오에서 무게를 곱한 합 찾기 ----
+# ---- 맥 Chrome의 로그인으로만 되는 것: 상인 이력 ----
 
 _JS = """async () => {
  const a = %s;

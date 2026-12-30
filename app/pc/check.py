@@ -243,8 +243,8 @@ def run(real: list[str] | None = None) -> tuple[list[str], dict]:
     want(texts["marks"] == 8, f"지도 위 표시: {texts['marks']}")
     say = [x.split(" | ")[1].split(" (12-")[0] for x in texts["prices"]]
     want(say == ["270 ex (18.0카)", "값 모름", "3.0 div", "도박(최대 404d)", "보스 은혜(10룬) · 값 모름"], f"룬 값: {say}")
-    # 사망 화면: 찍은 것과, 받으러 갈 때 게임 PC에서 돌리는 글
-    want(texts["death"] == ["전 후 revive", "전  revive", "전  switch"] and texts["skipped"] == 1, f"사망 화면: {texts['death']}, 건너뜀 {texts['skipped']}, {texts['dc']}")
+    # 사망 화면: 찍은 것과, 받으러 갈 때 게임 PC에서 돌리는 글. 한 덩이에 든 사망과 부활은 그 사이에 찍는 스레드가 먼저 돌면 후가 한 장 있다. 둘 다 맞다
+    want(texts["death"] in (["전 후 revive", x, "전  switch"] for x in ("전  revive", "전 후 revive")) and texts["skipped"] == 1, f"사망 화면: {texts['death']}, 건너뜀 {texts['skipped']}, {texts['dc']}")
     want(texts["px"] == ["2x2 203040", "5x4 102030"] and not any(n.endswith(".png") for n in texts["shots"]), f"찍은 것과 옛 그림 지우기: {texts['px']}, {texts['shots']}")
     ps = lambda text: json.loads(subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", link.PRE + text], capture_output=True, text=True, timeout=30).stdout)
     here = ps(device.deaths_ps(pc, [*texts["keys"], "20261218-000000"], texts["keys"], 0))

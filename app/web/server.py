@@ -189,8 +189,8 @@ def item(text):
     from app import account
     from app.judge import commands, judge
     v = judge(commands.clip_of(text))
-    if any('Chrome' in x for x in v.lines) and account.status().state != '됨':      # 레어의 값은 무게를 곱해 찾는데, 그 길은 로그인한 PoB나 집의 Chrome뿐이다
-        v = replace(v, lines=tuple(LOGIN_FIRST if 'Chrome' in x else x for x in v.lines))
+    if any('로그인' in x for x in v.lines) and account.status().state != '됨':      # 레어의 값은 무게를 곱해 찾는데, 그 길은 로그인한 PoB뿐이다
+        v = replace(v, lines=tuple(LOGIN_FIRST if '로그인' in x else x for x in v.lines))
     whole = commands.text(v).split('\n')
     tones = [t.tone for t in v.tiles] + [None] * len(v.lines)
     return _answer(v.title, '\n'.join(whole[1 + len('\n'.join(v.lines).split('\n')):]), list(zip(v.lines, tones)))

@@ -43,6 +43,21 @@ def trade_type(text):
     return next((t for t in _trade_types() if t in (text or '')), None)
 
 
+@functools.lru_cache(None)
+def _trade_ko():
+    out = {}
+    for ko, (_, ens) in store.load('trade_types.json').items():
+        for en in ens:
+            out.setdefault(en, []).append(ko)
+    return out
+
+
+def trade_ko(en):
+    """거래소 품목의 영어 이름 -> 한국어. 글자가 똑같고 짝이 하나일 때만. 아니면 None"""
+    kos = _trade_ko().get(en, ())
+    return kos[0] if len(kos) == 1 else None
+
+
 def bases(category: str) -> list[str]:
     """그 부위의 한국어 베이스"""
     out = [b['ko'] for b in store.load('bases.json') if b['category'] == category]
@@ -85,12 +100,28 @@ def names(group: str) -> list[NameRow]:
     return out
 
 
-def rare(en):
-    """레어의 영어 이름 -> 한국어. 모르는 낱말이거나 표가 없으면 영어 그대로. 이름은 보이기만 하고 셈에는 안 쓴다"""
+def _rare_words():
     t = store.load('rare_names.json') if store.have('rare_names.json') else {}
+    return t.get('first', {}), t.get('last', {})
+
+
+def rare(en):
+    """레어의 영어 이름 -> 한국어. 모르는 낱말이거나 표가 없으면 영어 그대로. 뒷말은 앞 칸까지 든 글이다('시신의' + ' 손가락', '휴거' + '불꽃'). 장부가 이 이름으로 매물을 잇는다"""
     first, _, last = (en or '').partition(' ')
-    a, b = t.get('first', {}).get(first), t.get('last', {}).get(last)
-    return a + ' ' + b.strip() if a and b else en
+    a, b = (t.get(w) for t, w in zip(_rare_words(), (first, last)))
+    return a + b if a and b else en
+
+
+def english(ko: str) -> tuple[str, ...]:
+    """거래소의 품목(베이스, 서판, 젬, 재료), 고유, 레어의 한국어 이름 -> 영어 이름들. 모르면 빈 묶음. 한국어 하나에 영어가 여럿이면 모두 준다(유물 = Remains, Remnant, Relic)"""
+    if ens := (store.load('trade_types.json').get(ko) or (None, ()))[1]:
+        return tuple(ens)
+    if b := _bases()[0].get(ko):
+        return (b['en'],)
+    if ens := dict.fromkeys(r.en for r in rows() if r.ko == ko and r.group != 'Class'):
+        return tuple(ens)
+    first, last = _rare_words()
+    return tuple(f'{a} {b}' for a, x in first.items() if ko.startswith(x) for b, y in last.items() if x + y == ko)
 
 
 def unique_ko(en):

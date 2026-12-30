@@ -11,7 +11,7 @@ SAVED = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'saved')
 
 
 def health() -> ToolStatus:
-    blocked = {x.policy: x.blocked_until for x in limit.limits() if x.blocked_until and x.policy != 'search_login'}
+    blocked = {x.policy: x.blocked_until for x in limit.limits() if x.blocked_until}
     used = next(x for x in limit.limits() if x.policy == 'search' and x.window_sec == 21600)
     line = f'쌓인 매물 {store.rows_count()}개, 6시간 검색 {used.used}/{used.limit}' + ''.join(f', {k} 막힘({t[11:16]}까지)' for k, t in blocked.items())
     return ToolStatus('market', not blocked, line, 'poe limit' if blocked else None)
@@ -157,7 +157,7 @@ def flow():
             bad.append('찾은 매물이 창고에 그대로 쌓이지 않았다')
         # 번호로 읽는 것은 거래소에 안 묻고, 다시 묻는 것은 여럿이어도 한 번이다. 사라진 것은 그 뒤로도 사라진 것이다
         refs, asked, real = [y.no for y in r.listings[:3]], [], site.fetch
-        with mock.patch.object(site, 'fetch', lambda ids, patient, kakao=False: asked.append(ids) or real(ids, patient, kakao)):
+        with mock.patch.object(site, 'fetch', lambda ids, patient: asked.append(ids) or real(ids, patient)):
             mine = [finds.listing(n) for n in refs]
             if asked or any(y.alive is not None or (y.item, y.seen_at) != (z.item, z.seen_at) for y, z in zip(mine, r.listings)):
                 bad.append(f'저장된 매물을 읽는데 거래소에 묻거나 내용이 다르다: 물음 {len(asked)}번')
@@ -184,7 +184,7 @@ def flow():
 
 
 def roads():
-    """PoB 길에서 답이 없으면 카카오로 가고 까닭이 남는다. 한도(429)면 카카오로 가지 않는다. 아무것도 보내지 않는다"""
+    """검색은 PoB로만 간다. 안 되면 까닭을 내고 멈춘다. 웹 화면(POE_MARKET=kakao)만 카카오에 묻고, 한도(429)면 거기서도 안 간다. 영어 이름이 여럿이면 나눠 물어 합친다. 아무것도 보내지 않는다"""
     with open(os.path.join(SAVED, '루비.json'), encoding='utf-8') as f:
         x = json.load(f)
     sent, bad, ok = [], [], lambda b: {'status': 200, 'headers': {}, 'body': b}
@@ -193,26 +193,59 @@ def roads():
         sent.append(path)
         return ok(x['search'] if path.startswith('search') else {'result': x['entries']})
 
-    def pob(code):
+    class Pob:
+        def search(self, body):
+            sent.append(next((body['query'][k] for k in ('term', 'name', 'type') if body['query'].get(k)), None))
+            return ok(x['search'])
+
+        def fetch(self, ids, no):
+            return ok({'result': [e for e in x['entries'] if e and e['id'] in ids]})
+
+    def pob(code=None):
         @contextlib.contextmanager
         def f():
-            raise ToolError(code, '시험', until=base.now())
-            yield
+            if code:
+                raise ToolError(code, '시험', until=base.now())
+            yield Pob()
         return f
-    with mock.patch.dict(os.environ, {'POE_MARKET': ''}), mock.patch.object(site, '_kakao', kakao), mock.patch.object(limit, 'reserve', lambda *a: None), \
-            mock.patch.object(limit, 'after', lambda *a: None), mock.patch.object(base, 'log', lambda *a, **k: None):
-        with mock.patch.object(site.account, 'open_pob', pob('outside')):
-            a = site.search(x['body'], 10, False)
-            if (a.via, a.why, a.note, len(a.raws)) != ('카카오', '시험', None, len(x['entries'])):
-                bad.append(f'답이 없을 때 카카오로 안 감: {a.via}, {a.why}, {a.note}')
+
+    def ask(code, mode, body=x['body']):
         sent.clear()
-        with mock.patch.object(site.account, 'open_pob', pob('blocked')):
+        with mock.patch.dict(os.environ, {'POE_MARKET': mode}), mock.patch.object(site.account, 'open_pob', pob(code)):
             try:
-                site.search(x['body'], 10, False)
-                bad.append('한도인데 오류를 안 낸다')
+                a = site.search(body, 10, False)
+                return a.via, a.why, len(a.raws), a.total
             except ToolError as e:
-                if e.code != 'blocked' or sent:
-                    bad.append(f'한도인데 {e.code}, 카카오에 {len(sent)}번')
+                return e.code
+    n, total = len(x['entries']), x['search'].get('total') or 0
+    named = lambda t, k='term': {**x['body'], 'query': {k: t, 'stats': [], 'filters': {}}}
+    with mock.patch.object(site, '_kakao', kakao), mock.patch.object(limit, 'reserve', lambda *a: None), mock.patch.object(limit, 'after', lambda *a: None), mock.patch.object(base, 'log', lambda *a, **k: None):
+        for what, got, want, went in (('PoB', ask(None, ''), ('PoB', None, n, total), 1), ('PoB가 안 될 때', ask('outside', ''), 'outside', 0), ('로그인이 풀렸을 때', ask('not_set', ''), 'not_set', 0),
+                                      ('한도', ask('blocked', 'kakao'), 'blocked', 0), ('웹 화면', ask('not_set', 'kakao'), ('카카오', '시험', n, total), 2)):
+            if got != want:
+                bad.append(f'{what}: {got}, 바라는 것 {want}')
+        for ko, want, *k in (('시신의 손가락', ['Corpse Finger']), ('휴거불꽃', ['Rapture Spark']), ('시신의 유물', ['Corpse Relic', 'Corpse Remains', 'Corpse Remnant']), ('없는 이름', []),
+                             ('이중성', ['Duality'], 'name'), ('도이드리의 파멸', ["Doedre's Damning"], 'name'), ('팽팽한 석궁', ['Taut Crossbow', 'Tense Crossbow'], 'type')):
+            got = ask(None, '', named(ko, *k))
+            if sorted(sent) != want or (got == 'bad_input') != (not want):
+                bad.append(f'{ko}: {sent}로 찾음({got})')
+    # 영어 이름 둘을 합치면 물은 차례와 상관없이 값순이고 count개까지다. 하나를 한도로 못 물었으면 첫째를 최저가라고 하지 않는다
+    es = [e for e in x['entries'] if e]
+    half = [es[len(es) // 2:], es[:len(es) // 2]]      # 비싼 쪽을 먼저 묻는다
+    for stop in (False, True):
+        turn = iter(half)
+
+        def one(use, reserve, patient):
+            part = next(turn)
+            if stop and part is half[1]:
+                raise ToolError('blocked', '시험', until=base.now())
+            return use(type('P', (), {'search': lambda s, b: ok({**x['search'], 'result': [e['id'] for e in part], 'total': len(part), 'inexact': False}), 'fetch': lambda s, ids, no: ok({'result': [e for e in part if e['id'] in ids]})})())
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {'POE_MARKET': '', 'POE_VAR': d}), mock.patch.object(site, '_by_pob', one), mock.patch.object(limit, 'reserve', lambda *a: None), \
+                mock.patch.object(limit, 'after', lambda *a: None):
+            r = finds.find(query.new(base='팽팽한 석궁', count=5))
+        ex = [finds._ex(y) for y in r.listings]
+        if ex != sorted(ex) or len(ex) != 5 or r.first_is_cheapest == stop:
+            bad.append(f"나눠 찾아 합친 것({'하나는 못 물음' if stop else '둘 다'}): {ex}, 첫째가 최저가 {r.first_is_cheapest}")
     return bad
 
 

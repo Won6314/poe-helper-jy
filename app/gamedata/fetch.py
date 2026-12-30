@@ -334,7 +334,7 @@ def _names(trade):
         both = {x['id']: x['name'] for x in b['ascendancies'] or ()}
         classes.update({b['name']: a['name'], **{both[x['id']]: x['name'] for x in a['ascendancies'] or () if both.get(x['id']) and x['name']}})
     return '카카오 거래소의 이름 목록, PoB Data/Bases, 영어 짝은 게임 표, 베이스의 한국어 짝은 poe2db', dump.commit, {
-        'static.json': out, 'bases.json': sorted(bases.values(), key=lambda b: (b['category'], b['en'])), 'classes.json': classes, 'trade_types.json': dict(sorted(trade.bases.items()))}
+        'static.json': out, 'bases.json': sorted(bases.values(), key=lambda b: (b['category'], b['en'])), 'classes.json': classes, 'trade_types.json': {ko: [group, list(dict.fromkeys(english.get(ko, ())))] for ko, group in sorted(trade.bases.items())}}
 
 
 @builds('혈통 젬')

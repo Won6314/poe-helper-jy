@@ -161,14 +161,6 @@ def stock_count(category: str, since: str) -> int:
     return rows_count("category=? AND rarity='Rare' AND first_seen>?", (category, since))
 
 
-def rows_named(most):
-    """최근에 본 살아 있는 레어의 번호와 이름"""
-    c = con()
-    out = c.execute("SELECT id, json_extract(item, '$.name') name FROM stock WHERE rarity='Rare' AND gone_at IS NULL AND name IS NOT NULL ORDER BY seen_at DESC LIMIT ?", (most,)).fetchall()
-    c.close()
-    return out
-
-
 def rows_count(where='1', args=()):
     c = con()
     n = c.execute(f'SELECT COUNT(*) FROM stock WHERE {where}', args).fetchone()[0]

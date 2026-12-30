@@ -181,7 +181,7 @@ def _mounts(top, local):
 def _run(image, top, hours, port, mine, mounts):
     uid, gid = os.getuid(), os.getgid()
     own = f'rw,nosuid,nodev,noexec,size=16m,uid={uid},gid={gid},mode=700'
-    env = {'POE_VAR': '/app/data', 'POE_SETTINGS': '/app/helper/helper-settings', 'POB_DIR': '/app/pob', 'POE_ACCOUNT': '/app/login', 'POE_LUA_TOOLS': '/app/lua-tools', 'POE_SESSION': '웹',
+    env = {'POE_VAR': '/app/data', 'POE_SETTINGS': '/app/helper/helper-settings', 'POB_DIR': '/app/pob', 'POE_ACCOUNT': '/app/login', 'POE_LUA_TOOLS': '/app/lua-tools', 'POE_SESSION': '웹', 'POE_MARKET': 'kakao',      # 로그인하기 전의 매물 찾기. 화면의 로그인이 끝까지 되는 것을 확인하면 뺀다(12-30)
            'HOME': '/tmp', 'PYTHONPYCACHEPREFIX': '/tmp/pyc', 'POE_WEB_HOURS': f'{hours:g}', 'POE_WEB_WALLS': ' '.join(mine), 'POE_WEB_LOCAL': f'http://127.0.0.1:{port}' if port else ''}
     _docker('run', '-d', '--rm', '--init', '--name', NAME, '--label', f'{NAME}={top}', '--network', NAME, '--dns', '1.1.1.1', '--dns', '8.8.8.8',
             '--sysctl', 'net.ipv6.conf.all.disable_ipv6=1', *(('--sysctl', 'net.ipv4.conf.all.rp_filter=0', '--sysctl', 'net.ipv4.conf.default.rp_filter=0') if port else ()),

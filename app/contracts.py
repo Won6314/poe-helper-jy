@@ -744,7 +744,7 @@ class FindResult:
     cut: bool                     # 거래소가 일부만 담아 줬나
     first_is_cheapest: bool       # 첫째가 최저가라고 믿어도 되나
     via: Literal["PoB", "카카오", "창고"]
-    via_why: str | None           # 카카오로 간 까닭
+    via_why: str | None           # 카카오로 간 까닭. 웹 화면(app/web)에서만 간다
     url: str
     listings: tuple[Listing, ...]
     note: str | None              # 이 결과에 붙는 덧말: number의 메모, 한도에 걸려 덜 받은 까닭. 없으면 None
@@ -781,7 +781,7 @@ class Sale:
 # market → cli
 @dataclass(frozen=True)
 class LimitState:
-    policy: Literal["search", "fetch", "search_login", "history", "search_pob", "fetch_pob"]
+    policy: Literal["search", "fetch", "history", "search_pob", "fetch_pob"]
     used: int
     limit: int
     window_sec: int
@@ -905,7 +905,6 @@ class TradeNames:                 # 거래소가 주는 이름 목록
     stats: dict[str, str]         # 옵션 번호 → 한국어 글
     bases: dict[str, str]         # 한국어 베이스 → 종류
     items: dict[str, tuple[str, str]]     # 화폐와 재료의 이름 → (한국어, 묶음)
-    rare: dict[str, str]          # 레어 이름의 영어 낱말 → 한국어. 앞말은 "Corpse", 뒷말은 앞에 빈칸을 둔 " Finger". 따로 청했을 때만, 아니면 {}
 
 # value, market → cli. 사람이 훑어보는 표. 다른 모듈은 읽지 않는다
 @dataclass(frozen=True)

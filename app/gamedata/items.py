@@ -321,10 +321,10 @@ def read_listing(raw: dict[str, Any]) -> Item:
     line, title = it.get('baseType') or it.get('typeLine') or '', option.plain(it.get('name') or '')
     if item.rarity not in GEAR:
         r = naming.name(line)
-        return replace(item, name=r.ko if r else line)
+        return replace(item, name=r.ko if r else naming.trade_ko(line) or line)
     item = _base(item, it.get('typeLine') if 'Rune' in (it.get('typeLine') or '') else line, next((CLASS[p] for p in props if p in CLASS), None))
     if not item.base:
-        item = replace(item, base=line)
+        item = replace(item, base=naming.trade_ko(line) or line)
     if title and item.rarity in ('Rare', 'Unique'):
         item = replace(item, name=title if re.search('[가-힣]', title) else naming.unique_ko(title) if item.rarity == 'Unique' else naming.rare(title))
     need = next((q for q in it.get('requirements') or [] if q.get('type') == 62 or option.plain(q.get('name', '')) in ('레벨', 'Level')), None)
