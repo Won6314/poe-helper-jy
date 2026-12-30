@@ -83,6 +83,7 @@ class Fakes:
         self.did: list[str] = []       # 한 일: "judge.judge", "pc.resend" …
         self.answers: list = []          # 진짜 모듈이 준 답: (이름, 값)
         self.hidden: dict[str, str] = {}
+        self.temples: dict[str, tuple] = {}      # 사원 콘솔 그림마다 보낸 답: 이름 → (표시, 까닭)
         self.pending = self.waiting = self.no_worn = False
         self.undo: list = []
         self.jobs: list[Job] = []
@@ -92,7 +93,7 @@ class Fakes:
         self.fresh0, self.spawn0 = base.fresh, base.spawn
         self._put(base, "fresh", self.fresh)
         self._put(base, "spawn", self.spawn)
-        for name, funcs in (("pc", ("stream", "show", "panel", "close_panel", "done", "status", "resend", "fetch_deaths", "fetch_stash", "clean", "plans")), ("content", ("step",) if "content" in self.real else ("step", "isle_ask", "isle_plans"))):
+        for name, funcs in (("pc", ("stream", "show", "panel", "close_panel", "done", "status", "resend", "fetch_deaths", "fetch_stash", "clean", "plans", "temple")), ("content", ("step",) if "content" in self.real else ("step", "isle_ask", "isle_plans"))):
             if name == "pc" and self.wire:
                 from app.pc import link
                 self._put(link, "conf", lambda: {"dir": "C:\\x", "host": "없는-곳", "log": "x", "game_process": "x"})
@@ -310,14 +311,27 @@ class Fakes:
     def pc_fetch_stash(self, name):
         path = pathlib.Path(base.var("screen", "stash", name))
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"" if name == "other" else b"png")
+        real = name.endswith("-temple.png") and "content" in self.real
+        path.write_bytes((HERE.parent / "samples/e2e/shot-01.png").read_bytes() if real else b"" if name == "other" else b"png")
         return str(path)
 
     def pc_clean(self):
         return 0
 
+    def pc_temple(self, name, view, say):
+        self.temples[name] = (view, say)
+        return True
+
     def pc_plans(self, plans):
         return self.pc_show(plans)
+
+    def content_temple_view(self, path):
+        name = pathlib.Path(path).name
+        if name.startswith("held"):
+            raise ToolError("busy", "카드를 집은 채다")
+        if name.startswith("hidden"):
+            raise ToolError("bad_input", "사원: 판이 가려졌다")
+        return base.dto.sample("TempleView")
 
     def content_isle_ask(self, ask):
         self.isle = [None, blank(C.IslePlans, id=ask.id, done=40.0), None, blank(C.IslePlans, id=ask.id, done=100.0, plans=(blank(C.IslePlan, value=108.0),))]

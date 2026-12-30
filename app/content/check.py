@@ -34,6 +34,36 @@ def _temple(old, full):
     return bad
 
 
+def _temple_view():
+    """콘솔 위의 표시: 카드와 칸에 같은 번호가 짝으로 뜨고, 카드를 집은 채거나 판이 가려지면 표시를 안 낸다."""
+    import tempfile
+    from PIL import ImageDraw
+    from app.base import ToolError
+    from app.content.temple import temple_view
+    bad, first = [], os.path.join(SHOTS, 'shot-01.png')
+
+    def code(path):
+        try:
+            temple_view(path)
+        except ToolError as e:
+            return e.code
+    v = temple_view(first)
+    nums = sorted(m.n for m in v.marks if m.kind == 'num')
+    if nums != [1, 1, 2, 2, 3, 3, 4, 4] or sum(m.kind == 'text' for m in v.marks) != 2:
+        bad.append(f'사원 표시: 번호가 짝이 안 맞는다 {nums}')
+    if len(v.lines) > 8 or max(map(len, v.lines)) > 40:
+        bad.append('사원 표시: 글이 길다')
+    if code(os.path.join(SHOTS, 'shot-02.png')) != 'busy':
+        bad.append('사원 표시: 카드를 집은 화면을 가려내지 못한다')
+    with tempfile.TemporaryDirectory() as d, Image.open(first) as im:
+        im = im.convert('RGB')
+        ImageDraw.Draw(im).rectangle((700, 560, 1080, 760), fill=(8, 8, 10))
+        im.save(os.path.join(d, 'covered.png'))
+        if code(os.path.join(d, 'covered.png')) != 'bad_input':
+            bad.append('사원 표시: 가려진 판에 표시를 낸다')
+    return bad
+
+
 def _answers(ask):
     """청 하나를 끝까지: 나온 IslePlans들."""
     from app.content import isle_ask, isle_plans
@@ -141,7 +171,7 @@ def check(full: bool = False, say=lambda t: None) -> ToolStatus:
         old = json.load(f)
     if not os.path.isdir(SHOTS):
         return ToolStatus(module='content', ok=False, line='견줄 사원 화면이 없다: ' + SHOTS, fix=None)
-    bad = _temple(old['temple'], full) + _expedition(say) + _runes(old['runes'])
+    bad = _temple(old['temple'], full) + _temple_view() + _expedition(say) + _runes(old['runes'])
     return ToolStatus(module='content', ok=not bad, line=f'{len(bad)}곳 다름: ' + ' / '.join(bad[:4])[:1500] if bad else '사원이 옛 답과 같고, 대탐험 배치가 벽을 안 넘고 꼭 넣을 것을 다 넣고, 시세 없는 보상은 None이다', fix=None)
 
 

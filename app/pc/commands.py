@@ -5,7 +5,7 @@ from app.contracts import OverlayCard
 from app.pc import demo
 
 TTL = {"guide": 12 * 3600, "rare": 20, "info": 20}
-SWITCH = {"tree": "노드 안내", "judge": "복사 판정", "info": "알림", "stash": "창고 재산", "timer": "타격 타이머", "sound": "타이머 소리", "deathcap": "사망 캡처"}
+SWITCH = {"tree": "노드 안내", "judge": "복사 판정", "info": "알림", "stash": "창고 재산", "temple": "사원 배치", "timer": "타격 타이머", "sound": "타이머 소리", "deathcap": "사망 캡처"}
 
 
 def none(_parser):

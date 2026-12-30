@@ -15,6 +15,7 @@ from .isle import Isle
 from .judging import Judging
 from .lines import Report
 from .stash import Stash
+from .temple import Temple, is_mine
 from .window import Sender, Window
 
 RECONNECT_SEC = 30
@@ -32,6 +33,7 @@ class Daemon:
         self.isle = Isle(self.window.line, self.report)
         self.judging = Judging(self.show, self.install_filter, self.report, beside=not self.send)
         self.stash = Stash(self.show, self.report)
+        self.temple = Temple(self.report)
         self.chores = Chores(self.show, pc.resend, self.report, self.send)
         self.reading = "시작"
         self.code = service.code_hash()
@@ -60,7 +62,7 @@ class Daemon:
 
     # ---- 읽기 줄 ----
     def start(self) -> None:
-        for line in (*self.judging.lines(), self.window.line, self.stash.line, self.chores):
+        for line in (*self.judging.lines(), self.window.line, self.stash.line, self.temple.line, self.chores):
             line.start()
         if self.send:                # 보내기를 끄면 창이 뜨지 않으니 작은 창의 일도 없다
             self.judging.resume()
@@ -88,7 +90,10 @@ class Daemon:
             return
         if m.f == "stash":
             if self.send:            # 가져오면 게임 PC의 그림이 지워진다
-                self.stash.copied(m.t, m.ts)
+                if is_mine(m.t):
+                    self.temple.copied(m.t)
+                else:
+                    self.stash.copied(m.t, m.ts)
             return
         for x in live.feed(m):
             if isinstance(x, Clip):
@@ -127,7 +132,7 @@ class Daemon:
 
     def doing(self) -> dict[str, str]:
         out = {"읽기": self.reading}
-        for line in (*self.judging.lines(), self.window.line, self.stash.line, self.chores.line):
+        for line in (*self.judging.lines(), self.window.line, self.stash.line, self.temple.line, self.chores.line):
             out[line.name] = (line.doing or "쉼") + (f" (대기 {line.waiting()})" if line.waiting() else "")
         if self.chores.jobs:
             out["뒤에서"] = ", ".join(j[0] for j in self.chores.jobs)

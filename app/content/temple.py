@@ -7,12 +7,13 @@ import os
 import re
 from typing import Literal
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from app import base, gamedata
 from app.base import ToolError
 from app.content.temple_ask import ask
-from app.contracts import TemplePlan
+from app.contracts import PanelMark, TemplePlan, TempleView
 
 DIRS = {'f+1': 1, 's+1': 2, 'f-1': 4, 's-1': 8}          # 계산기의 길 방향 비트
 WAY = {'f+1': '앞', 'f-1': '뒤', 's-1': '왼', 's+1': '오'}
@@ -196,3 +197,125 @@ def temple(path: str, goal: Literal['atziri', 'architect'] | None, cards: str | 
     medals += ['아껴 둠: ' + ', '.join(map(names.medal, left))] if left else []
     marks = [(str(n), i, kind) for n, (_, i, _, kind) in enumerate(moves, 1)] or [(str(n), i, 'path') for n, i in enumerate(gaps, 1)]
     return TemplePlan(goal=aim, moves=tuple((c, _at(i), why) for c, i, why, _ in moves), second=(), medallions=tuple(medals), picture=_draw(path, marks), notes=tuple(notes))
+
+
+# ---- 게임 화면에 바로 띄우는 표시 ----
+
+VIEW_AT = (370.0, 62.0)            # 카드 칸과 판 사이의 빈 곳
+PATH_COLOR, ROOM_COLOR, MEDAL_COLOR = '#ffd23c', '#5adcff', '#b4ff78'
+
+
+def _pixel(i):
+    f, s = _cell(i)
+    return 700.0 + 52 * (f + s), 742 - 44.5 * (f - s)
+
+
+def _holding(path, spots):
+    """카드를 집은 채인가. 집은 카드는 이름 줄의 위 테두리가 노랗게 빛난다. 그때는 놓지 않은 방이 판에 비쳐 놓인 것처럼 읽힌다."""
+    with Image.open(path) as im:
+        a, k = np.asarray(im.convert('RGB'), dtype=float), im.height / 1080
+    rows = []
+    for q in spots:
+        x, y = round(20 * k), round(q['y'])
+        bar = a[y - round(40 * k):y - round(22 * k), x:x + round(160 * k)]
+        rows.append(float((bar[..., 0] - bar[..., 2]).max(0).mean()))
+    return bool(rows) and max(rows) > 45 and max(rows) - (float(np.median(rows)) if len(rows) > 2 else 24) > 20
+
+
+def _pack(head, words, width=28):
+    """낱말들을 width 글자 안에서 이어 붙인 줄들."""
+    out = [head]
+    for n, w in enumerate(words):
+        glue = '' if not n else ', '
+        if len(out[-1]) + len(glue) + len(w) > width and out[-1] != head:
+            out[-1] += ',' if n else ''
+            out.append('  ' + w)
+        else:
+            out[-1] += glue + w
+    return out
+
+
+def _view(lines, marks=()):
+    return TempleView(title='사원 배치', lines=tuple(x[:40] for x in lines[:8]), at=VIEW_AT, marks=tuple(marks))
+
+
+def temple_view(path: str) -> TempleView:
+    """콘솔 그림 → 콘솔 위의 표시. 카드를 집은 채인 그림은 ToolError busy: 앞의 표시를 그대로 둔다."""
+    if not os.path.isfile(path):
+        raise ToolError('bad_input', f'그림이 없다: {path}')
+    names, got = Names(), ask(path, {'rush': True})
+    seen, inventory = got['read'], got.get('inventory') or []
+    if not seen['board'] or not got.get('steps') or not got['accepted']:
+        raise ToolError('bad_input', '사원: 판을 못 읽었다')
+    cards, medals = seen['hand'] or {}, seen['inventory'] or {}
+    if len(seen['board']) < 81 or seen['uncertain']:
+        raise ToolError('bad_input', '사원: 판이 가려졌다. 커서와 설명 창을 치운다')
+    if cards.get('partial') or None in cards.get('items', ()) or None in medals.get('items', ()):
+        raise ToolError('bad_input', '사원: 카드나 메달리온이 가려졌다')
+    with Image.open(path) as im:
+        k = 1080 / im.height
+    mark = lambda x, y, sign, color: PanelMark(kind='num' if isinstance(sign, int) else 'text', x=float(x), y=float(y), n=sign if isinstance(sign, int) else None,
+                                               text=None if isinstance(sign, int) else sign, color=color, points=(), w=None, h=None, png=None)
+    beside = lambda q, sign, color: mark(q['x'] * k + 82, q['y'] * k, sign, color)            # 카드 오른쪽
+    corner = lambda n, sign: mark(medals['positions'][n]['x'] * k - 34, medals['positions'][n]['y'] * k - 34, sign, MEDAL_COLOR)
+    if seen['rewards']:
+        event = got.get('encounter')
+        if not event:
+            raise ToolError('bad_input', '사원: 제한된 방을 놓을 자리를 못 정했다')
+        if not event['tiles']:
+            return _view(['제한된 방: 카드를 하나 집으면', '놓을 자리가 나온다'])
+        spots, marks, words, taken = seen['rewards'], [], [], set()
+        for n, m in enumerate(event['moves'], 1):
+            kind = event['cards'][m['index']]['id']
+            at = next(j for j, c in enumerate(spots['items']) if c and c['id'] == kind and j not in taken)
+            taken.add(at)
+            words.append(f'{n} {names.room(kind)}')
+            marks += [mark(*_pixel(m['i']), n, ROOM_COLOR), beside(spots['positions'][at], n, ROOM_COLOR)]
+        return _view(_pack('제한된 방: ', words) if words else ['제한된 방: 꼭 놓을 것이 없다'], marks)
+    if _holding(path, cards.get('positions', ())):
+        raise ToolError('busy', '사원: 카드를 집은 채다')
+    if 'plan' not in got:
+        raise ToolError('bad_input', '사원: 건축가의 방과 왕실 전실을 못 찾았다')
+    plan, end = got['plan'], got['end']
+    gaps, boss = end['route']['gaps'], '앗지리' if end['route']['stage'] == 'atziri' else '건축가'
+    altar = [n for n, c in enumerate(cards.get('items', ())) if c['id'] == 'sacrificial']
+    spots = [q for n, q in enumerate(cards.get('positions', ())) if n not in altar]            # 계산기의 카드 차례에는 희생실이 없다
+    moves, marks, words = _moves(names, plan, got['steps']), [], []
+    order = [m['index'] for m in plan['moves'] if not m.get('after')] + ['희생실'] * bool(plan.get('sacrifice')) + [m['index'] for m in plan['moves'] if m.get('after')]
+    for n, ((_, i, _, kind), index) in enumerate(zip(moves, order), 1):
+        color = PATH_COLOR if kind == 'path' else ROOM_COLOR
+        marks.append(mark(*_pixel(i), n, color))
+        if index == '희생실':
+            words.append(f'{n} 희생실로 없앰')
+            marks += [beside(cards['positions'][altar[0]], n, color)] if altar else []
+        elif plan['cards'][index].get('source'):
+            words.append(f"{n} 메달리온({names.room(kind)})")
+            marks.append(corner(plan['cards'][index]['source'] - 1, n))
+        else:
+            words.append(f'{n} {names.room(kind)}')
+            marks.append(beside(spots[index], n, color))
+    medal_words = []
+    added = {s['i'] for s in plan['spend'] if inventory[s['n']].startswith('add:')}
+    jobs = [(s['n'], s['i']) for s in plan['spend'] if s['i'] not in added]
+    for u in plan['use']:
+        jobs.append((next(n for n, item in enumerate(inventory) if item == u['item'] and n not in {j for j, _ in jobs}), u['i']))
+    for letter, (n, i) in zip('ABCDEF', jobs):
+        x, y = _pixel(i)
+        marks += [mark(x, y - (26 if i in {m[1] for m in moves} else 0), letter, MEDAL_COLOR), corner(n, letter)]
+        medal_words.append(f'{letter} {names.medal(inventory[n])}')
+    lines = [f'{boss}까지 ' + (f'다 놓아도 {len(gaps)}칸 남음' if gaps else '모두 이어짐')]
+    if words:
+        lines += _pack('순서: ', words) + (['(새 카드를 받기 전이면 쓰지 않는다)'] if not cards.get('items') else ['나머지 카드는 안 놓아도 된다'] if plan['skipped'] else [])
+    elif cards.get('items'):
+        lines.append('남은 카드는 안 놓아도 된다')
+    else:
+        lines.append('카드가 아직 없다')
+    if plan['reroll']:
+        lines.append("놓은 뒤 메달리온 '방 카드 바꿈'")
+    if medal_words:
+        lines += _pack('메달리온: ', medal_words)
+    if end['doors']:
+        lines.append(f"문 앞에 방 {end['doors']}개를 더 이어야 한다")
+    if cards.get('items') and (visits := got['visits'] or {}).get('boss'):
+        lines += _pack('깰 방: ', [names.room(end['board'][v['i']]['id'], end['board'][v['i']]['t']) for v in visits['rooms']])
+    return _view(lines, marks)

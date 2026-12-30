@@ -24,6 +24,8 @@ $Dto.PanelMark = [ordered]@{ 'kind' = 'dot,num,line,text,image'; 'x' = 'float|nu
 $Dto.PanelAnchor = [ordered]@{ 'icon' = 'str'; 'x' = 'float'; 'y' = 'float' }
 $Dto.PanelPick = [ordered]@{ 'id' = 'str'; 'text' = 'str' }
 $Dto.IsleFile = [ordered]@{ 'v' = 'int'; 'id' = 'int'; 'plans' = 'str' }
+$Dto.TempleFile = [ordered]@{ 'v' = 'int'; 'id' = 'str'; 'ts' = 'str'; 'pic' = 'str'; 'view' = 'TempleView|null'; 'say' = 'str|null' }
+$Dto.TempleView = [ordered]@{ 'title' = 'str'; 'lines' = '[str]'; 'at' = '(float, float)'; 'marks' = '[PanelMark]' }
 $Dto.TreeMarks = [ordered]@{ 'v' = 'int'; 'ts' = 'str'; 'nodes_x' = '[float]'; 'nodes_y' = '[float]'; 'nodes_r' = '[float]'; 'edges_a' = '[int]'; 'edges_b' = '[int]'; 'markers' = '[TreeMark]'; 'counts' = '{str: int}' }
 $Dto.TreeMark = [ordered]@{ 'id' = 'int'; 'x' = 'float'; 'y' = 'float'; 't' = 'ClassStart,Keystone,Normal,Notable,OnlyImage,Socket'; 'kind' = 'refund,move,alloc'; 'from' = 'int'; 'to' = 'int'; 'step' = 'int'; 'ko' = 'str' }
 $Dto.DeathcapConfig = [ordered]@{ 'v' = 'int'; 'pattern' = 'str'; 'revive_pattern' = 'str'; 'before_ms' = 'int'; 'before_every_ms' = 'int'; 'after' = '[(int, int)]'; 'keep_deaths' = 'int'; 'foreground_only' = 'bool'; 'format' = 'jpg'; 'log' = 'str' }

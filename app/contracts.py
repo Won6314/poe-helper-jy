@@ -1212,7 +1212,7 @@ class TreeMarks:
 # pc → live, daemon
 @dataclass(frozen=True)
 class PcMessage:
-    f: Literal["log", "clip", "stash", "isle", "beat", "hello", "lost"]  # stash = 클립보드에 창고 화면이 들어옴. isle = 지도 엔진이 폭약 자리를 청함. lost = 끊김, 늘 마지막에 온다
+    f: Literal["log", "clip", "stash", "isle", "beat", "hello", "lost"]  # stash = 클립보드에 창고나 사원 콘솔의 화면이 들어옴(사원이면 이름이 -temple.png로 끝난다). isle = 지도 엔진이 폭약 자리를 청함. lost = 끊김, 늘 마지막에 온다
     o: int | None                 # log일 때: 여기까지 읽었다(바이트)
     ts: str | None                # clip, stash, isle이 생긴 때
     t: str | None                 # log의 줄, clip의 아이템 글, stash의 그림 이름(pc.fetch_stash에 준다)
@@ -1415,6 +1415,14 @@ class TemplePlan:
     medallions: tuple[str, ...]
     picture: str
     notes: tuple[str, ...]        # 못 읽었거나 확실하지 않은 것. 없으면 ()
+
+# content → daemon → pc. 사원 콘솔 위에 가만히 떠 있는 표시. 자리는 높이 1080 화면의 픽셀
+@dataclass(frozen=True)
+class TempleView:
+    title: str                    # "사원 배치"
+    lines: tuple[str, ...]        # 카드 순서, 메달리온, 깰 방. 여덟 줄까지, 한 줄 40자까지. title은 넣지 않는다
+    at: tuple[float, float]       # lines를 둘 상자의 왼쪽 위. 콘솔에서 가려도 되는 빈 곳
+    marks: tuple[PanelMark, ...]  # kind는 num, text, line만
 
 @dataclass(frozen=True)
 class RuneReward:                 # 룬형태 보상 한 가지

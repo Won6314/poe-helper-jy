@@ -11,7 +11,7 @@ from app.contracts import ToolStatus
 from . import link, screen
 from .device import fetch_deaths, fetch_stash, install, load, preview, put_filter, rollback, search_log, status
 from .feed import stream
-from .screen import close_panel, done, panel, plans, resend, show
+from .screen import close_panel, done, panel, plans, resend, show, temple
 from .treelog import tree_log
 
 

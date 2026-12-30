@@ -12,9 +12,9 @@ from datetime import timedelta, timezone
 
 from app import base
 from app.base import ToolError, dto
-from app.contracts import (SLOT_KO, CharacterSummary, Death, DeathcapConfig, IslePlans, NextSteps, OverlayCard, Panel, RunePrices, SlotCard, Tile, TreeMarks, Verdict, Wealth)
+from app.contracts import (SLOT_KO, CharacterSummary, Death, DeathcapConfig, IslePlans, NextSteps, OverlayCard, Panel, RunePrices, SlotCard, TempleView, Tile, TreeMarks, Verdict, Wealth)
 from app.pc import link
-from app.pc.shapes import (OUT, ContentFile, IsleFile, JudgeLink, JudgeView, OverlayFile, OverlaySlot, PaperSlot, RequestDone, WealthRow, WealthView, WindowHeader, WindowView)
+from app.pc.shapes import (OUT, ContentFile, IsleFile, JudgeLink, JudgeView, OverlayFile, OverlaySlot, PaperSlot, RequestDone, TempleFile, WealthRow, WealthView, WindowHeader, WindowView)
 
 KST = timezone(timedelta(hours=9))
 SLOTS = ("weapon1", "helmet", "amulet", "weapon2", "ring1", "body", "ring2", "gloves", "belt", "boots", "flask1", "flask2", "charm1", "charm2", "charm3")
@@ -25,7 +25,7 @@ DONE_KEEP = 20
 WINDOW_WAIT = 2.0       # 창은 잦아서 이만큼 모아 한 번에 보낸다
 DOWN_SEC = 60           # 끊긴 것을 안 지 이만큼이 안 됐으면 보내 보지 않는다
 IMAGE_MAX, IMAGE_SIDE = 300 * 1024, 2400
-SAVED = {"tree_overlay.json": TreeMarks, "wealth.json": WealthView, "deathcap.json": DeathcapConfig, "isle.json": IsleFile}      # 통째로 받은 것. screen/에 그대로 둔다
+SAVED = {"tree_overlay.json": TreeMarks, "wealth.json": WealthView, "deathcap.json": DeathcapConfig, "isle.json": IsleFile, "temple.json": TempleFile}      # 통째로 받은 것. screen/에 그대로 둔다
 KEY_SKIP = ("id", "ts")
 
 
@@ -382,3 +382,9 @@ def plans(plans: IslePlans) -> bool:
     """지도 엔진에 넘길 배치. 앞에 보낸 것과 같아도 참이고, 못 보냈을 때만 거짓"""
     base.write(base.var("screen", "isle.json"), dto.dump(IsleFile(1, plans.id, dto.dump(plans))))
     return _send("isle.json") is not None
+
+
+def temple(pic: str, view: TempleView | None, say: str | None) -> bool:
+    """사원 콘솔 그림 하나의 답. 둘 다 None이면 창은 셈하는 중이라는 말만 지우고 앞의 표시를 그대로 둔다. 못 보냈을 때만 거짓"""
+    base.write(base.var("screen", "temple.json"), dto.dump(TempleFile(1, str(int(time.time() * 1000)), base.now(), pic, view, say and say[:LINE_MAX])))
+    return _send("temple.json") is not None

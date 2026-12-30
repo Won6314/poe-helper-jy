@@ -609,6 +609,7 @@ $HwSwitch = @(
   @{ id = 'judge'; name = '아이템 복사 판정'; text = '복사하면 시세와 끼울지를 보여 줍니다.' }
   @{ id = 'info'; name = '짧은 알림'; text = '처리 결과를 20초쯤 띄웁니다.' }
   @{ id = 'stash'; name = '창고 재산'; text = '창고 화면을 찍어 복사하면 재산을 셉니다.' }
+  @{ id = 'temple'; name = '사원 배치'; text = '사원 콘솔을 찍어 복사하면 카드 놓을 자리를 보여 줍니다.' }
   @{ id = 'timer'; name = '완벽한 타격 타이머' }
   @{ id = 'sound'; name = '타이머 소리'; under = $true }
   @{ id = 'deathcap'; name = '사망 화면 캡처' })
@@ -1064,8 +1065,7 @@ public unsafe class P2Eye {
 }
 '@
 $CtList = @(
-  @{ id = 'expedition'; name = '대탐험'; text = '지도를 읽고 폭약 놓을 자리를 번호로 보여 줍니다.'; engine = $true }      # engine: isle.ps1 reads the map, so the eye here stays shut
-  @{ id = 'temple'; name = '바알 사원'; text = '카드 놓을 자리 추천'; soon = $true })      # soon: shown, cannot be started
+  @{ id = 'expedition'; name = '대탐험'; text = '지도를 읽고 폭약 놓을 자리를 번호로 보여 줍니다.'; engine = $true })      # engine: isle.ps1 reads the map, so the eye here stays shut
 $CT = @{ run = $null; closed = $null; id = $null; data = $null; sent = $null; note = ''; fold = $false; pick = $null; picked = $null
          mtime = [DateTime]::MinValue; rect = $null; gamePid = [uint32]0; k = 1.0; spin = $null; pickTb = $null; turn = 0; boxes = @()
          eye = $null; markSig = $null; eyeSig = ''; lastEye = $null

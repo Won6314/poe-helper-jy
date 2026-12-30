@@ -2,8 +2,9 @@
 
 python -m app.pc.check          확인. 만든 파일은 helper-autosave/pc-check/pc에 남는다
 python -m app.pc.check write    windows/dto.ps1을 다시 뽑는다
-python -m app.pc.check title    windows/stash-title.json을 창고 견본에서 다시 뽑는다
-python -m app.pc.check stash <그림 …>    그림들이 창고 화면으로 갈리는지 게임 PC의 코드로 본다
+python -m app.pc.check title    windows의 stash-title.json과 temple-title.json을 견본에서 다시 뽑는다
+python -m app.pc.check stash <그림 …>    그림들이 창고나 사원 콘솔로 갈리는지 게임 PC의 코드로 본다
+python -m app.pc.check temple <그림 …>   사원 콘솔 그림 위에 표시를 그려 본다. 그린 것은 helper-autosave/pc-check에 남는다
 python -m app.pc.check real <numba가 든 python> <대탐험 녹화>    진짜 지도 엔진을 isle.ps1로 켜고 묻고 끝낸다(1~3분)"""
 from __future__ import annotations
 import base64
@@ -30,6 +31,7 @@ DTO_PS1 = os.path.join(link.WIN, "dto.ps1")
 FIRST = ("CharacterSummary", "OverlayCard", "Verdict", "Wealth", "TreeMarks", "DeathcapConfig")      # 두 프로세스가 나눠 부르는 것. OverlayCard와 Verdict는 같은 칸이라 한쪽에서 차례로
 SECOND = ("NextSteps", "SlotCard", "RunePrices")
 RUN = "1798356717114"
+TEMPLE_PIC = "20261231-010000-000-temple.png"
 EXTRA = "내가 낄 제작: " + " → ".join(["완벽한 제왕의 오브 + 갑충석의 징조"] * 4) + " · 잘 풀리면 지금 낀 것보다 +12.3%"      # 90자를 넘어도 끝까지 보여야 한다
 
 
@@ -62,34 +64,37 @@ def send(who: str) -> None:
     if who == "1":
         screen.panel(RUN, demo.stage("벽"), None)
         screen.plans(sample("IslePlans"))
+        screen.temple(TEMPLE_PIC, sample("TempleView"), None)
 
 
 def _python(env: dict[str, str], *args: str) -> subprocess.Popen:
     return subprocess.Popen([sys.executable, "-m", "app.pc.check", *args], cwd=base.ROOT, env={**os.environ, **env}, stderr=subprocess.PIPE, text=True)
 
 
-# ---- 창고 화면 가르기. 셈은 게임 PC의 코드(helper.ps1의 P2Stash)가 하고 여기서는 견본의 화소만 넘긴다 ----
+# ---- 창고와 사원 콘솔 화면 가르기. 셈은 게임 PC의 코드(helper.ps1의 P2Stash)가 하고 여기서는 견본의 화소만 넘긴다 ----
 
 SAMPLES = os.path.join(os.path.dirname(HERE), "samples")
 STASH = os.path.join(SAMPLES, "stash", "오브-1920.png")
-STASH_PARTS = ((300, 60, 66, 24, 2, 0.85), (130, 8, 410, 84, 6, 0.85))      # 제목 글자, 제목 판과 둘레 장식: 1920x1080에서의 x, y, 너비, 높이, 네모의 크기, 넘어야 할 닮음
+PARTS = {"stash-title.json": (STASH, ((300, 60, 66, 24, 2, 0.85), (130, 8, 410, 84, 6, 0.85))),
+         "temple-title.json": (os.path.join(SAMPLES, "e2e", "shot-01.png"), ((920, 20, 80, 24, 2, 0.85), (636, 0, 648, 54, 6, 0.85)))}      # 견본과, 거기서 볼 자리(제목 글자, 제목 판과 둘레 장식: 1920x1080에서의 x, y, 너비, 높이, 네모의 크기, 넘어야 할 닮음)
 TOP = 100      # 1080에서 이만큼 위쪽만 넘긴다
 
 
 def write_title() -> None:
-    """견본에서 stash-title.json을 뽑는다: 네모마다의 밝기"""
+    """견본에서 stash-title.json과 temple-title.json을 뽑는다: 네모마다의 밝기"""
     import numpy as np
     from PIL import Image
-    a = np.asarray(Image.open(STASH).convert("RGB")) @ (0.25, 0.5, 0.25)
-    out = []
-    for x, y, w, h, step, least in STASH_PARTS:
-        px = a[y:y + h // step * step, x:x + w // step * step].reshape(h // step, step, w // step, step).mean((1, 3))
-        out.append({"x": x, "y": y, "w": w, "h": h, "step": step, "min": least, "px": base64.b64encode(px.round().astype("uint8").tobytes()).decode()})
-    base.write(os.path.join(link.WIN, device.STASH_TITLE), json.dumps(out, indent=1) + "\n")
+    for name, (path, parts) in PARTS.items():
+        a = np.asarray(Image.open(path).convert("RGB")) @ (0.25, 0.5, 0.25)
+        out = []
+        for x, y, w, h, step, least in parts:
+            px = a[y:y + h // step * step, x:x + w // step * step].reshape(h // step, step, w // step, step).mean((1, 3))
+            out.append({"x": x, "y": y, "w": w, "h": h, "step": step, "min": least, "px": base64.b64encode(px.round().astype("uint8").tobytes()).decode()})
+        base.write(os.path.join(link.WIN, name), json.dumps(out, indent=1) + "\n")
 
 
 def _pictures() -> dict:
-    """이름 → 그림. 창고로 시작하는 것만 지나가야 한다. 견본이 없는 저장소에서는 비어 있다"""
+    """이름 → 그림. 창고로 시작하는 것은 창고, 사원으로 시작하는 것은 사원 콘솔이어야 하고 나머지는 어느 것도 아니다. 견본이 없는 저장소에서는 비어 있다"""
     from PIL import Image
     if not os.path.exists(STASH):
         return {}
@@ -99,7 +104,11 @@ def _pictures() -> dict:
     out = {"창고": im, "창고 어둡게": im.point(lambda v: int(v * 0.6)), **{f"창고 {h}": im.resize((h * 16 // 9, h), Image.LANCZOS) for h in (1440, 2160, 900)},
            "소지품창을 창고 자리에": moved(1255), "2픽셀 밀림": moved(2), "오른쪽의 창고": moved(-1255), "왼쪽을 가림": cover((0, 0, 664, 1080), (90, 80, 60)), "제목 글자만 가림": cover((290, 56, 376, 88), (170, 140, 70)),
            "검은 화면": Image.new("RGB", im.size), "4:3으로 자름": im.crop((0, 0, 1440, 1080)), "잘라 늘린 창고": im.crop((0, 0, 664, 760)).resize(im.size)}
-    return out | {os.path.basename(p): Image.open(p).convert("RGB") for p in sorted(glob.glob(os.path.join(SAMPLES, "e2e", "*.png")) + glob.glob(os.path.join(SAMPLES, "stash", "*.png"))) if p != STASH}
+    shots = {f"사원 {os.path.basename(p)}": Image.open(p).convert("RGB") for p in sorted(glob.glob(os.path.join(SAMPLES, "e2e", "*.png")))}
+    im = next(iter(shots.values()))
+    out |= shots | {"사원 어둡게": im.point(lambda v: int(v * 0.6)), **{f"사원 {h}": im.resize((h * 16 // 9, h), Image.LANCZOS) for h in (1440, 2160, 900)}, "제목 글자만 가린 콘솔": cover((916, 18, 1002, 46), (170, 140, 70)),
+                    "콘솔의 제목이 없음": cover((620, 0, 1300, 60), (12, 12, 12)), "옆으로 밀린 콘솔": moved(300)}
+    return out | {os.path.basename(p): Image.open(p).convert("RGB") for p in sorted(glob.glob(os.path.join(SAMPLES, "stash", "*.png"))) if p != STASH}
 
 
 def _hand_over(pics: dict, folder: str) -> None:
@@ -157,7 +166,7 @@ def reading(pc: str) -> list[str]:
         p.kill()
         p.wait()
     bad = [] if [(m.f, m.ts, m.t) for m in got] == [("stash", "2026-12-29T23:16:00+09:00", "20261229-231600-123.png")] else [f"stash 줄 읽기: {got}, {p.stderr.read()[-300:]}"]
-    for name in ("../20261229-231600-123.png", "20261229-231600-123.png\n", "a.png", "20261229-231600-123.png'; x", "20261229-231600-123.jpg"):
+    for name in ("../20261229-231600-123.png", "20261229-231600-123.png\n", "a.png", "20261229-231600-123.png'; x", "20261229-231600-123.jpg", "20261229-231600-123-x.png"):
         try:
             device.fetch_stash(name)
             bad.append(f"이상한 이름을 가져온다: {name!r}")
@@ -165,6 +174,51 @@ def reading(pc: str) -> list[str]:
             if e.code != "bad_input":
                 bad.append(f"이상한 이름 {name!r}: {e.code}")
     return bad
+
+
+def _temple(t: dict) -> list[str]:
+    """사원 콘솔: 복사부터 닫힐 때까지(check.ps1의 'temple')"""
+    v, bad = sample("TempleView"), []
+    body = " / ".join([*(m.text or str(m.n) for m in v.marks), v.title, *v.lines])
+    waits, reads = "보임|사원 배치 / 셈하는 중", "보임|" + body
+    hope = {"hidden": 0x11, "off": [0, False], "wait": waits, "notes": False, "name": True, "other": waits, "view": reads, "marks": len(v.marks) + 1, "again": reads + " / 새 그림을 셈하는 중", "held": reads,
+            "pointer": [False, True], "behind": [False, True, True], "hideall": [False, True], "say": "보임|사원 배치 / 사원: 판이 가려졌다. 커서와 설명 창을 치운다", "closed": [False, "title"], "late": "숨음|", "same": True,
+            "switch": [False, "switch"], "err": None}
+    for k, x in hope.items():
+        if t.get(k) != x:
+            bad.append(f"사원 표시 {k}: {t.get(k)}, 바란 것 {x}")
+    return bad
+
+
+def draw_temple(path: str) -> str:
+    """콘솔 그림 위에 표시를 창과 같은 자리와 크기로 그려 본 것(글꼴은 다르다). -> 그림의 자리"""
+    from PIL import Image, ImageDraw, ImageFont
+    v = base.fresh("content", "temple_view", os.path.abspath(path), timeout_s=60)
+    im = Image.open(path).convert("RGB")
+    k = im.height / 1080
+    font = lambda n: ImageFont.truetype("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", round(n * k), index=1)
+    d, shade = ImageDraw.Draw(im, "RGBA"), (16, 18, 22, 205)
+    for m in v.marks:
+        x, y, color = (m.x or 0) * k, (m.y or 0) * k, m.color or "#ffe000"
+        if m.kind == "line":
+            pts = [(a * k, b * k) for a, b in m.points]
+            d.line(pts, shade, round(6 * k))
+            d.line(pts, color, round(3 * k))
+        elif m.kind == "num":
+            d.ellipse((x - 12 * k, y - 12 * k, x + 12 * k, y + 12 * k), color, shade, round(2 * k))
+            d.text((x, y), str(m.n), "black", font(13), "mm")
+        else:
+            w = d.textlength(m.text, font(13))
+            d.rounded_rectangle((x, y, x + w + 10 * k, y + 19 * k), 3 * k, shade)
+            d.text((x + 5 * k, y + 9 * k), m.text, color, font(13), "lm")
+    x, y, lines = v.at[0] * k, v.at[1] * k, (v.title, *v.lines)
+    wide = max(d.textlength(t, font(14)) for t in lines)
+    d.rounded_rectangle((x, y, x + wide + 22 * k, y + (12 + 20 * len(lines)) * k), 4 * k, shade)
+    for i, t in enumerate(lines):
+        d.text((x + 10 * k, y + (5 + 20 * i) * k), t, "white" if i else "#78beff", font(14))
+    to = base.var("pc-check", "temple-" + os.path.basename(path))
+    im.save(to)
+    return to
 
 
 def run(real: list[str] | None = None) -> tuple[list[str], dict]:
@@ -255,9 +309,10 @@ def run(real: list[str] | None = None) -> tuple[list[str], dict]:
     want(ps("$e=$null; [void][Management.Automation.Language.Parser]::ParseInput(@'\n" + device.load_ps("C:\\x", "x", 20) + "\n'@, [ref]$null, [ref]$e); ConvertTo-Json @($e | ForEach-Object { [string]$_ })") == [], "poe pc load의 글이 PowerShell이 아니다")
     # 창고 화면: 가르기, 게임이 꺼졌거나 스위치가 꺼졌을 때, 같은 그림, 최근 몇 개만
     for name, (ok, *score) in texts["pics"].items():
-        want(ok == name.startswith("창고"), f"창고 화면 가르기: {name} {ok} {score}")
+        want(ok == ("stash" if name.startswith("창고") else "temple" if name.startswith("사원") else None), f"창고와 사원 가르기: {name} {ok} {score}")
     if pics:
         want(texts["stash"] == {"off": 0, "closed": 0, "other": [1, 0], "kept": 1, "twice": 1, "files": 5, "err": None}, f"창고 화면 저장: {texts['stash']}")
+        bad += _temple(texts["temple"])
         with open(os.path.join(pc, "stash.jsonl"), encoding="utf-8") as f:
             names = [dto.load(StashLine, x).name for x in f]
         want(len(names) == 7 and all(device.STASH_FILE.fullmatch(n) for n in names) and sorted(os.listdir(os.path.join(pc, "stash"))) == names[-5:], f"stash.jsonl: {names}")
@@ -273,7 +328,7 @@ def run(real: list[str] | None = None) -> tuple[list[str], dict]:
     want(all(m.run == RUN for m in press if isinstance(m, PanelPress)), "단추의 창 번호")
     want(press[-1].isle == sample("IsleAsk"), "지도 엔진의 청이 달라졌다")
     with open(os.path.join(pc, "overlay.state.json"), encoding="utf-8") as f:
-        want(set(dto.load(PcStateFile, f.read()).switches) == {"tree", "judge", "info", "stash", "deathcap", "timer", "sound"}, "스위치 일곱")
+        want(set(dto.load(PcStateFile, f.read()).switches) == {"tree", "judge", "info", "stash", "temple", "deathcap", "timer", "sound"}, "스위치 여덟")
     return bad, texts
 
 
@@ -292,6 +347,8 @@ if __name__ == "__main__":
     elif what[0] == "stash":
         for name, row in stash_scores(what[1:]).items():
             print(*row, name)
+    elif what[0] == "temple":
+        print(*map(draw_temple, what[1:]), sep="\n")
     elif what[0] == "send":
         send(what[1])
     else:

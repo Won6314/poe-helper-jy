@@ -23,7 +23,7 @@ namespace System.Windows {
   public class Point { public double X, Y; public Point(double x, double y) { X = x; Y = y; } }
   public class El {
     public object Margin, Padding, Background, Foreground, BorderBrush, BorderThickness, CornerRadius, FontSize, FontWeight, FontFamily, TextWrapping, MaxWidth, TextTrimming, TextAlignment, HorizontalAlignment, VerticalAlignment,
-      Tag, Cursor, ToolTip, Focusable, IsEnabled = true, Width, Height, Opacity, Orientation, Visibility, Fill, Stroke, StrokeThickness, StrokeLineJoin, StrokeStartLineCap, StrokeEndLineCap, Stretch, Source, IsHitTestVisible, LayoutTransform, Left, Top;
+      Tag, Cursor, ToolTip, Focusable, IsEnabled = true, Width, Height, Opacity, Orientation, Visibility, Fill, Stroke, StrokeThickness, StrokeLineJoin, StrokeStartLineCap, StrokeEndLineCap, Stretch, Source, IsHitTestVisible, LayoutTransform, RenderTransform, Left, Top;
     public Dictionary<string, object> Resources = new Dictionary<string, object>(); public Size DesiredSize = new Size(20, 20); public double ActualWidth = 272, ActualHeight = 200;
     public event EventHandler Click, MouseLeftButtonUp, MouseLeftButtonDown; public void Press() { if (Click != null) Click(this, null); if (MouseLeftButtonDown != null) MouseLeftButtonDown(this, null); if (MouseLeftButtonUp != null) MouseLeftButtonUp(this, null); }
     public void Measure(object s) { } public void UpdateLayout() { } public void ReleaseMouseCapture() { }
@@ -59,7 +59,8 @@ public class FakeTimer { public bool On; public void Start() { On = true; } publ
 namespace System.Windows.Media.Imaging { public class BitmapImage { public object CacheOption, StreamSource; public void BeginInit() { } public void EndInit() { } } }
 public class P2Eye { public bool Open, Hide, Found; public object Icons, Shift, Under, Shown; public int Frames; public void Forget() { } public void Place(int x, int y, int h) { } public void AddIcon(string n, byte[] b) { Icons = n; } public void Undab(int i) { }
   public void Marks(string[] n, double[] x, double[] y, byte[] p, int w, int h, int a, int b) { } }
-public static class P2Win { public static int Ex = 0x20; public static int GetWindowLong(IntPtr h, int i) { return Ex; } public static int SetWindowLong(IntPtr h, int i, int v) { Ex = v; return 0; } public static bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int c, int d, uint f) { return true; }
+public static class P2Win { public static uint Hidden; public static int Front = 1; public static bool SetWindowDisplayAffinity(IntPtr h, uint how) { Hidden = how; return true; } public static IntPtr Fg() { return new IntPtr(Front); } public static uint PidOf(IntPtr h) { return (uint)System.Environment.ProcessId; } public static int[] Rect(IntPtr h) { return new[] { 0, 0, 1920, 1080 }; }
+  public static int Ex = 0x20; public static int GetWindowLong(IntPtr h, int i) { return Ex; } public static int SetWindowLong(IntPtr h, int i, int v) { Ex = v; return 0; } public static bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int c, int d, uint f) { return true; }
 SIM
 }
 '@.Replace('SIM', $sim))
@@ -84,18 +85,19 @@ public class FakeDeath : P2Death { public bool Away; public FakeDeath(string dir
 '@)
 
 # 창고 화면을 가르는 C#도 그대로 돌린다. 클립보드를 여는 것과 PNG로 쓰는 것만 바꾼다
-$cs = @([regex]::Matches([IO.File]::ReadAllText((Join-Path $Src 'helper.ps1')), "(?s)-TypeDefinition @'\r?\n(.*?)\r?\n'@") | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -match 'public class P2Stash ' })[0] -replace '(?s)  protected virtual P2Pic Grab\(\).*?\n  \}\r?\n', "  protected virtual P2Pic Grab() { return null; }`n" -replace 'using System.Windows.Forms;', '' -replace 't\.SetApartmentState\(ApartmentState\.STA\); ', ''
+$cs = @([regex]::Matches([IO.File]::ReadAllText((Join-Path $Src 'helper.ps1')), "(?s)-TypeDefinition @'\r?\n(.*?)\r?\n'@") | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -match 'public class P2Stash ' })[0] -replace '(?s)  protected virtual P2Pic Grab\(\).*?\n  \}\r?\n', "  protected virtual P2Pic Grab() { return null; }`n" -replace '(?s)  protected virtual int\[\] Screen\(.*?\n  \}\r?\n', "  protected virtual int[] Screen(int x, int y, int w, int h) { return null; }`n" -replace 'using System.Windows.Forms;', '' -replace 't\.SetApartmentState\(ApartmentState\.STA\); ', ''
 Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Private.Windows.Core, System.Collections, System.Collections.Concurrent, System.Diagnostics.Process, System.ComponentModel.Primitives, System.Runtime.InteropServices, System.Threading, System.Threading.Thread -IgnoreWarnings -WarningAction SilentlyContinue -CompilerOptions '-langversion:5' -TypeDefinition ($cs + @'
 
-public class FakeStash : P2Stash { public P2Pic Pic; public bool Game = true; public int Opened, Locked; public FakeStash(string dir) : base("game", dir) { }
+public class FakeStash : P2Stash { public P2Pic Pic, Live2; public bool Game = true; public int Opened, Locked; public FakeStash(string dir) : base("game", dir) { }
   protected override bool There() { return Pic != null; } protected override bool Up() { return Game; }
+  protected override int[] Screen(int x, int y, int w, int h) { var a = new int[w * h]; if (Live2 != null) for (int v = 0; v < h; v++) for (int u = 0; u < w; u++) a[v * w + u] = Live2.Px[(y + v) * Live2.W + x + u]; return a; }
   protected override P2Pic Grab() { Opened++; if (Locked-- > 0) throw new ExternalException("busy"); return Pic; }
   protected override void Save(P2Pic p, string path) { File.WriteAllText(path, p.W + "x" + p.H); } }
 '@)
 
 $Dir = $Work; $utf8 = New-Object System.Text.UTF8Encoding $false
 . (Join-Path $Src 'dto.ps1'); . (Join-Path $Src 'wire.ps1')
-$P = @{ settings = "$Dir/settings.json"; overlay = "$Dir/overlay.json"; state = "$Dir/overlay.state.json"; debug = "$Dir/helper.debug.json"; dc = "$Dir/deathcap.json"; dcDir = "$Dir/deathcap"; dcIndex = "$Dir/deathcap/index.jsonl"; stash = "$Dir/stash.jsonl"; stashDir = "$Dir/stash"; stashTitle = (Join-Path $Src 'stash-title.json') }
+$P = @{ settings = "$Dir/settings.json"; overlay = "$Dir/overlay.json"; state = "$Dir/overlay.state.json"; debug = "$Dir/helper.debug.json"; dc = "$Dir/deathcap.json"; dcDir = "$Dir/deathcap"; dcIndex = "$Dir/deathcap/index.jsonl"; stash = "$Dir/stash.jsonl"; stashDir = "$Dir/stash"; stashTitle = (Join-Path $Src 'stash-title.json'); templeTitle = (Join-Path $Src 'temple-title.json'); temple = "$Dir/temple.json" }
 foreach ($s in $ast['helper.ps1'].EndBlock.Statements) {      # 함수와, 화면이 없어도 되는 값
   if ($s -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $s.Extent.Text -match '^\$(G|S|SW|MoveHome|OCR|DC|STASH|SlotOrder|Colors|GameProcess|ClipMaxBytes) = ') { . ([scriptblock]::Create($s.Extent.Text)) }
 }
@@ -104,6 +106,7 @@ $PST = @{ cfg = @{ enabled = $true; sound = $false } }
 foreach ($st in $ast['marketwin.ps1'].EndBlock.Statements) {
   if ($st -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $st.Extent.Text -match '^\$(M[Ww]\w*|Hw\w+|CT|Ct(List|Path|Icons|C|Tone)) = ') { . ([scriptblock]::Create($st.Extent.Text)) }
 }
+foreach ($st in $ast['temple.ps1'].EndBlock.Statements) { . ([scriptblock]::Create($st.Extent.Text)) }
 foreach ($st in $ast['isle.ps1'].EndBlock.Statements) {
   if ($st -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $st.Extent.Text -match '^\$ISLE = ') { . ([scriptblock]::Create($st.Extent.Text)) }
 }
@@ -121,12 +124,12 @@ function Stash-Pic($row) {
 }
 $STASH.eye = New-Object FakeStash $P.stashDir; Stash-Init
 $rows = @([IO.File]::ReadAllText("$Dir/shots/pics.json") | ConvertFrom-Json); $texts.pics = [ordered]@{}
-foreach ($row in $rows) { $ok = $STASH.eye.Fits((Stash-Pic $row)); $texts.pics[$row.name] = @($ok) + @((Stash-State).score) }
+foreach ($row in $rows) { $ok = $STASH.eye.Kind((Stash-Pic $row)); $texts.pics[$row.name] = @($ok) + @((Stash-State).score) }
 if ($Pics) { $texts.pics | ConvertTo-Json -Compress; exit 0 }
 if ($rows.Count) { Try-It 'stash' {      # 클립보드에 들어온 그림: 스위치와 게임, 다른 그림, 잠긴 클립보드, 같은 그림, 최근 몇 개
   $e = $STASH.eye; $e.Pic = Stash-Pic $rows[0]; $r = $texts.stash = [ordered]@{}
   $copy = { param($ms = 150) $clip.Q.Enqueue(0); Clip-Tick; Start-Sleep -Milliseconds $ms; Stash-Tick }
-  $SW.stash = $false; & $copy; $r.off = $e.Opened; $SW.stash = $true; $e.Game = $false; & $copy; $r.closed = $e.Opened; $e.Game = $true
+  $SW.stash = $SW.temple = $false; & $copy; $r.off = $e.Opened; $SW.stash = $true; $e.Game = $false; & $copy; $r.closed = $e.Opened; $e.Game = $true
   $good = $e.Pic; $e.Pic = Stash-Pic @($rows | Where-Object { $_.name -eq '소지품창을 창고 자리에' })[0]; & $copy; $r.other = @($e.Seen, $e.Kept)
   $e.Pic = $good; $e.Locked = 2; & $copy 600; $r.kept = $e.Kept; & $copy; $r.twice = $e.Kept
   for ($i = 1; $i -le 6; $i++) { $good.Px[0] = $i; & $copy }
@@ -134,7 +137,7 @@ if ($rows.Count) { Try-It 'stash' {      # 클립보드에 들어온 그림: 스
 } }
 
 # 읽기: 파일 모두
-foreach ($x in @(@('isle.json', 'IsleFile'),@('overlay.json', 'OverlayFile'), @('market.json', 'WindowView'), @('wealth.json', 'WealthView'), @('content.json', 'ContentFile'), @('tree_overlay.json', 'TreeMarks'), @('deathcap.json', 'DeathcapConfig'))) {
+foreach ($x in @(@('isle.json', 'IsleFile'), @('temple.json', 'TempleFile'),@('overlay.json', 'OverlayFile'), @('market.json', 'WindowView'), @('wealth.json', 'WealthView'), @('content.json', 'ContentFile'), @('tree_overlay.json', 'TreeMarks'), @('deathcap.json', 'DeathcapConfig'))) {
   Try-It $x[0] { if (-not (Wire-Read $x[1] "$Dir/$($x[0])")) { throw $G.lastError } }
 }
 Try-It 'overlay' { $G.treeOpen = $true; Overlay-Tick; $texts.overlay = @(Words $stack)
@@ -259,5 +262,28 @@ Try-It 'old' {      # 판이 다른 파일: 까닭을 말하고 앞의 것을 �
   $texts.old = @(Words $MW.tabs.home.body)[0]; if ($MW.data.id -ne $keep) { throw 'an old file was taken' }
   $texts.why = $G.lastError; $G.lastError = $null; Remove-Item -LiteralPath $MwPath.market
 }
+if ($rows.Count) { Try-It 'temple' {      # 사원 콘솔: 복사 → 셈하는 중 → 답 → 집은 채의 답 → 못 읽음, 제목이 가렸다 돌아옴, 게임이 뒤로 감, 닫힌 뒤의 답, 스위치
+  function CT-Window($title, $ex) { return @((New-Object System.Windows.Window), [IntPtr]9) }
+  $r = $texts.temple = [ordered]@{}; $keepStash = $STASH.eye, $P.stash; $P.stash = "$Dir/stash2.jsonl"; $GameProcess = (Get-Process -Id $PID).ProcessName
+  $e = $STASH.eye = New-Object FakeStash "$Dir/stash2"; Stash-Init; Temple-Init; $G.templeUp = $true; $r.hidden = [P2Win]::Hidden
+  $good = Stash-Pic @($rows | Where-Object { $_.name -like '사원 shot-01*' })[0]; $none = Stash-Pic @($rows | Where-Object { $_.name -eq '검은 화면' })[0]
+  $copy = { $clip.Q.Enqueue(0); Clip-Tick; Start-Sleep -Milliseconds 250; Stash-Tick }
+  $view = ([IO.File]::ReadAllText("$Dir/temple.json") | ConvertFrom-Json).view; $script:n = 0
+  $answer = { param($pic, $v, $say) [IO.File]::WriteAllText($P.temple, ([ordered]@{ v = 1; id = '1'; ts = 'x'; pic = $pic; view = $v; say = $say } | ConvertTo-Json -Depth 6 -Compress)); [IO.File]::SetLastWriteTimeUtc($P.temple, [DateTime]::UtcNow.AddSeconds(++$script:n)) }
+  $look = { '{0}|{1}' -f $(if ($TCON.layer.IsVisible) { '보임' } else { '숨음' }), ((Words $TCON.canvas) -join ' / ') }
+  $SW.temple = $false; $SW.stash = $true; $e.Pic = $good; & $copy; $r.off = @($e.Kept, $G.temple); $SW.temple = $true
+  $e.Live2 = $good; & $copy; Temple-Tick; $r.wait = & $look; $r.notes = $win.IsVisible; $one = $TCON.pics[-1]; $r.name = $one -like '*-temple.png'
+  & $answer '20261231-010000-000-temple.png' $view $null; Temple-Tick; $r.other = & $look
+  & $answer $one $view $null; Temple-Tick; $r.view = & $look; $r.marks = $TCON.canvas.Children.Count
+  $good.Px[0] = 1; & $copy; $two = $TCON.pics[-1]; Temple-Tick; $r.again = & $look; & $answer $two $null $null; Temple-Tick; $r.held = & $look
+  $e.Live2 = $none; Temple-Tick; $r.pointer = @($TCON.layer.IsVisible); $e.Live2 = $good; Temple-Tick; $r.pointer += $TCON.layer.IsVisible
+  [P2Win]::Front = 0; for ($i = 0; $i -lt 9; $i++) { Temple-Tick }; $r.behind = @($TCON.layer.IsVisible, $G.temple); [P2Win]::Front = 1; Temple-Tick; $r.behind += $TCON.layer.IsVisible
+  Hide-All $true; Temple-Tick; $r.hideall = @($TCON.layer.IsVisible); Hide-All $false; Temple-Tick; $r.hideall += $TCON.layer.IsVisible
+  $good.Px[0] = 2; & $copy; & $answer $TCON.pics[-1] $null '사원: 판이 가려졌다. 커서와 설명 창을 치운다'; Temple-Tick; $r.say = & $look; $r.state = Temple-State
+  $good.Px[0] = 3; & $copy; $late = $TCON.pics[-1]; $e.Live2 = $none; for ($i = 0; $i -lt 5; $i++) { Temple-Tick }; $r.closed = @($G.temple, $TCON.closed)
+  & $answer $late $view $null; Temple-Tick; $e.Live2 = $good; Temple-Tick; $r.late = & $look; & $copy; $r.same = $G.temple      # 닫혔다 열리면 같은 그림도 새것이다
+  $SW.temple = $false; Temple-Tick; $r.switch = @($G.temple, $TCON.closed); $SW.temple = $true; $r.err = $e.Error
+  $STASH.eye, $P.stash = $keepStash; $G.templeUp = $false; Remove-Item -Recurse -LiteralPath "$Dir/stash2", "$Dir/stash2.jsonl"
+} }
 Try-It 'state' { Write-State }
 @{ errors = @($errors); texts = $texts; last_error = $G.lastError } | ConvertTo-Json -Compress -Depth 5

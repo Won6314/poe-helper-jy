@@ -22,6 +22,7 @@ from app import contracts as C
 from .fakes import Fakes, blank, clip_text
 from .judging import Judging
 
+TEMPLES = ("seen-temple.png", "held-temple.png", "hidden-temple.png")      # 다 보이는 콘솔, 카드를 집은 채, 가려진 판
 LOG = pathlib.Path(__file__).parent.parent / "live/sample-log.txt"
 UNIQUE = "고유/목걸이"
 E2E = LOG.parent.parent / "samples/e2e"
@@ -34,10 +35,11 @@ NEED = {
     "사망": {"live"}, "사망 화면": {"live"}, "사망 캡처 설정": {"live"}, "룬 값": {"ninja", "content"}, "작은 창": {"content"}, "막힌 창": set(),
     "다시 재기": {"value"}, "판 것": {"ledger"}, "필터 새 판": {"filter"}, "지우기 pc": set(), "다시 보내기": set(),
     "창고 재산": {"wealth"}, "막힌 창고": set(), "새 시세의 재산": {"ninja", "wealth"},
+    "사원 표시": {"content"}, "막힌 사원": set(),
     "제작 데우기": {"character", "value", "craft"}, "폭약 자리": {"content"}, "막힌 폭약 자리": set(),
 }
 
-CALLS = {"judge.craft", "filter.install", "tree.next", "tree.marks", "craft.slot_card", "live.note_death", "pc.fetch_deaths", "value.retrain", "ledger.sync_sales", "judge.clean", "content.step", "wealth.total"}
+CALLS = {"judge.craft", "pc.temple", "filter.install", "tree.next", "tree.marks", "craft.slot_card", "live.note_death", "pc.fetch_deaths", "value.retrain", "ledger.sync_sales", "judge.clean", "content.step", "wealth.total"}
 
 
 def log_messages() -> list[C.PcMessage]:
@@ -75,6 +77,8 @@ def got(f: Fakes) -> set[str]:
             "지우기 pc": "pc.clean" in f.did, "다시 보내기": "pc.resend" in f.did, "제작 데우기": "craft.solve" in f.did,
             "창고 재산": "오브 12 div" in text and any(isinstance(x, C.Wealth) and x.div == 12 for x in f.sent), "막힌 창고": ("재산 못 셈" if f.broken == "wealth" else "모르는 탭이거나") in text,
             "새 시세의 재산": any(isinstance(x, C.Wealth) and x.div != 12 for x in f.sent),
+            "사원 표시": f.temples.get(TEMPLES[0], (None,))[0] is not None and len(f.temples) == len(TEMPLES),
+            "막힌 사원": f.broken != "content" or len(f.temples) == len(TEMPLES) and all(view is None and say for view, say in f.temples.values()),
             "폭약 자리": any(isinstance(x, C.IslePlans) and x.done == 100 and x.plans for x in f.sent),
             "막힌 폭약 자리": f.broken != "content" or any(isinstance(x, C.IslePlans) and x.error for x in f.sent)}
     return {k for k, v in seen.items() if v}
@@ -95,7 +99,7 @@ def saved(var: str) -> None:
 def play(real=(), broken: str | None = None, wait_s: float = 12, texts: tuple[str, ...] = (), then=None) -> tuple[Fakes, list[str]]:
     """한 번 돌리고 (가짜, 안 된 것). texts를 주면 그 복사 글들만 넣고, 다 끝나면 then(f, d)을 부른다."""
     talk = [blank(C.PcMessage, f="clip", ts=base.now(), t=t) for t in texts] if texts or then else [blank(C.PcMessage, f="hello"), blank(C.PcMessage, f="beat", game=True), *log_messages(), copied(UNIQUE),
-            press("start", "a"), press("press", "b"), blank(C.PcMessage, f="isle", isle=base.dto.sample("IsleAsk")), stash("orbs"), stash("other")]
+            press("start", "a"), press("press", "b"), blank(C.PcMessage, f="isle", isle=base.dto.sample("IsleAsk")), stash("orbs"), stash("other"), *map(stash, TEMPLES)]
     want = set() if texts or then else {k for k, need in NEED.items() if broken not in need}
     old = {k: os.environ.get(k) for k in ENV}
     with tempfile.TemporaryDirectory(prefix="poe-daemon-") as var, Fakes(talk, real, broken) as f:
@@ -283,6 +287,10 @@ def more(f: Fakes, d) -> list[str]:
     if "lines" not in ask("health", {}).get("ok", {}) or "error" not in ask("shell", {}):
         bad.append("소켓의 상태")
     bad += moving(f, d)
+    if "content" not in f.real and [f.temples[n] for n in TEMPLES[1:]] != [(None, None), (None, "사원: 판이 가려졌다")]:
+        bad.append(f"집은 채이거나 가려진 사원: {f.temples}")
+    if left := os.listdir(base.var("screen", "stash")):
+        bad.append(f"서버에 남은 그림: {left}")
     if "judge" in f.real:
         return bad
     n = f.did.count("filter.install")

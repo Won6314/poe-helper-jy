@@ -20,7 +20,7 @@ from app.pc import demo, link, screen, shapes
 from app.pc.link import WIN, q
 from app.pc.shapes import ContentFile, PcStateFile
 
-SCRIPTS = ("helper.ps1", "marketwin.ps1", "isle.ps1", "pstimer.ps1", "treeov.ps1", "dto.ps1", "wire.ps1")
+SCRIPTS = ("helper.ps1", "marketwin.ps1", "isle.ps1", "temple.ps1", "pstimer.ps1", "treeov.ps1", "dto.ps1", "wire.ps1")
 ISLE = ("isle_engine.py", "isle_edit.html")      # 대탐험의 지도 엔진과 편집 창. 탐험 담당이 만들고, windows/에 있으면 함께 놓는다
 PYTHON = r"C:\ProgramData\anaconda3\python.exe"      # isle.ps1의 $ISLE.python과 같다(확인이 본다)
 WARM_SEC = 180
@@ -29,8 +29,8 @@ SETTINGS = {"x": 18, "y": -320, "width": 520, "opacity": 0.3, "font_size": 16, "
             "market_url_prefix": "https://poe.kakaogames.com/trade2/search/poe2/"}
 TABS = {"컨텐츠": "home", "장비": "market", "최근 판정": "judge", "재산": "wealth"}
 DEATH_FILE = re.compile(r"\d{8}-\d{6}-(\d+\.png|(before|after)-\d+\.jpg)")
-STASH_FILE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}\.png")
-STASH_TITLE = "stash-title.json"      # 창고 화면을 알아보는 자료(windows/). check.py가 견본에서 뽑는다
+STASH_FILE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}(-temple)?\.png")
+TITLES = ("stash-title.json", "temple-title.json")      # 창고와 사원 콘솔을 알아보는 자료(windows/). check.py가 견본에서 뽑는다
 TRACE = "poe2-load"      # poe pc load가 켜는 추적의 이름
 
 
@@ -62,8 +62,9 @@ def package(icons: dict[str, str]) -> tuple[dict[str, bytes], str]:
             raw = f.read()
         out[n if n in mine else "dcomp_lib\\new\\" + n] = b"\xef\xbb\xbf" + raw.removeprefix(b"\xef\xbb\xbf") if n.endswith((".ps1", ".cs")) else raw
     out["content-icons.json"] = json.dumps(_icons(icons),ensure_ascii=False).encode()
-    with open(os.path.join(WIN, STASH_TITLE), "rb") as f:
-        out[STASH_TITLE] = f.read()
+    for n in TITLES:
+        with open(os.path.join(WIN, n), "rb") as f:
+            out[n] = f.read()
     h = hashlib.sha1()
     for n in sorted(out):
         h.update(n.encode() + b"\0" + out[n])
@@ -280,7 +281,7 @@ def put_filter(name: str, text: str) -> bool:
 
 
 def fetch_stash(name: str) -> str:
-    """게임 PC가 stash\\에 둔 창고 화면을 가져온 자리. 게임 PC의 것은 지운다. 지우기는 기다리지 않는다: 1초쯤 걸리고, 못 지워도 게임 PC가 최근 몇 개만 남긴다"""
+    """게임 PC가 stash\\에 둔 창고나 사원 콘솔의 화면을 가져온 자리. 게임 PC의 것은 지운다. 지우기는 기다리지 않는다: 1초쯤 걸리고, 못 지워도 게임 PC가 최근 몇 개만 남긴다"""
     if not STASH_FILE.fullmatch(name):
         raise ToolError("bad_input", f"창고 화면의 이름이 아니다: {name[:80]}")
     path, to = f"{link.conf()['dir']}\\stash\\{name}", base.var("screen", "stash", name)

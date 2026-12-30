@@ -8,10 +8,10 @@ os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
 from app.content.expedition import expedition  # noqa: E402
 from app.content.island import isle_ask, isle_plans, step  # noqa: E402
 from app.content.runes import rune_prices  # noqa: E402
-from app.content.temple import picture, temple  # noqa: E402
+from app.content.temple import picture, temple, temple_view  # noqa: E402
 from app.contracts import ToolStatus  # noqa: E402
 
-__all__ = ['check', 'expedition', 'health', 'isle_ask', 'isle_plans', 'rune_prices', 'step', 'temple']
+__all__ = ['check', 'expedition', 'health', 'isle_ask', 'isle_plans', 'rune_prices', 'step', 'temple', 'temple_view']
 
 
 def health() -> ToolStatus:

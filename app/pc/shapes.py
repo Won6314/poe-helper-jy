@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from app.contracts import (CardLine, DeathcapConfig, IsleAsk, Panel, PanelPress, Rarity, RunePrices, Slot, SlotCard, Tile, TreeMarks)
+from app.contracts import (CardLine, DeathcapConfig, IsleAsk, Panel, PanelPress, Rarity, RunePrices, Slot, SlotCard, TempleView, Tile, TreeMarks)
 
 
 # -------- 서버 → 게임 PC --------
@@ -106,6 +106,16 @@ class ContentFile:
     ack: str | None               # 마지막으로 처리한 PanelPress.id. 창은 '전송 중'을 푼다
     panel: Panel | None           # None = 창을 닫는다
 
+# → temple.json. 사원 콘솔을 찍은 그림 하나의 답
+@dataclass(frozen=True)
+class TempleFile:
+    v: int                        # 1
+    id: str
+    ts: str
+    pic: str                      # 어느 그림의 답인가(StashLine.name). 창은 콘솔이 그 뒤로 닫힌 적이 없을 때만 띄운다
+    view: TempleView | None
+    say: str | None               # 못 읽은 까닭. view와 say가 둘 다 None이면 카드를 집은 채 찍은 것이라 앞의 표시를 그대로 둔다
+
 # → isle.json. 지도 엔진에 넘길 배치
 @dataclass(frozen=True)
 class IsleFile:
@@ -123,7 +133,7 @@ class ClipLine:
     text: str
 
 @dataclass(frozen=True)
-class StashLine:                  # 클립보드에 들어온 창고 화면
+class StashLine:                  # 클립보드에 들어온 창고나 사원 콘솔의 화면
     ts: str                       # 복사한 때
     name: str                     # stash\ 아래의 그림 이름
 
@@ -144,5 +154,5 @@ class PcStateFile:
     last_error: str | None
 
 
-OUT = {"overlay.json": OverlayFile, "market.json": WindowView, "wealth.json": WealthView, "content.json": ContentFile, "isle.json": IsleFile, "tree_overlay.json": TreeMarks, "deathcap.json": DeathcapConfig}
+OUT = {"overlay.json": OverlayFile, "market.json": WindowView, "wealth.json": WealthView, "content.json": ContentFile, "isle.json": IsleFile, "temple.json": TempleFile, "tree_overlay.json": TreeMarks, "deathcap.json": DeathcapConfig}
 IN = {"clip.jsonl": ClipLine, "stash.jsonl": StashLine, "req.jsonl": PcRequest, "overlay.state.json": PcStateFile}
