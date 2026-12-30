@@ -10,12 +10,12 @@
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $c = @'
 cat docs/사용법.md
-./poe find --base "자수정 반지" --need "생명100"
 '@
 $b = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($c -replace "`r", "") + "`n"))
 wsl -d Ubuntu-24.04 -- bash -lc "cd ~/poe-helper-jy && echo $b | base64 -d | bash"
 ```
 
+- 다음부터는 `cat` 줄의 자리에 부를 명령을 적는다. 예: `./poe find --base "자수정 반지" --need "생명100"`.
 - 설명서의 `poe`는 모두 `./poe`로 이렇게 부른다. 설명서도 이렇게 읽는다.
 - 긴 글(PoB 코드)은 명령에 싣지 말고 윈도우의 파일에 적은 뒤 `/mnt/c/Users/<이름>/…`로 읽는다: `./poe open 첫캐릭 - < /mnt/c/…/code.txt`.
 - `wsl`이 거절되거나 깔린 우분투가 없다고 나오면, 네 샌드박스가 막은 것일 수 있다. 사용자의 허락을 받아 샌드박스 밖에서 다시 부른다.
