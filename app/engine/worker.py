@@ -6,9 +6,9 @@ import json
 import os
 import selectors
 import signal
-import socket
 import sys
 
+from app.base import host
 from app.engine import place
 
 IDLE = 600
@@ -153,34 +153,24 @@ def main(path):
     e = Engine()
     os.dup2(os.open(os.devnull, os.O_WRONLY), 1)      # PoB가 셈할 때마다 찍는 글은 버린다
     signal.signal(signal.SIGCHLD, signal.SIG_IGN)
-    s = socket.socket(socket.AF_UNIX)
-    tmp = f'{path}.{os.getpid()}'
-    s.bind(tmp)
-    os.chmod(tmp, 0o600)
-    s.listen(64)
-    os.rename(tmp, path)
+    s = host.Listener(path)
     s.settimeout(IDLE)
-    me = os.stat(path).st_ino
     try:
-        while os.stat(path).st_ino == me:
-            c, _ = s.accept()
+        while s.mine():
+            c = s.accept()
             if os.fork():
                 c.close()
                 continue
             try:
                 signal.signal(signal.SIGCHLD, signal.SIG_DFL)
-                s.close()
+                s.s.close()
                 c.settimeout(None)
                 answer(e, c)
             finally:
                 os._exit(0)
-    except (TimeoutError, FileNotFoundError):
+    except TimeoutError:
         pass
-    try:
-        if os.stat(path).st_ino == me:
-            os.unlink(path)
-    except FileNotFoundError:
-        pass
+    s.close()
 
 
 if __name__ == '__main__':

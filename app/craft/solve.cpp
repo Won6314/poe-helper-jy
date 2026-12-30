@@ -1,4 +1,6 @@
+#ifndef _WIN32
 #include <malloc.h>
+#endif
 #include "step.hpp"
 
 struct Component {
@@ -162,7 +164,9 @@ void execute(const char* data,const char* path,int mode){
         while(large<jobs.size()&&(jobs[large]->nodes.size()>20000||jobs.size()==1))jobs[large++]->run(mode==1);
         #pragma omp parallel for schedule(dynamic)
         for(size_t i=large;i<jobs.size();i++)jobs[i]->run(mode==1);
+#ifndef _WIN32
         malloc_trim(0);                               // each worker keeps what it freed otherwise
+#endif
         for(auto c:jobs)solved[level].push_back(&c->nodes);
     }
     for(auto& [l,c]:parts)for(uint32_t n=0;n<c.nodes.size();n++)if(auto s=c.nodes.scores(n))

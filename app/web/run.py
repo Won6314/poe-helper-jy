@@ -164,7 +164,7 @@ def _mounts(top, local):
     """[(이 컴퓨터의 자리, 도커 안의 자리, 읽기만)]. 쓰기로 붙이는 것은 베낀 자료, talk, 한도 기록뿐이다"""
     pob, tools = base.pob(), os.environ.get('POE_LUA_TOOLS') or base.home('pob-engine', 'lua-tools')
     if not os.path.exists(os.path.join(pob, 'v', 'bin', 'python')):
-        raise ToolError('not_set', f'PoB 엔진이 없다: {pob}', f'{base.home("setup.sh")}를 한 번 실행한다')
+        raise ToolError('not_set', f'PoB 엔진이 없다: {pob}', f'{base.home(base.host.SETUP)}를 한 번 실행한다')
     rows = [(os.path.join(top, 'app'), '/app/app', True), (os.path.join(top, 'settings'), '/app/helper/helper-settings', True),
             *((os.path.join(pob, x), f'/app/pob/{x}', True) for x in ('run', 'v', 'repo/.git/HEAD', 'tree_ids.json')),
             (os.path.join(top, 'data'), '/app/data', False), (os.path.join(top, 'talk'), '/app/talk', False), (_limit(), '/app/helper/helper-autosave/limit', False)]

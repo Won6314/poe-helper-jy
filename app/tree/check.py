@@ -5,10 +5,9 @@ from __future__ import annotations
 import copy
 import dataclasses
 import glob
-import multiprocessing as mp
 import os
 import random
-import resource
+
 import shutil
 import sys
 import time
@@ -115,7 +114,7 @@ def small(count, say=lambda *z: None):
     run = core.Run(TreeAsk(name=NAME, start="지금", level=character.get("지금").level, sets="all", lock=(), lock_all=False, ban=(), anoint=None, swap_only=True, keep_all=False, minutes=0, floor_from="now"), _rule())
     m = run.T.prune(run.T.now, True)
     search.prepare(run.T, run.B.table(m), m)
-    with mp.get_context("fork").Pool(min(search.CPU, count), maxtasksperchild=1) as p:      # 구역마다 새 프로세스: 줄어든 트리가 남지 않게
+    with base.host.crew(min(search.CPU, count), "app.tree.search", "G", maxtasksperchild=1) as p:      # 구역마다 새 프로세스: 줄어든 트리가 남지 않게
         rows = [r for r in p.imap(_small, range(count)) if r]
     hit = 0
     for n, trees, best, got in rows:
@@ -191,5 +190,4 @@ def check(count: int = 4, minutes: float = 0.0, say=lambda *z: None) -> ToolStat
 if __name__ == "__main__":
     t = time.monotonic()
     print(check(int(sys.argv[1]) if len(sys.argv) > 1 else 4, float(sys.argv[2]) if len(sys.argv) > 2 else 0.0, print))
-    gb = [resource.getrusage(w).ru_maxrss / 1e6 for w in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN)]
-    print(f"{time.monotonic() - t:.0f}초, 최대 메모리 나 {gb[0]:.2f}GB, 자식 하나 {gb[1]:.2f}GB")
+    print(f"{time.monotonic() - t:.0f}초")

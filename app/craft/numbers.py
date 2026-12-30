@@ -19,6 +19,7 @@ Record = namedtuple('Record', 'key goal action value probability cost example cu
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCES = ('solve.cpp', 'step.hpp', 'raise.hpp')
 FLAGS = ('-std=c++20', '-O3', '-march=native', '-Wall', '-Wextra', '-Werror', '-fPIC', '-shared', '-fopenmp')
+WIN = ('-march=x86-64-v3', '-static')     # 윈도우의 것은 다른 PC에서 지으므로 2013년 뒤의 CPU면 되는 명령까지만 쓰고, 딸린 DLL이 없게 한다
 THREADS = base.CPUS
 
 
@@ -136,16 +137,27 @@ def code_mark():
     return h.hexdigest()[:16]
 
 
+def build(out):
+    """푸는 프로그램을 짓는다"""
+    flags = [f for f in FLAGS if f not in ("-march=native", "-fPIC")] + [*WIN] if base.host.WINDOWS else FLAGS
+    got = subprocess.run(["g++", *flags, os.path.join(HERE, "solve.cpp"), "-o", out], capture_output=True, text=True)
+    if got.returncode:
+        raise RuntimeError(got.stderr[-2000:])
+
+
 @functools.cache
 def library():
-    so = base.var('craft', code_mark() + '.so')
-    if not os.path.exists(so):
-        tmp = f'{so}.{os.getpid()}.tmp'
-        got = subprocess.run(['g++', *FLAGS, os.path.join(HERE, 'solve.cpp'), '-o', tmp], capture_output=True, text=True)
-        if got.returncode:
-            raise RuntimeError(got.stderr[-2000:])
-        os.replace(tmp, so)
-    os.utime(so)
+    if base.host.WINDOWS:
+        so = os.path.join(HERE, f'solve-{code_mark()}.dll')      # 지어 둔 것을 설치할 때 받는다
+        if not os.path.exists(so):
+            raise base.ToolError('not_set', '제작 풀이 프로그램이 이 판의 것이 아니다', '설치를 다시 돌리면 받는다')
+    else:
+        so = base.var('craft', code_mark() + '.so')
+        if not os.path.exists(so):
+            tmp = f'{so}.{os.getpid()}.tmp'
+            build(tmp)
+            os.replace(tmp, so)
+        os.utime(so)
     lib = ctypes.CDLL(so)
     P, I, L, D, S = ctypes.c_void_p, ctypes.c_int, ctypes.c_longlong, ctypes.c_double, ctypes.c_char_p
     for name, back, *given in (
@@ -234,3 +246,10 @@ class Raiser:
         i, p = np.empty(self.n, np.int32), np.empty(self.n)
         n = _done(self._lib.raise_outcomes(self._h, goal, at, action, i.ctypes.data, p.ctypes.data, self.n))
         return i[:n].copy(), p[:n].copy()
+
+
+if __name__ == "__main__":      # python -m app.craft.numbers build: 윈도우에서 불러 쓸 DLL을 짓는다(.github/workflows)
+    import sys
+    if sys.argv[1:] == ["build"]:
+        build(os.path.join(HERE, f"solve-{code_mark()}.dll"))
+    print(library())

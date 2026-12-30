@@ -1,5 +1,4 @@
 """살 재료 훑기: 쌓인 매물마다 사서 올리면 얼마 남나. 모두 한 단계까지만 얕게 보고, 나은 것만 끝까지 편다."""
-import multiprocessing
 from dataclasses import replace
 
 from app import base, gamedata, market, value
@@ -62,7 +61,7 @@ def run(q: FindQuery, rows: list[Listing], rules, prices, budget, weights) -> tu
     if not _job['rows']:
         return [], [], 0
     numbers.library()                        # 갈라지기 전에 만들어 둔다
-    with multiprocessing.get_context('fork').Pool(min(PROCS, base.CPUS)) as pool:
+    with base.host.crew(min(PROCS, base.CPUS), __name__, '_job') as pool:
         shallow = pool.map(_one, [(i, SHALLOW) for i in range(len(_job['rows']))], chunksize=4)
         deep = set()
         for at in (1, 2):

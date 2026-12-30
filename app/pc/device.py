@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import sys
 import threading
 import urllib.request
 import zipfile
@@ -140,7 +141,7 @@ def _lost() -> list[str]:
 
 
 def fetch_libraries() -> str:
-    """없는 라이브러리를 NuGet에서 받는다(setup.sh). 받은 것이 정한 파일과 한 바이트라도 다르면 쓰지 않는다"""
+    """없는 라이브러리를 NuGet에서 받는다(setup.sh, setup.ps1). 받은 것이 정한 파일과 한 바이트라도 다르면 쓰지 않는다"""
     lost = _lost()
     os.makedirs(os.path.join(WIN, "dcomp_lib"), exist_ok=True)
     for name in lost:
@@ -150,7 +151,7 @@ def fetch_libraries() -> str:
             with urllib.request.urlopen(url, timeout=60) as r:
                 data = zipfile.ZipFile(io.BytesIO(r.read())).read(f"lib/{folder}/{name}.dll")
         except (OSError, KeyError, zipfile.BadZipFile) as e:
-            raise ToolError("outside", f"{name} {version}을 못 받았다: {e}", "잠시 뒤 ./setup.sh를 다시 돌린다") from None
+            raise ToolError("outside", f"{name} {version}을 못 받았다: {e}", f"잠시 뒤 {base.host.SETUP}을(를) 다시 돌린다") from None
         if hashlib.sha256(data).hexdigest() != want:
             raise ToolError("outside", f"{url}의 파일이 정한 것과 다르다. 쓰지 않았다")
         path = os.path.join(WIN, "dcomp_lib", name + ".dll")
@@ -163,7 +164,7 @@ def fetch_libraries() -> str:
 def _libraries(d: str) -> None:
     """트리 표시의 라이브러리와 타이머 소리. 게임 PC에 없는 것만 보낸다"""
     if lost := _lost():
-        raise ToolError("not_set", f"트리 표시의 라이브러리가 없다: {', '.join(lost)}", f"{base.home('setup.sh')}를 돌리면 받는다")
+        raise ToolError("not_set", f"트리 표시의 라이브러리가 없다: {', '.join(lost)}", f"{base.home(base.host.SETUP)}를 돌리면 받는다")
     mine = {f"{sub}\\{n}": os.path.join(WIN, sub, n) for sub in ("dcomp_lib", "sfx") if os.path.isdir(os.path.join(WIN, sub)) for n in os.listdir(os.path.join(WIN, sub))}      # 소리는 올린 저장소에 없다. 없으면 내장 소리로 돈다
     have = link.run_json(f"""
 $d={q(d)}; foreach ($n in 'dcomp_lib\\new','sfx') {{ New-Item -ItemType Directory -Force -Path "$d\\$n" | Out-Null }}
@@ -179,9 +180,13 @@ def install(icons: dict[str, str]) -> PcStatus:
     """icons: 대탐험 아이콘의 종류 → 견본 그림의 자리(ExpeditionRules.icons).
 모두 *.new로 올려 문법을 보고 트리 표시를 컴파일한 뒤에만 바꿔 넣는다. 그 전에 막히면 돌던 것은 그대로다. 앞의 판은 *.prev로 남는다"""
     pc = link.conf()
+    if link.raised("pc", "install"):
+        return status()
     d = pc["dir"]
     files, sha = package(icons)
     _libraries(d)
+    if link.here():      # 지도 엔진도 도우미의 파이썬으로 돈다(isle.ps1)
+        link.put(d + "\\python.txt", sys.executable.encode("utf-8"))
     for n, data in files.items():
         link.put(d + "\\" + (n + ".new" if n in programs() else n), data)
     names = ",".join(q(n) for n in programs())
@@ -245,7 +250,7 @@ try {{
 def _warm(d: str) -> str | None:
     """지도 엔진의 셈을 기계말로 바꿔 둔다. 놓을 때마다 파일의 시각이 바뀌어 앞의 것이 못 쓰게 되므로 늘 한다. 못 했으면 까닭(엔진이 처음 켜질 때 스스로 다시 한다)"""
     try:
-        why = link.run_json(warm_ps(PYTHON, d + "\\" + ISLE[0]), WARM_SEC + 30).get("why")
+        why = link.run_json(warm_ps(sys.executable if link.here() else PYTHON, d + "\\" + ISLE[0]), WARM_SEC + 30).get("why")
     except ToolError as e:
         why = e.say
     if why:
@@ -256,6 +261,8 @@ def _warm(d: str) -> str | None:
 
 def rollback() -> PcStatus:
     pc = link.conf()
+    if link.raised("pc", "rollback"):
+        return status()
     names = ",".join(q(n) for n in programs() + ("installed.txt",))
     link.run_json(f"""
 $d={q(pc['dir'])}; $task={q(pc['task'])}; $l="$d\\dcomp_lib"

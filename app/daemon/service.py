@@ -1,4 +1,4 @@
-"""켜고 끄기(user systemd)와 상태. 코드 사본에서는 켜고 끄지 않는다."""
+"""켜고 끄기(리눅스는 user systemd, 윈도우는 작업 스케줄러)와 상태. 코드 사본에서는 켜고 끄지 않는다."""
 from __future__ import annotations
 
 import hashlib
@@ -6,6 +6,8 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
+import time
 
 from app import base
 from app.base import ToolError
@@ -38,6 +40,36 @@ def code_hash() -> str:
     return h.hexdigest()[:12]
 
 
+TASK = "poe2-daemon"      # 윈도우의 작업 스케줄러에 올리는 이름. 로그인하면 창 없이 뜬다
+
+
+def _task(ps: str) -> str:
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", "$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; " + ps], capture_output=True, **base.host.quiet())
+    if r.returncode:
+        raise ToolError("outside", "작업 스케줄러: " + r.stderr.decode("utf-8", "replace").strip()[-300:])
+    return r.stdout.decode("utf-8", "replace").strip()
+
+
+def _task_install() -> None:
+    q = lambda s: "'" + str(s).replace("'", "''") + "'"
+    _task(f"$u=[Security.Principal.WindowsIdentity]::GetCurrent().Name; $a=New-ScheduledTaskAction -Execute {q(pathlib.Path(sys.executable).with_name('pythonw.exe'))} -Argument '-X utf8 -m app.daemon' -WorkingDirectory {q(ROOT)}; "
+          "$s=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1); "
+          f"Register-ScheduledTask -TaskName {q(TASK)} -Action $a -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $u) -Principal (New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive) -Settings $s -Force | Out-Null")
+
+
+def _task_stop() -> None:
+    try:
+        base.ask("stop", {}, {}, 5)
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
+            time.sleep(0.2)
+            base.ask("health", {}, {}, 5)
+    except ToolError as e:
+        if e.code == "not_set":      # 꺼졌다
+            return
+    _task(f"Stop-ScheduledTask -TaskName '{TASK}'")
+
+
 def _ctl(*args: str) -> str:
     r = subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True)
     if r.returncode:
@@ -48,31 +80,42 @@ def _ctl(*args: str) -> str:
 def _ours() -> None:
     if base.is_copy():
         raise ToolError("bad_input", "코드 사본에서는 데몬을 켜고 끄지 않는다. 합친 뒤 원래 폴더에서 한다")
+    if base.host.WINDOWS:
+        if _task(f"[bool](Get-ScheduledTask -TaskName '{TASK}' -ErrorAction SilentlyContinue)") != "True":
+            raise ToolError("not_set", "데몬이 깔리지 않았다", fix="poe daemon install")
+        return
     if not INSTALLED.exists() or INSTALLED.read_text() != unit_text():      # 옛 데몬의 이름이 같다. 그것을 새것으로 알고 켜지 않는다
         raise ToolError("not_set", "새 데몬이 깔리지 않았다", fix="poe daemon install")
 
 
 def start() -> ToolStatus:
     _ours()
-    _ctl("start", UNIT)
+    _task(f"Start-ScheduledTask -TaskName '{TASK}'") if base.host.WINDOWS else _ctl("start", UNIT)
     return ToolStatus("daemon", True, "켰다", None)
 
 
 def stop() -> ToolStatus:
     _ours()
-    _ctl("stop", UNIT)
+    _task_stop() if base.host.WINDOWS else _ctl("stop", UNIT)
     return ToolStatus("daemon", True, "껐다", None)
 
 
 def restart() -> ToolStatus:
     _ours()
-    _ctl("restart", UNIT)
+    if base.host.WINDOWS:
+        _task_stop()
+        _task(f"Start-ScheduledTask -TaskName '{TASK}'")
+    else:
+        _ctl("restart", UNIT)
     return ToolStatus("daemon", True, "다시 켰다", None)
 
 
 def install() -> ToolStatus:
     if base.is_copy():
         raise ToolError("bad_input", "코드 사본에서는 데몬을 깔지 않는다")
+    if base.host.WINDOWS:
+        _task_install()
+        return ToolStatus("daemon", True, "깔았다. 윈도우에 로그인하면 저절로 뜬다", "poe daemon start")
     INSTALLED.parent.mkdir(parents=True, exist_ok=True)
     base.write(str(INSTALLED), unit_text())
     _ctl("daemon-reload")

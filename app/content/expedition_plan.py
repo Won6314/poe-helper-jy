@@ -1,7 +1,6 @@
 """대탐험의 배치 찾기: 벽이 정해진 지도 한 장에서 폭약 놓을 자리를 찾는다. 벽은 받은 그대로 믿는다."""
 import base64
 import io
-import multiprocessing as mp
 import os
 import time
 from dataclasses import dataclass
@@ -11,6 +10,7 @@ from PIL import Image
 from scipy import ndimage as nd
 from scipy.sparse import csr_matrix
 
+from app import base
 from app.base import CPUS, ToolError
 from app.contracts import ExpeditionRules, IsleAsk, IslePlan
 
@@ -235,7 +235,7 @@ def improve(ask: IsleAsk, scores: list[float], rules: ExpeditionRules, top=3, ro
     if not len(_plan.next[0]):
         raise ToolError('bad_input', BLOCKED)
     found, lines = {}, [None] * WORKERS
-    with mp.get_context('fork').Pool(WORKERS) as pool:
+    with base.host.crew(WORKERS, __name__, '_plan') as pool:
         for k in range(rounds):
             new = pool.map(_work, [(ask.n, 100 * k + i, seconds, line) for i, line in enumerate(lines)], chunksize=1)
             found.update({tuple(line): v for v, line in new})

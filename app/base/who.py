@@ -2,6 +2,7 @@
 from __future__ import annotations
 import functools, glob, json, os, re, sys
 
+from . import host
 from .errors import ToolError
 from .files import ROOT
 
@@ -43,11 +44,7 @@ def caller() -> str | None:
     while pid > 1:
         if pid in owner:
             return owner[pid]
-        try:
-            with open(f"/proc/{pid}/stat") as f:
-                pid = int(f.read().rsplit(")", 1)[1].split()[1])
-        except OSError:
-            break
+        pid = host.parent(pid) or 0
     return os.environ.get("CLAUDE_CODE_SESSION_ID")
 
 
@@ -65,7 +62,7 @@ def session() -> str:
 
 
 def stdin() -> str:
-    text = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
+    text = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read().removeprefix("\ufeff")      # PowerShell이 앞에 붙이는 표시(BOM)
     if not text.strip():
         raise ToolError("bad_input", "표준 입력이 비었다")
     return text

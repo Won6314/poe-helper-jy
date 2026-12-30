@@ -1,9 +1,10 @@
 """파일 자리, 기계 설정, 쓰기와 잠금, 도구 기록."""
 from __future__ import annotations
-import contextlib, datetime, fcntl, fnmatch, glob, json, os, shutil, sqlite3, tempfile, time
+import contextlib, datetime, fnmatch, glob, json, os, shutil, sqlite3, tempfile, time
 from dataclasses import dataclass
 from typing import Any
 
+from . import host
 from .errors import ToolError
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -31,7 +32,7 @@ POB_FOLDER, POB_VERSION = "pob-engine/next", "60e8e7c4b"      # 0.28.1, 2026-12-
 
 def pob(*parts: str) -> str:
     """쓰는 PoB 엔진의 폴더 아래 자리. 환경 POB_DIR이 있으면 그 폴더(한 번만 다른 판으로 돌릴 때)"""
-    return os.path.join((os.environ.get("POB_DIR") or home(POB_FOLDER)).rstrip("/"), *parts)
+    return os.path.join((os.environ.get("POB_DIR") or home(POB_FOLDER)).rstrip("/\\"), *parts)
 
 
 def is_copy() -> bool:
@@ -67,7 +68,7 @@ def write(path: str, text: str) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
         os.chmod(tmp, os.stat(path).st_mode & 0o777 if os.path.exists(path) else 0o644)
-        os.replace(tmp, path)
+        host.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(tmp)
@@ -93,18 +94,21 @@ def locked(path: str, wait_s: float | None = None):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)      # 끝이 /인 path는 그 폴더 자체다
     with open(path + ".lock", "a") as f:
         if wait_s is None:
-            fcntl.flock(f, fcntl.LOCK_EX)
+            host.lock(f)
         else:
             end = time.monotonic() + wait_s
             while True:
                 try:
-                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    host.lock(f, wait=False)
                     break
                 except BlockingIOError:
                     if time.monotonic() >= end:
                         raise ToolError("busy", f"{os.path.basename(path)}을 다른 일이 쓰고 있다") from None
                     time.sleep(0.05)
-        yield
+        try:
+            yield
+        finally:
+            host.unlock(f)
 
 
 def append(path: str, row: Any) -> None:
@@ -112,9 +116,10 @@ def append(path: str, row: Any) -> None:
     line = dto.dump(row) + "\n"
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "a", encoding="utf-8") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+        host.lock(f)
         f.write(line)
         f.flush()
+        host.unlock(f)
 
 
 def log(module: str, what: str, **data: str | int | float | bool | None) -> None:
@@ -162,10 +167,10 @@ def config() -> Config:
     """helper-settings/config.json. 바꾸는 날(설계 10.3)까지는 옛 helper/config.json의 기본값 위에 얹고, 옛 이름 windows와 gear.mcp_*를 pc와 chrome으로 읽는다"""
     path = settings("config.json")
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:      # PowerShell로 저장하면 앞에 표시(BOM)가 붙는다
             mine = json.load(f)
     except FileNotFoundError:
-        raise ToolError("not_set", "기계 설정이 없다", fix=f"{home('setup.sh')}를 돌리면 빈 설정이 {path}에 생긴다. 칸의 뜻은 app/base/config-blank.json") from None
+        raise ToolError("not_set", "기계 설정이 없다", fix=f"{home(host.SETUP)}를 돌리면 빈 설정이 {path}에 생긴다. 칸의 뜻은 app/base/config-blank.json") from None
     except ValueError as e:
         raise ToolError("not_set", f"기계 설정을 못 읽었다: {e}", fix=f"{path}를 고친다") from None
     try:

@@ -113,7 +113,8 @@ def _why(names, a, b, i, move):
 def _draw(shot, marks):
     im = Image.open(shot).convert('RGB')
     k = im.width / 1920
-    font = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', round(24 * k))
+    path = base.host.font('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf')
+    font = ImageFont.truetype(path, round(24 * k)) if path else ImageFont.load_default(round(24 * k))
     d = ImageDraw.Draw(im)
     for text, i, kind in marks:
         f, s = _cell(i)

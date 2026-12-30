@@ -36,7 +36,7 @@ def get(name: str = MINE, put: dict | None = None) -> UserSetting:
     f = _file(name)
     if not os.path.exists(f):
         raise ToolError('not_set', f'유저세팅이 없습니다: {name}. 있는 것: {", ".join(names()) or "없음"}',
-                        f'{base.home("setup.sh")}를 돌리면 빈 세팅이 생긴다' if name == MINE else f'poe setting draft {name} "<스킬@세트>"')
+                        f'{base.home(base.host.SETUP)}를 돌리면 빈 세팅이 생긴다' if name == MINE else f'poe setting draft {name} "<스킬@세트>"')
     with open(f, encoding='utf-8') as h:
         d = dto.load(dict[str, Any], h.read())
     d.pop('purpose', None)      # 없앤 칸(12-29). 옛 파일에 남아 있으면 버리고, 다음에 저장할 때 빠진다

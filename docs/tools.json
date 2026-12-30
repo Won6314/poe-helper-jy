@@ -53,7 +53,7 @@
  ],
  "공용": [
   {"이름":"contracts","파일":["app/contracts.py","app/samples/*"]},
-  {"이름":"base","파일":["app/__init__.py","app/base/*","app/generated/*",".gitignore",".gitattributes"],"저장소":["helper/helper-autosave/log/","helper/helper-autosave/daemon.sock"]}],
+  {"이름":"base","파일":["app/__init__.py","app/base/*","app/generated/*",".gitignore",".gitattributes","setup.ps1","poe.cmd",".github/*"],"저장소":["helper/helper-autosave/log/","helper/helper-autosave/daemon.sock"]}],
  "모듈": [
   {"이름":"engine","물음":"이 캐릭터를 이 조건으로 재면 값이 얼마인가","입력":["CharacterFile","MeasureSetup","EngineChange","TreeSpec"],"출력":["GemText","Measurement","EditResult","ModWeight","NodeTable","BuildSheet","PobTable","Numbers"],"명령":[],"함수":["measure","measure_trees","numbers","edit","weights","node_table","sheet","gems","item_stats","dump","cond"],"부르는모듈":[],"저장소":[{"번호":"D19","자리":["pob-engine/"],"읽기만":true}],"바깥":[],"파일":["app/engine/*"]},
   {"이름":"gamedata","물음":"게임에서 이것은 무엇이고 수치가 얼마인가","입력":["TradeNames","TargetPick","PobTable"],"출력":["ModText","Item","StatName","StatNeed","NameRow","NodeInfo","BossSpec","EnemySpec","CraftOption","CraftRule","TempleRules","ExpeditionRules","TableInfo"],"명령":["data list","data boss","data word","data craft-rules"],"함수":["read_clip","read_listing","read_lines","read_pob","pob_mods","node_mods","gem_mod","fill","unique","stats","needs","name","names","english","node","nodes","node_lines","granted","affinity","boss","at_level","bases","craft_options","corrupted_options","craft_rules","temple","expedition","refresh","tables","add_word","uniques","unique_rolls"],"부르는모듈":["engine"],"저장소":[{"번호":"D3","자리":["helper/game-tables/"]}],"바깥":["poe2db","Craft of Exile"],"파일":["app/gamedata/*"]},

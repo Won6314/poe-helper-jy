@@ -2,7 +2,7 @@
 import json
 
 from app import gamedata, setting
-from app.base import ToolError, dto
+from app.base import ToolError, dto, stdin
 from app.base.cmd import Cmd
 from app.contracts import SLOT_KO, GearGoal, UserSetting
 from app.setting import path as at
@@ -97,7 +97,7 @@ def _target_text(s):
 
 def _put_args(p):
     p.add_argument('path', help='자리: score.wear_min_pct, goals.장갑.worth_div, rules.always.multiplierRage …')
-    p.add_argument('value', help='값. 목록은 쉼표로, 복잡한 것은 JSON으로. 사전의 한 줄은 null로 지운다')
+    p.add_argument('value', help='값. 목록은 쉼표로, 복잡한 것은 JSON으로. -면 표준 입력에서 읽는다(PowerShell은 인자의 쌍따옴표를 지운다). 사전의 한 줄은 null로 지운다')
     _name(p)
 
 
@@ -109,6 +109,6 @@ def _copy_args(p):
 COMMANDS = {
     'setting show': Cmd(_show_args, _show, _show_text),
     'setting target': Cmd(_target_args, _target, _target_text),
-    'setting put': Cmd(_put_args, lambda a: setting.put(a.setting, a.path, a.value), lambda s: '저장했습니다. ' + setting.resolve(s.name).label),
+    'setting put': Cmd(_put_args, lambda a: setting.put(a.setting, a.path, stdin().strip() if a.value == '-' else a.value), lambda s: '저장했습니다. ' + setting.resolve(s.name).label),
     'setting copy': Cmd(_copy_args, lambda a: setting.copy(a.name, a.new), lambda s: f'만들었습니다: {s.name}'),
 }

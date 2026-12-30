@@ -1,12 +1,16 @@
 """로그인한 PoB 하나를 띄워 두는 프로세스. app/account가 엔진 폴더의 파이썬으로 띄운다. 직접 부르지 않는다.
 
-  worker.py <login|logout|open> <엔진 폴더> <luajit 폴더> <계정 폴더>
+  worker.py <login|logout|open|probe> <엔진 폴더> <luajit 폴더> <계정 폴더>
 
 표준 출력은 한 줄에 하나: {"ok": 값} 또는 {"error": {code, say, fix, until}}. open은 준비되면 한 줄을 내고, 그 뒤 표준 입력의 물음 한 줄마다 답 한 줄이다.
 GGG에 보내는 요청은 모두 PoB가 만든다. 출입증과 확인 코드는 화면, 명령줄, 기록에 내지 않는다.
 계정 폴더의 lock을 쥔 동안만 PoB가 떠 있다. 부른 쪽이 죽으면 표준 입력이 닫혀 스스로 끝난다.
 """
-import datetime, difflib, errno, fcntl, json, os, re, signal, subprocess, sys, time, urllib.parse
+import datetime, difflib, errno, json, os, re, subprocess, sys, threading, time, urllib.parse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+from app.base import host  # noqa: E402
 
 MODE, ENGINE, TOOLS, DIR = sys.argv[1:5]
 SRC = ENGINE + '/run/src'
@@ -54,7 +58,7 @@ def write(x):
     tmp = f'{DIR}/status.json.{os.getpid()}'
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(x, f, ensure_ascii=False)
-    os.replace(tmp, DIR + '/status.json')
+    host.replace(tmp, DIR + '/status.json')
 
 
 def refused():
@@ -68,7 +72,7 @@ def lock(wait):
     end = time.time() + wait
     while True:
         try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            host.lock(f, wait=False)
             return f
         except BlockingIOError:
             s = read()
@@ -106,12 +110,19 @@ def unpack(f):
 
 def subscript(script, args, hold=None, on_open=None):
     """-> ('R', 돌려준 값들) | ('E', [오류])"""
-    lib = TOOLS + '/lib/x86_64-linux-gnu'
-    env = {'PATH': '/usr/bin:/bin', 'HOME': DIR, 'LD_LIBRARY_PATH': lib, 'LUA_CPATH': lib + '/lua/5.1/?.so', 'LUA_PATH': ENGINE + '/run/runtime/lua/?.lua'}
-    p = subprocess.Popen([TOOLS + '/bin/luajit', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'subscript.lua')],
-                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd=SRC)
-    signal.signal(signal.SIGALRM, lambda *_: p.kill())
-    signal.alarm((hold or 0) + 90)
+    if host.WINDOWS:
+        lib = os.path.join(ENGINE, 'repo', 'runtime')      # PoB가 함께 주는 DLL
+        env = {**os.environ, 'LUA_CPATH': lib + '\\?.dll', 'LUA_PATH': ENGINE + '/run/runtime/lua/?.lua', 'POE_CURL': os.path.join(lib, 'libcurl.dll')}
+        tool = [sys.executable, os.path.join(HERE, 'luajit.py'), lib]
+    else:
+        lib = TOOLS + '/lib/x86_64-linux-gnu'
+        env = {'PATH': '/usr/bin:/bin', 'HOME': DIR, 'LD_LIBRARY_PATH': lib, 'LUA_CPATH': lib + '/lua/5.1/?.so', 'LUA_PATH': ENGINE + '/run/runtime/lua/?.lua'}
+        tool = [TOOLS + '/bin/luajit']
+    p = subprocess.Popen([*tool, os.path.join(HERE, 'subscript.lua')],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd=SRC, **host.quiet())
+    late = threading.Timer((hold or 0) + 90, p.kill)
+    late.daemon = True
+    late.start()
     try:
         p.stdin.write(b''.join(map(pack, (hold, script, len(args), *args))))
         p.stdin.close()
@@ -125,7 +136,7 @@ def subscript(script, args, hold=None, on_open=None):
             elif kind in 'RE':
                 return kind, xs
     finally:
-        signal.alarm(0)
+        late.cancel()
         p.kill()
         p.wait()
 
@@ -305,6 +316,14 @@ def serve(tell):
             tell(r)
 
 
+def probe(tell):
+    """로그인하지 않고 PoB의 Lua 글이 돌고, 로그인 답을 받을 포트가 열리고, 바깥에 닿는지만 본다"""
+    kind, xs = subscript('''local socket, curl = require("socket"), require("lcurl.safe"); local s = assert(socket.bind("127.0.0.1", 0)); local ip, port = s:getsockname(); s:close()
+        local n, h = 0, curl.easy(); h:setopt_url("https://www.pathofexile.com/"); h:setopt(curl.OPT_USERAGENT, "poe-helper-jy setup check"); h:setopt_writefunction(function(x) n = n + #x; return true end)
+        local ok, e = h:perform(); local code = ok and h:getinfo(curl.INFO_RESPONSE_CODE); h:close(); return jit.version, tostring(port), code, n, e and e:msg()''', [])
+    tell({'ok' if kind == 'R' else 'error': [human(x) if isinstance(x, str) else x for x in xs]})
+
+
 def main():
     os.umask(0o077)
     os.makedirs(DIR, mode=0o700, exist_ok=True)
@@ -320,7 +339,7 @@ def main():
         except OSError:
             pass                                 # 부른 쪽이 먼저 끝났다. 하던 일(출입증 저장)은 마친다
     try:
-        {'login': login, 'logout': logout, 'open': serve}[MODE](tell)
+        {'login': login, 'logout': logout, 'open': serve, 'probe': probe}[MODE](tell)
     except Stop as e:
         tell({'error': e.error})
     except Exception as e:

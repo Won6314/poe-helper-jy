@@ -3,7 +3,6 @@ import glob
 import hashlib
 import json
 import os
-import socket
 import subprocess
 import time
 
@@ -11,12 +10,13 @@ from app import base
 from app.engine import place
 
 WIDE = 8      # 한 물음을 나란히 셈하는 수
+HOW = os.environ.get('POE_ENGINE') or ('worker' if hasattr(os, 'fork') else 'pool')      # 프로세스를 못 가르는 윈도우는 pool
 
 
 def _path() -> str:
     """판과 코드가 같아도 엔진의 폴더가 다르면(POB_DIR) 다른 엔진이다. 켜져 있는 남의 것이 대신 답하지 않게 폴더도 이름에 넣는다"""
-    folder, which = f'/run/user/{os.getuid()}', hashlib.sha1(os.path.realpath(place.DIR).encode()).hexdigest()[:6]
-    return f'{folder if os.path.isdir(folder) else place.DIR}/poe2-engine-{place.stamp("*.py", "*.lua")}-{which}.sock'
+    folder, which = '' if base.host.WINDOWS else f'/run/user/{os.getuid()}', hashlib.sha1(os.path.realpath(place.DIR).encode()).hexdigest()[:6]
+    return f'{folder if os.path.isdir(folder) else place.DIR}/poe2-engine-{HOW}-{place.stamp("*.py", "*.lua")}-{which}.sock'
 
 
 def retire() -> None:
@@ -27,9 +27,7 @@ def retire() -> None:
 
 
 def _talk(path: str, line: bytes, left: float) -> bytes:
-    with socket.socket(socket.AF_UNIX) as c:
-        c.settimeout(max(1, left))
-        c.connect(path)
+    with base.host.connect(path, max(1, left)) as c:
         f = c.makefile('rwb')
         f.write(line)
         f.flush()
@@ -38,16 +36,15 @@ def _talk(path: str, line: bytes, left: float) -> bytes:
 
 def _up(path: str) -> bool:
     try:
-        with socket.socket(socket.AF_UNIX) as c:
-            c.connect(path)
-        return True
+        with base.host.connect(path):
+            return True
     except OSError:
         return False
 
 
 def _start(path: str, end: float) -> None:
     if not os.path.exists(place.PYTHON):
-        raise base.ToolError('not_set', f'PoB 엔진이 없다: {place.DIR}', fix=f'{base.home("setup.sh")}를 한 번 실행한다')
+        raise base.ToolError('not_set', f'PoB 엔진이 없다: {place.DIR}', fix=f'{base.home(base.host.SETUP)}를 한 번 실행한다')
     log = path + '.log'
     with base.locked(path):
         if _up(path):
@@ -55,7 +52,7 @@ def _start(path: str, end: float) -> None:
         env = {k: v for k, v in os.environ.items() if k != 'POE_JOB'}      # 부른 일이 끝나도 남아 여럿이 쓴다. 쓰지 않으면 스스로 끝난다
         env['POB_DIR'] = place.DIR
         with open(log, 'w', encoding='utf-8') as out:
-            p = subprocess.Popen(base.heavy([place.PYTHON, '-m', 'app.engine.worker', path]), cwd=base.ROOT, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+            p = base.host.launch(base.heavy([place.PYTHON, '-m', 'app.engine.' + HOW, path]), cwd=base.ROOT, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         while not _up(path):
             if p.poll() is not None or time.time() > end:
                 p.kill()

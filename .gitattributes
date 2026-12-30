@@ -1,3 +1,4 @@
+* -text
 # export-ignore를 단 것은 `git archive HEAD`에 안 든다. 코드만 올리는 저장소에 넣을 파일을 여기서 정한다.
 # 옛 코드와 자료
 /helper export-ignore

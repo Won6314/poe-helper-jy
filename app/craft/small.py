@@ -1,4 +1,5 @@
 """작은 문제의 전수 대조. 규칙대로 손으로 앞으로 센 것과, 뒤에서부터 푸는 것, 가진 아이템에서 앞으로 펼치는 것이 모두 같아야 한다."""
+import os
 import tempfile
 from itertools import combinations
 
@@ -7,9 +8,13 @@ from .numbers import ADD, CHANGE, ERASE, LOCK, MADE, MARK, OFFER, PLAIN_MARKS, R
 
 
 def _solve(t, mode=0):
-    with tempfile.NamedTemporaryFile() as f:
-        t.solve(f.name, mode)
-        return list(read(f.name)) if mode != 2 else [tuple(map(int, x.split())) for x in f.read().decode().splitlines()]
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "x")          # 연 채로 두면 윈도우에서는 다른 쪽이 못 연다
+        t.solve(path, mode)
+        if mode != 2:
+            return list(read(path))
+        with open(path, encoding="ascii") as f:
+            return [tuple(map(int, x.split())) for x in f.read().splitlines()]
 
 
 def _reveal(cost, pool, side=-1, count=3, extra=-1, more=0):

@@ -1,8 +1,8 @@
 """python -m app.base.check: base의 함수가 약속대로 도나. 저장은 임시 폴더에만 한다."""
-import os, resource, signal, tempfile, time
+import os, tempfile, time
 
 from .. import contracts as C
-from . import POB_VERSION, ToolError, append, config, dto, fresh, locked, log, logs, pob, session, spawn, var, write
+from . import POB_VERSION, ToolError, append, config, dto, fresh, host, locked, log, logs, pob, session, spawn, var, write
 from .heavy import limits
 
 
@@ -21,12 +21,12 @@ def crash() -> None:
 
 
 def hungry() -> None:
-    resource.setrlimit(resource.RLIMIT_AS, (2**30, 2**30))
+    host.limit_memory(2**30)
     bytearray(2**31)
 
 
 def killed() -> None:
-    os.kill(os.getpid(), signal.SIGKILL)
+    host.stop(os.getpid())
 
 
 def env(name: str) -> str | None:
@@ -62,7 +62,8 @@ def main():
     assert fresh("base.check", "echo", one, [one, one], {5: 1}) == (one, 3)
     assert code_of(fresh, "base.check", "fail") == "blocked"
     assert code_of(fresh, "base.check", "crash") == "bug"
-    for name in ("hungry", "killed"):        # 메모리를 못 얻은 것과 운영체제가 끊은 것
+    wine = host.WINDOWS and hasattr(host.ctypes.WinDLL("ntdll"), "wine_get_version")      # Wine은 메모리 한도를 흉내 내지 않는다
+    for name in () if wine else ("hungry",) if host.WINDOWS else ("hungry", "killed"):        # 메모리를 못 얻은 것과 운영체제가 끊은 것(윈도우는 끊은 까닭을 안 남긴다)
         try:
             fresh("base.check", name)
             assert False, name
@@ -75,16 +76,15 @@ def main():
     assert fresh("base.check", "env", "POE_MARKET", env={"POE_MARKET": "saved"}) == "saved"
     assert [fresh("base.check", "either", x) for x in (5, "5", None)] == [5, "5", None]
     assert code_of(fresh, "base.check", "either", [5]) == "bad_input"
-    from .jobs import _of
     job = spawn("base.check", "nest")
-    while len(_of(job.id)) < 2:
+    while len(job.family.left()) < 2:
         time.sleep(0.1)
     job.kill()
-    assert job.done() and not _of(job.id) and code_of(job.result) == "busy"
+    assert job.done() and not job.family.left() and code_of(job.result) == "busy"
     job = spawn("base.check", "leave")       # 답하고 끝났지만 뒤에 일을 남긴 것
-    assert job.result() == 7 and _of(job.id)
+    assert job.result() == 7 and job.family.left()
     job.kill()
-    assert not _of(job.id) and job.result() == 7
+    assert not job.family.left() and job.result() == 7
     with tempfile.TemporaryDirectory() as d:
         os.environ["POE_VAR"] = d
         write(var("a", "b.json"), "글")

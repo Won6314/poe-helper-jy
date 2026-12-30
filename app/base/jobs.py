@@ -5,10 +5,10 @@
 타입의 글이 답에 있어 부르는 쪽은 그 모듈을 불러오지 않는다(데몬 안에 옛 코드가 남지 않는다).
 """
 from __future__ import annotations
-import importlib, inspect, json, os, signal, socket, subprocess, sys, tempfile, time, traceback, typing, uuid
+import importlib, inspect, json, os, subprocess, sys, tempfile, time, traceback, typing, uuid
 from typing import Any
 
-from . import dto
+from . import dto, host
 from .errors import ToolError
 from .files import ROOT, home, is_copy, log
 from .heavy import MEMORY_GB
@@ -66,7 +66,8 @@ class Job:
         with tempfile.TemporaryFile() as asked:
             asked.write(dto.dump({"args": args, "kwargs": kwargs}).encode())
             asked.seek(0)
-            self._p = subprocess.Popen([sys.executable, "-m", "app.base.call", module, func], stdin=asked, stdout=self._out, cwd=ROOT, env=full, start_new_session=True)
+            self._p = subprocess.Popen([sys.executable, "-m", "app.base.call", module, func], stdin=asked, stdout=self._out, cwd=ROOT, env=full, **(host.quiet() if host.WINDOWS else host.apart()))
+        self.family = host.Family(self._p, self.id)
 
     def done(self) -> bool:
         return self._p.poll() is not None
@@ -82,9 +83,9 @@ class Job:
             raise ToolError("busy", f"{self.what}를 도중에 끝냈다")
         self._out.seek(0)
         text = self._out.read().decode()
-        if not text and self._p.returncode in (-signal.SIGKILL, -signal.SIGABRT):       # 운영체제가 끊었거나, C++의 갈래 안에서 메모리를 못 얻었다
+        if not text and host.out_of_memory(self._p.returncode):
             raise _no_memory(self.what, sure=False)
-        if not text and self._p.returncode == -signal.SIGTERM:      # 데몬이 꺼지면 systemd가 띄운 것까지 함께 끊는다
+        if not text and host.cut_off(self._p.returncode):      # 데몬이 꺼지면 systemd가 띄운 것까지 함께 끊는다
             raise Stopped("busy", f"{self.what}를 밖에서 끊었다")
         if not text:
             raise ToolError("bug", f"{self.what}가 답 없이 끝났다(코드 {self._p.returncode})")
@@ -95,30 +96,9 @@ class Job:
         이미 답하고 끝났으면 뒤에 남긴 것만 끝내고, 그 답은 result()가 그대로 준다.
         여럿이 함께 쓰려고 켜 두는 것(엔진)은 띄울 때 환경에서 POE_JOB을 뺀다"""
         self._killed = self._killed or not self.done()
-        for _ in range(40):
-            left = _of(self.id)
-            for pid in left:
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            if self._p.poll() is not None and not left:
-                return
-            time.sleep(0.05)
+        self.family.end()
 
 
-def _of(job: str) -> list[int]:
-    """환경의 POE_JOB에 이 번호가 든 프로세스. 끝난 것(좀비)은 환경이 비어 안 나온다"""
-    out = []
-    for pid in filter(str.isdigit, os.listdir("/proc")):
-        try:
-            with open(f"/proc/{pid}/environ", "rb") as f:
-                env = f.read()
-        except OSError:
-            continue
-        if any(e.startswith(b"POE_JOB=") and job.encode() in e for e in env.split(b"\0")):
-            out.append(int(pid))
-    return out
 
 
 def spawn(module: str, func: str, *args, env: dict[str, str] | None = None, **kwargs) -> Job:
@@ -151,15 +131,17 @@ def child(module: str, func: str) -> str:
 # ---- 데몬 ----
 
 def ask(cmd: str, args: dict[str, Any], env: dict[str, str], timeout_s: float) -> Any:
-    if cmd not in ("judge", "health") or set(env) - set(ENV):
-        raise ToolError("bad_input", f"데몬은 judge와 health만, 환경은 {', '.join(ENV)}만 받는다")
+    if cmd not in ("judge", "health", "stop") or set(env) - set(ENV):
+        raise ToolError("bad_input", f"데몬은 judge, health, stop만, 환경은 {', '.join(ENV)}만 받는다")
     if is_copy():
         raise ToolError("not_set", "코드 사본에서는 떠 있는 데몬에 묻지 않는다", fix=f"{home()}에서 부른다")
     end, got = time.monotonic() + timeout_s, b""
-    with socket.socket(socket.AF_UNIX) as s:
-        s.settimeout(timeout_s)
+    try:
+        s = host.connect(home("helper", "helper-autosave", "daemon.sock"), timeout_s)
+    except (FileNotFoundError, ConnectionRefusedError):
+        raise ToolError("not_set", "데몬이 꺼져 있다", fix="poe daemon start") from None
+    with s:
         try:
-            s.connect(home("helper", "helper-autosave", "daemon.sock"))
             s.sendall((dto.dump({"cmd": cmd, "args": args, "env": env}) + "\n").encode())
             while not got.endswith(b"\n"):
                 s.settimeout(max(0.01, end - time.monotonic()))
@@ -167,7 +149,7 @@ def ask(cmd: str, args: dict[str, Any], env: dict[str, str], timeout_s: float) -
                 if not more:
                     raise ToolError("outside", "데몬이 답하다 끊겼다")
                 got += more
-        except (FileNotFoundError, ConnectionRefusedError):
+        except ConnectionError:
             raise ToolError("not_set", "데몬이 꺼져 있다", fix="poe daemon start") from None
         except TimeoutError:
             raise ToolError("busy", f"데몬이 {timeout_s:g}초 안에 답하지 않았다") from None

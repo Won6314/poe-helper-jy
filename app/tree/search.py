@@ -5,7 +5,6 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import math
-import multiprocessing as mp
 import random
 import time
 
@@ -200,7 +199,7 @@ def _try(job):
 def _spawn(jobs, chunk):
     if G["zone"]:
         return [z for q in jobs for z in _try(q)]
-    with mp.get_context("fork").Pool(CPU) as p:
+    with base.host.crew(CPU, __name__, "G") as p:
         return [z for r in p.imap_unordered(_try, jobs, chunk) for z in r]
 
 

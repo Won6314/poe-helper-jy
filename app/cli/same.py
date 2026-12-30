@@ -331,6 +331,8 @@ def selftest():
     bad = []
     if compare([('a', '1', None), ('b', '1', None)]) or not compare([('a', '1', None), ('b', '1.0000001', None)]) or not compare([('a', '1', None), ('b', None, '없음')]):
         bad.append('값 시험이 같고 다름을 못 가른다')
+    if not shutil.which('jq'):      # 값 시험은 개발하는 컴퓨터에서만 돌린다
+        return bad
     if pick('[.a, .wear]', '{"a": 1, "wear": null}') != ('[1,null]', None) or not pick('.a', '{"a": null}')[1] or not pick('.a', '{"a": {}}')[1]:
         bad.append('값 시험이 빈 값을 못 가른다')
     blank = ('.p', '.s')

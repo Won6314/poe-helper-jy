@@ -55,7 +55,7 @@ package.preload["lcurl.safe"] = function()
 		const char *curl_easy_strerror(int);
 		struct curl_slist *curl_slist_append(struct curl_slist *, const char *); void curl_slist_free_all(struct curl_slist *);
 	]]
-	local C = ffi.load("libcurl.so.4")
+	local C = ffi.load(os.getenv("POE_CURL") or "libcurl.so.4")
 	local M = { OPT_URL = 10002, OPT_PROXY = 10004, OPT_POSTFIELDS = 10015, OPT_USERAGENT = 10018, OPT_HTTPHEADER = 10023, OPT_POST = 47, OPT_FOLLOWLOCATION = 52, OPT_SSL_VERIFYPEER = 64,
 		OPT_SSL_VERIFYHOST = 81, OPT_ACCEPT_ENCODING = 10102, OPT_IPRESOLVE = 113, INFO_RESPONSE_CODE = 0x200002 }
 	local COPYPOSTFIELDS, POSTFIELDSIZE, NOSIGNAL, WRITE, HEADER = 10165, 60, 99, 20011, 20079

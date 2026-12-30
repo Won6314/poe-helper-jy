@@ -9,7 +9,7 @@ from app import base
 HERE = os.path.dirname(os.path.abspath(__file__))
 DIR = base.pob()
 SRC = DIR + '/run/src'
-PYTHON = DIR + '/v/bin/python'
+PYTHON = base.host.python(DIR + '/v')
 
 
 @functools.lru_cache
@@ -22,7 +22,7 @@ def commit() -> str:
             with open(f'{DIR}/repo/.git/{head[5:]}', encoding='utf-8') as f:
                 head = f.read().strip()
     except FileNotFoundError:
-        raise base.ToolError('not_set', f'PoB 엔진이 없다: {DIR}', fix=f'{base.home("setup.sh")}를 한 번 실행한다') from None
+        raise base.ToolError('not_set', f'PoB 엔진이 없다: {DIR}', fix=f'{base.home(base.host.SETUP)}를 한 번 실행한다') from None
     return head
 
 

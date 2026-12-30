@@ -112,8 +112,8 @@ class Daemon:
 
     def forever(self) -> None:
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-        server = sock.Server(self)
-        server.start()
+        self.server = sock.Server(self)
+        self.server.start()
         base.log("daemon", "켜짐", send=self.send, code=self.code)
         self.start()
         try:
@@ -125,10 +125,20 @@ class Daemon:
                 self.reading = "끊김"
                 time.sleep(RECONNECT_SEC)
         finally:
-            self.judging.stop_craft()
-            self.chores.stop()
-            server.stop()
-            base.log("daemon", "꺼짐")
+            self.close()
+
+    def close(self) -> None:
+        self.judging.stop_craft()
+        self.chores.stop()
+        self.server.stop()
+        base.log("daemon", "꺼짐")
+
+    def leave(self) -> None:
+        """읽기 줄은 게임 PC의 다음 줄을 기다리며 멈춰 있어 스스로 못 끝난다. 정리하고 프로세스를 끝낸다"""
+        try:
+            self.close()
+        finally:
+            os._exit(0)
 
     def doing(self) -> dict[str, str]:
         out = {"읽기": self.reading}

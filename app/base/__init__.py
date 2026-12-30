@@ -1,7 +1,7 @@
 """모든 모듈이 쓰는 것. 게임을 모른다. 서명은 설계 6.0.
 
 DTO를 쓰고 읽는 것은 base.dto(dump, load, from_table, sample), 명령의 모양은 base.cmd(Cmd)."""
-from . import dto
+from . import dto, host
 from .jobs import Job, Stopped, ask, fresh, pack, pack_error, spawn
 from .chrome import Tab, tab
 from .cmd import Cmd

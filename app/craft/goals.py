@@ -395,17 +395,26 @@ class GoalBook(Book):
 
 
 def packed(path, data):
-    """zstd로 눌러 적는다. 다 적은 뒤에 이름을 바꾸므로 반만 적힌 것을 읽지 않는다"""
+    """zstd로 눌러 적는다(윈도우에는 그 프로그램이 없어 파이썬의 zstandard로). 다 적은 뒤에 이름을 바꾸므로 반만 적힌 것을 읽지 않는다"""
     tmp = f'{path}.{os.getpid()}.tmp'
     try:
-        subprocess.run(['zstd', '-q', '-f', '-T4', '-3', '-o', tmp], input=data, check=True)
-        os.replace(tmp, path)
+        if base.host.WINDOWS:
+            import zstandard
+            with open(tmp, 'wb') as f:
+                f.write(zstandard.ZstdCompressor(level=3, threads=4).compress(data))
+        else:
+            subprocess.run(['zstd', '-q', '-f', '-T4', '-3', '-o', tmp], input=data, check=True)
+        base.host.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
 
 
 def unpacked(path):
+    if base.host.WINDOWS:
+        import zstandard
+        with open(path, 'rb') as f:
+            return zstandard.ZstdDecompressor().stream_reader(f).read()
     return subprocess.run(['zstd', '-q', '-d', '-c', path], stdout=subprocess.PIPE, check=True).stdout
 
 

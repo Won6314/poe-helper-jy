@@ -141,6 +141,9 @@ $ISLE = @{ eng = $null; on = $false; python = 'C:\ProgramData\anaconda3\python.e
            ask = $null; askNo = 0; askAt = $null; plansAt = [DateTime]::MinValue; look = $null; lookK = 0.0; keyOk = $false; keySeen = 0
            more = '' }      # more: only the check gives the engine more to start with (a recording)
 
+$IslePy = Join-Path $Dir 'python.txt'      # written when the helper itself runs on this PC: its own Python
+if (Test-Path -LiteralPath $IslePy) { $ISLE.python = [IO.File]::ReadAllText($IslePy).Trim() }
+
 function Isle-Init { $ISLE.eng = New-Object P2Isle; $ISLE.eng.Begin() }
 
 function Isle-Open {

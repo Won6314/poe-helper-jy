@@ -1,0 +1,71 @@
+# 윈도우에서 처음부터 깔아 본다. 사용자 폴더의 이름이 한글이고 빈칸이 든 것처럼 그런 폴더로 옮겨서 한다.
+# setup.ps1(끝에 나오는 글의 해시가 f2의 python3 -m app.engine.check 빈빌드와 같아야 한다), 바탕, 한글 인자와 표준 입력, 관리자 권한으로 다시 부르기, 같은 PC에 창 깔기, 데몬 켜고 끄기
+name: windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows-test]
+concurrency: { group: windows, cancel-in-progress: true }
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env: { PYTHONUNBUFFERED: 1, AT: 'C:\Users\홍 길동\poe2' }
+    defaults:
+      run:
+        # PowerShell 5는 표시(BOM)가 없는 글을 UTF-8로 읽지 않아, 읽어서 넘긴다
+        shell: powershell -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = $OutputEncoding = New-Object Text.UTF8Encoding $false; if (Test-Path -LiteralPath $env:AT) {{ Set-Location -LiteralPath $env:AT }}; & ([scriptblock]::Create([IO.File]::ReadAllText('{0}')))"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - name: 폴더
+        run: |
+          New-Item -ItemType Directory -Force (Split-Path $env:AT) | Out-Null
+          Copy-Item -LiteralPath $env:GITHUB_WORKSPACE -Destination $env:AT -Recurse -Force
+      - name: 설치
+        id: setup
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1; exit $LASTEXITCODE
+      - name: 다시 설치
+        if: success() || failure() && steps.setup.outcome == 'success'
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1; exit $LASTEXITCODE
+      - name: 바탕
+        if: success() || failure() && steps.setup.outcome == 'success'
+        run: .\pob-engine\next\v\Scripts\python.exe -m app.base.check; exit $LASTEXITCODE
+      - name: 명령
+        if: success() || failure() && steps.setup.outcome == 'success'
+        run: |
+          .\poe.cmd status
+          .\poe.cmd check base gamedata setting craft content cli wealth live
+          '{"name":"반지","slot":"ring1","bases":["자수정 반지"],"ilvls":[80,81,82],"implicit":"","prefix":["생명100","*","*"],"suffix":["번저30","냉저30","*"],"worth_div":1,"allow":[],"ban":[]}' | .\poe.cmd setting put goals.반지 -
+          if ($LASTEXITCODE) { exit 1 }
+          .\poe.cmd setting show goals
+          .\poe.cmd price "신성한 오브"
+          .\poe.cmd doc check
+          if ($LASTEXITCODE) { exit 1 }
+          exit 0
+      - name: 창과 데몬
+        if: success() || failure() && steps.setup.outcome == 'success'
+        run: |
+          $f = "$pwd\helper\helper-settings\config.json"; $c = [IO.File]::ReadAllText($f) | ConvertFrom-Json; $home2 = Split-Path $pwd
+          New-Item -ItemType Directory -Force "$home2\game" | Out-Null; [IO.File]::WriteAllText("$home2\game\Client.txt", '')
+          $c.pc.dir = "$home2\AppData\Local\poe2-helper"; $c.pc.log = "$home2\game\Client.txt"; $c.pc.filter_dir = "$home2\game"
+          $c | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $f -Encoding UTF8
+          .\pob-engine\next\v\Scripts\python.exe -X utf8 -c "from app.base import host; host.admin = lambda: False; from app.pc import link; assert link.raised('pc', 'install')"
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Content -LiteralPath helper\helper-autosave\screen\raised.txt -Encoding UTF8
+          .\poe.cmd pc status
+          .\poe.cmd daemon install
+          .\poe.cmd daemon start
+          Start-Sleep 15
+          .\poe.cmd status daemon
+          .\poe.cmd daemon restart
+          Start-Sleep 10
+          .\poe.cmd status daemon
+          if ($LASTEXITCODE) { exit 1 }
+          .\poe.cmd daemon stop
+          Get-ScheduledTask poe2-* | Get-ScheduledTaskInfo | Format-List TaskName, LastRunTime, LastTaskResult
+          Get-ChildItem -LiteralPath $c.pc.dir | Format-Table Name, Length
+          exit 0

@@ -1,10 +1,12 @@
 """짧은 확인: 캐릭터 `지금`을 여러 길로 재도 값이 같은가. 옛 측정기(pob-measure)와 옛 조건 파일이 있으면 그것과도 견준다.
 python3 -m app.engine.check                         1분 안의 것
-python3 -m app.engine.check 옛값 [빌드.xml …] | 고치기 견줄.xml | 트리 [다른.xml …] | 표 노드수 장면 … | 점수 | 퀘스트 | 쌍수 | 못읽음 [옵션 번호 …]   하나를 자세히"""
+python3 -m app.engine.check 옛값 [빌드.xml …] | 고치기 견줄.xml | 트리 [다른.xml …] | 표 노드수 장면 … | 점수 | 퀘스트 | 쌍수 | 이어 | 못읽음 [옵션 번호 …]   하나를 자세히"""
 from __future__ import annotations
 
 import contextlib
 import dataclasses
+import glob
+import hashlib
 import html
 import io
 import json
@@ -417,13 +419,81 @@ def radius_filled(me: C.CharacterFile) -> int:
     return bad
 
 
+def one_after_another(me: C.CharacterFile, only: str = '') -> int:
+    """PoB 하나에 여러 일을 이어 시켜도(pool.py) 앞 일이 남긴 것이 뒤의 답에 안 섞이나. 바른 차례와 거꾸로 시켜 평소의 답과 견준다.
+    only: 어긋난 일의 이름. 새 PoB마다 다른 일 하나를 먼저 시켜, 무엇이 남긴 것인지 가린다"""
+    from unittest import mock
+    from app.engine import pool
+    s, people = plain_setup(), [me]
+    for path in sorted(glob.glob(os.path.join(os.path.dirname(SAMPLE), '*.json')))[-2:]:
+        with open(path, encoding='utf-8') as f:
+            people.append(base.dto.load(C.CharacterFile, f.read()))
+    hard = dataclasses.replace(s, enemies=tuple(dataclasses.replace(e, res={**e.res, 'fire': 75}, level=e.level - 5) for e in s.enemies), rules=dataclasses.replace(s.rules, fixes=(), lines=()))
+    some = sorted(engine.sheet(me).tree.nodes)[:6]
+    asks = [(f'{what} {p.name}', f, p) for p in people for what, f in (
+        ('채워 재기', lambda p: engine.measure([p], s, fill_res=True)), ('목걸이 점수', lambda p: engine.weights(p, 'amulet', s, ('ps', 'bossEHP'), ('mod', 'anoint'))), ('자세히', lambda p: engine.measure([p], s, detail=True)),
+        ('다른 조건', lambda p: engine.measure([p], hard)), ('옵션 줄', lambda p: engine.numbers([p], s, 'boss')), ('빼기', lambda p: engine.edit(p, [change('empty', slots=('Gloves',))])), ('요약', engine.sheet),
+        ('노드 표', lambda p: engine.node_table(p, s, some, ('boss', 'fresh'), RUBY, True)), ('젬 표', lambda p: engine.dump('gems')))]
+
+    def answer(f, p):
+        try:
+            x = f(p)
+        except base.ToolError as e:
+            return e.say
+        return [dataclasses.replace(m, at='') for m in x] if isinstance(x, list) and x and isinstance(x[0], C.Measurement) else x
+
+    want, pob, bad = [answer(f, p) for _, f, p in asks], pool.One(), 0
+
+    def ask(jobs, setup=None, xml=None, first=None, arg=None, timeout_s=0):
+        prep = {'setup': setup, 'xml': xml, 'first': first, 'arg': arg}
+        return [pob.ask(json.dumps({'prep': prep, 'job': j}).encode() + b'\n') for j in jobs]
+    try:
+        with mock.patch.object(call, 'ask', ask):
+            last = next(((f, p, w) for (name, f, p), w in zip(asks, want) if name == only), None)
+            for name, f, p in [('(아무것도 안 함)', engine.sheet, me), *asks] if last else ():
+                answer(f, p)
+                print('같음' if answer(*last[:2]) == last[2] else '다름', name, '뒤')
+                pob.p.kill()
+                pob = pool.One()
+            for way in (1, -1) if not last else ():
+                for (name, f, p), w in list(zip(asks, want))[::way]:
+                    if (got := answer(f, p)) != w:
+                        bad += 1
+                        a, b = (repr(base.dto.plain(x)) for x in (w, got))
+                        at = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), 0)
+                        print(f'다름 이어 하기({"바른 차례" if way > 0 else "거꾸로"}) {name}: 평소 …{a[max(0, at - 90):at + 60]} / 이어서 …{b[max(0, at - 20):at + 60]}')
+    finally:
+        pob.p.kill()
+        pob.p.wait()
+    print(f'이어 하기: 일 {len(asks)}가지를 두 차례로, 다른 것 {bad}개')
+    return bad
+
+
+def bare() -> int:
+    """캐릭터 파일이 없는 곳에서도 되는 확인: 지어낸 전사 하나를 재어 값을 찍는다. 다른 컴퓨터에서 돌린 것과 글자까지 같아야 한다"""
+    from app import setting
+    xml = ('<PathOfBuilding2><Build level="90" className="Warrior" ascendClassName="Titan" targetVersion="0_1" mainSocketGroup="1"/><Tree activeSpec="1"></Tree><Items></Items>'
+           '<Skills activeSkillSet="1"><SkillSet id="1"><Skill enabled="true" mainActiveSkill="1" label=""><Gem nameSpec="Boneshatter" level="20" quality="0" enabled="true" count="1"/></Skill></SkillSet></Skills><Config/></PathOfBuilding2>')
+    me = character('확인', xml)
+    me = dataclasses.replace(me, xml=engine.edit(me, [change('item', slots=('Weapon 1',), raw='Rarity: RARE\nCheck Mace\nFelled Greatclub\nQuality: 20\nImplicits: 0\n150% increased Physical Damage\nAdds 20 to 40 Physical Damage\n+5 to Level of all Melee Skills'),
+                                                      change('item', slots=('Body Armour',), raw='Rarity: RARE\nCheck Plate\nFull Plate\nQuality: 20\nImplicits: 0\n+120 to maximum Life\n80% increased Armour\n+30% to Fire Resistance'), change('item', slots=('Ring 1',), raw=RUBY.replace('Ruby', 'Iron Ring'))]).xml)
+    s = setting.resolve('내빌드')
+    t0 = time.time()
+    m = engine.measure([me] * 16, s, detail=True)
+    took = time.time() - t0
+    sheet = engine.sheet(me)
+    text = json.dumps([sorted(m[0].values.items()), sorted(m[0].missing.items()), [list(vars(d).values()) for d in m[0].detail or ()], sorted(sheet.stats.items())], ensure_ascii=False)
+    print(f'{m[0].err or ""} 값 {len(m[0].values)}개 {dict(sorted(m[0].values.items()))}\n항목 {len(m[0].detail or ())}개, 열여섯 번이 같나 {all(x.values == m[0].values for x in m)}, 글의 해시 {hashlib.sha1(text.encode()).hexdigest()[:12]}, {took:.1f}초')
+    return int(bool(m[0].err) or not m[0].values)
+
+
 def health() -> C.ToolStatus:
     try:
         line = f'PoB {place.commit()[:9]}, 재는 코드 {place.stamp("*.lua", "build.py")}'
     except base.ToolError as e:
         return C.ToolStatus('engine', False, e.say, e.fix)
     ok = os.path.exists(place.PYTHON) and os.path.exists(place.SRC + '/Launch.lua')
-    return C.ToolStatus('engine', ok, line if ok else f'PoB 엔진이 덜 만들어졌다: {place.DIR}', None if ok else f'{base.home("setup.sh")}를 한 번 실행한다')
+    return C.ToolStatus('engine', ok, line if ok else f'PoB 엔진이 덜 만들어졌다: {place.DIR}', None if ok else f'{base.home(base.host.SETUP)}를 한 번 실행한다')
 
 
 def _nobody() -> C.ToolStatus:
@@ -439,7 +509,7 @@ def check() -> C.ToolStatus:
     out = io.StringIO()
     try:
         with contextlib.redirect_stdout(out):
-            bad = {'트리': trees_same(me, []), '점수': weights_true(me), '퀘스트': quest_kept(me), '쌍수': two_hands(me), '친화': tags_filled(me), '반경': radius_filled(me)}
+            bad = {'트리': trees_same(me, []), '점수': weights_true(me), '퀘스트': quest_kept(me), '쌍수': two_hands(me), '친화': tags_filled(me), '반경': radius_filled(me), '이어 하기': one_after_another(me)}
             if os.path.isdir(OLD) and os.path.exists(base.settings('conditions.json')):
                 with open(SAMPLE, encoding='utf-8') as f:      # 내 캐릭터가 쌍수면 옛 측정기가 못 잰다. 늘 같은 방패 캐릭터로 견준다
                     path = tmp(NOW + '.xml', json.load(f)['xml'])
@@ -451,11 +521,13 @@ def check() -> C.ToolStatus:
 
 
 def main(what: str = '', *rest: str) -> int:
+    if what == '빈빌드':
+        return bare()
     me = mine()
     if what and me:
         path = tmp(NOW + '.xml', me.xml)
         one = {'옛값': lambda: same_as_old(list(rest) or [path]), '고치기': lambda: edit_as_old(path, rest[0]), '트리': lambda: trees_same(me, list(rest)), '표': lambda: table_as_old(path, int(rest[0]), rest[1:]),
-               '점수': lambda: weights_true(me), '퀘스트': lambda: quest_kept(me), '쌍수': lambda: two_hands(me), '친화': lambda: tags_filled(me), '반경': lambda: radius_filled(me), '못읽음': lambda: unread(me, list(rest))}
+               '점수': lambda: weights_true(me), '퀘스트': lambda: quest_kept(me), '쌍수': lambda: two_hands(me), '친화': lambda: tags_filled(me), '반경': lambda: radius_filled(me), '이어': lambda: one_after_another(me, *rest), '못읽음': lambda: unread(me, list(rest))}
         try:
             return int(bool(one[what]()))
         finally:

@@ -10,7 +10,6 @@ import os
 import pathlib
 import shutil
 import signal
-import socket
 import sys
 import tempfile
 import time
@@ -85,8 +84,7 @@ def got(f: Fakes) -> set[str]:
 
 
 def ask(cmd: str, args: dict) -> dict:
-    with socket.socket(socket.AF_UNIX) as s:
-        s.connect(base.var("daemon.sock"))
+    with base.host.connect(base.var("daemon.sock"), 60) as s:
         s.sendall((base.dto.dump({"cmd": cmd, "args": args, "env": {}}) + "\n").encode())
         return json.loads(s.makefile(encoding="utf-8").readline())
 
@@ -102,7 +100,7 @@ def play(real=(), broken: str | None = None, wait_s: float = 12, texts: tuple[st
             press("start", "a"), press("press", "b"), blank(C.PcMessage, f="isle", isle=base.dto.sample("IsleAsk")), stash("orbs"), stash("other"), *map(stash, TEMPLES)]
     want = set() if texts or then else {k for k, need in NEED.items() if broken not in need}
     old = {k: os.environ.get(k) for k in ENV}
-    with tempfile.TemporaryDirectory(prefix="poe-daemon-") as var, Fakes(talk, real, broken) as f:
+    with tempfile.TemporaryDirectory(prefix="poe-daemon-", ignore_cleanup_errors=base.host.WINDOWS) as var, Fakes(talk, real, broken) as f:
         if real:                                      # 진짜 모듈이 읽을 자료: 모두가 함께 쓰는 e2e 견본
             shutil.copytree(E2E / "var", var, dirs_exist_ok=True)
             mine = base.dto.load(C.CharacterFile, (E2E / "var/characters/시험-92.json").read_text())
@@ -155,7 +153,7 @@ def silent() -> list[str]:
             {"f": "clip", "o": 1, "t": raw(ClipLine(base.now(), clip_text(UNIQUE)))},
             ask("content", press=press("start", "a")), ask("advisor_run"), ask("isle", ask=base.dto.sample("IsleAsk")), {"f": "stash", "o": 1, "t": raw(StashLine(base.now(), "20261229-231600-123.png"))}, lambda f: time.sleep(4)]       # advisor_run은 12-29 전에 깔린 창의 없앤 단추다. 읽기가 멈추지 않아야 한다. 창은 이어진 채로 2초를 모았다가 보낸다
     old = {k: os.environ.get(k) for k in ENV}
-    with tempfile.TemporaryDirectory(prefix="poe-daemon-") as var, Fakes(talk, wire=True) as f:
+    with tempfile.TemporaryDirectory(prefix="poe-daemon-", ignore_cleanup_errors=base.host.WINDOWS) as var, Fakes(talk, wire=True) as f:
         os.environ.update(POE_VAR=var, POE_MARKET="saved")
         os.environ.pop("POE_PC_DIR", None)
         f._put(judging, "BESIDE_SEC", 0.1)
@@ -194,7 +192,7 @@ def wealth(real: bool = False) -> list[str]:
         texts.append(read("overlay.json"))
         if real:
             print(f"그림 한 장에 {time.time() - began:.1f}초")
-    with tempfile.TemporaryDirectory(prefix="poe-daemon-") as var, Fakes([{"hello": 1}, {"hb": 1, "g": 1}, line("../x.png"), line(orbs), wait, *([line(orbs), wait] if real else []), line(other), wait], real=("wealth",) if real else (), wire=True) as f:
+    with tempfile.TemporaryDirectory(prefix="poe-daemon-", ignore_cleanup_errors=base.host.WINDOWS) as var, Fakes([{"hello": 1}, {"hb": 1, "g": 1}, line("../x.png"), line(orbs), wait, *([line(orbs), wait] if real else []), line(other), wait], real=("wealth",) if real else (), wire=True) as f:
         read = lambda name: pathlib.Path(var, "pc", name).read_text()
         f.files = {orbs: (E2E.parent / "stash/오브-1920.png").read_bytes() if real else b"png", other: (E2E.parent / "e2e/shot-01.png").read_bytes() if real else b"x"}
         f.wealth_take = (lambda take: lambda path, at: take(path, at) if pathlib.Path(path).read_bytes() == b"png" else take(os.devnull, at))(f.wealth_take)
@@ -327,7 +325,7 @@ def more(f: Fakes, d) -> list[str]:
 def cut() -> list[str]:
     """데몬이 꺼지면서 끊긴 판정: 화면에 말하지 않고, 다시 켜지면 이어서 한다. 틀린 판정은 말하고 다시 하지 않는다"""
     bad, clip = [], base.dto.sample("Clip")
-    with tempfile.TemporaryDirectory(prefix="poe-daemon-") as var, mock.patch.dict(os.environ, {"POE_VAR": var}):
+    with tempfile.TemporaryDirectory(prefix="poe-daemon-", ignore_cleanup_errors=base.host.WINDOWS) as var, mock.patch.dict(os.environ, {"POE_VAR": var}):
         for e, said, left in ((base.Stopped("busy", "끊음"), 0, [clip]), (base.ToolError("bug", "틀림"), 1, [])):
             shown, again = [], []
             j = Judging(shown.append, lambda: True, lambda *a: None)
@@ -342,6 +340,8 @@ def cut() -> list[str]:
             new.resume()
             if len(shown) != said or again != left:
                 bad.append(f"끊긴 판정({e.say}): 화면에 {len(shown)}번, 다시 {len(again)}번")
+        if base.host.WINDOWS:            # 데몬을 꺼도 띄운 것이 함께 끊기지 않는다
+            return bad
         job = base.spawn("setting", "names")
         os.kill(job._p.pid, signal.SIGTERM)
         try:

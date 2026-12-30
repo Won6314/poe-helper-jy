@@ -5,7 +5,7 @@
 POE_VAR로 폴더를 옮겨도 이것은 안 옮긴다. 실제로 나가는 요청의 수이기 때문이다.
 규칙은 [횟수, 구간 초, 넘으면 막히는 초]이고 답의 머리말(x-rate-limit-*)이 오면 그것으로 바뀐다.
 """
-import contextlib, datetime, fcntl, json, os, time
+import contextlib, datetime, json, os, time
 from app import base
 from app.base import ToolError
 from app.contracts import LimitState
@@ -74,9 +74,9 @@ def limit_folder() -> str:
     os.makedirs(new, exist_ok=True)
     if os.path.exists(os.path.join(HOME, name)):
         with open(os.path.join(HOME, 'ratelimit.lock'), 'a') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            base.host.lock(lock)
             if not os.path.exists(os.path.join(new, name)) and os.path.exists(os.path.join(HOME, name)):
-                os.replace(os.path.join(HOME, name), os.path.join(new, name))
+                base.host.replace(os.path.join(HOME, name), os.path.join(new, name))
     return new
 
 
@@ -86,7 +86,7 @@ def _locked():
     while True:
         at = limit_folder()
         with open(os.path.join(at, 'ratelimit.lock'), 'a') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            base.host.lock(lock)
             if limit_folder() == at:
                 yield at
                 return

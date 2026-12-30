@@ -6,6 +6,12 @@ local ELE = { "Fire", "Cold", "Lightning" }
 local RANK = { normal = "None", boss = "Boss", pinnacle = "Pinnacle" }
 local RULES, SCENES, ENEMY
 local TRIG = {}   -- 보조 젬이 일으키는 스킬의 원래 레벨 표
+local UNDO = {}   -- SETUP이 PoB의 자료를 바꾸기 전의 것으로 되돌리는 함수들
+function RESET()   -- 프로세스를 가르지 않는 pool.py가 일마다 부른다
+  FILL = nil   -- 저항을 채워 재라는 표시. MEASURE만 새로 정하므로 남으면 다음 일이 저항 +300%로 잰다
+  for i = #UNDO, 1, -1 do UNDO[i]() end; UNDO = {}
+  for name, old in pairs(TRIG) do local ge = data.skills[name]; for i in pairs(old.levels) do ge.levels[i] = old.levels[i]; ge.statSets[1].levels[i] = old.set[i] end end
+end
 
 function SETUP(s)
   RULES, SCENES, ENEMY = s.rules, {}, {}
@@ -16,9 +22,9 @@ function SETUP(s)
     SCENES[sc.name] = sc
   end
   for _, f in ipairs(RULES.fixes) do
-    if f.what == "baseFlags" then if data.skills[f.skill] then data.skills[f.skill].statSets[1].baseFlags = f.put end
+    if f.what == "baseFlags" then if data.skills[f.skill] then local ss = data.skills[f.skill].statSets[1]; local was = ss.baseFlags; UNDO[#UNDO + 1] = function() ss.baseFlags = was end; ss.baseFlags = f.put end
     else for _, k in pairs(data.skills) do if k.name == f.skill then for _, ss in ipairs(k.statSets or {}) do for _, ms in pairs(ss.statMap or {}) do for _, m in ipairs(ms) do
-      for _, tag in ipairs(m) do if type(tag) == "table" and tag.type == "PerStat" and tag.limit == f.put.from then tag.limit = f.put.to end end end end end end end end
+      for _, tag in ipairs(m) do if type(tag) == "table" and tag.type == "PerStat" and tag.limit == f.put.from then UNDO[#UNDO + 1] = function() tag.limit = f.put.from end; tag.limit = f.put.to end end end end end end end end
   end
 end
 
@@ -320,11 +326,11 @@ function DETAIL(out, sc, o)
     if t ~= "Physical" then rows(g .. "ResMax", db, "BASE", nil, typed(t, "@ResistMax")); rows(g .. "Res", db, "BASE", nil, typed(t, "@Resist")) end
     for _, u in ipairs(TYPES) do if u ~= t then rows(g .. "TakenAs" .. u, db, "BASE", nil, typed(t, "@DamageTakenAs" .. u, "@DamageFromHitsTakenAs" .. u)) end end
   end
-  for k, n in pairs { critChance = "CritChance", critDamage = "CritMultiplier", speed = "Speed" } do rows(k .. "Base", sl, "BASE", cfg, { n }); rows(k .. "Inc", sl, "INC", cfg, { n }); rows(k .. "More", sl, "MORE", cfg, { n }) end
+  for k, n in pairsSortByKey { critChance = "CritChance", critDamage = "CritMultiplier", speed = "Speed" } do rows(k .. "Base", sl, "BASE", cfg, { n }); rows(k .. "Inc", sl, "INC", cfg, { n }); rows(k .. "More", sl, "MORE", cfg, { n }) end
   put("critChance", "result", "crit chance", h.CritChance); put("critDamage", "result", "crit multiplier", h.CritMultiplier); put("hitChance", "result", "hit chance", h.HitChance); put("speed", "result", "attacks per second", h.Speed or o.Speed)
   local st, es = { "EnemyHeavyStunBuildup", "EnemyImmobilisationBuildup" }, { "HeavyStunBuildup", "ImmobilisationBuildup", "StunBuildup" }
   rows("stunInc", sl, "INC", cfg, st); rows("stunMore", sl, "MORE", cfg, st); rows("stunEnemyInc", en, "INC", nil, es); rows("stunEnemyMore", en, "MORE", nil, es)
-  for k, ns in pairs { life = { "Life" }, armour = { "Armour", "ArmourAndEvasion", "Defences" }, block = { "BlockChance" } } do rows(k .. "Base", db, "BASE", nil, ns); rows(k .. "Inc", db, "INC", nil, ns); rows(k .. "More", db, "MORE", nil, ns) end
+  for k, ns in pairsSortByKey { life = { "Life" }, armour = { "Armour", "ArmourAndEvasion", "Defences" }, block = { "BlockChance" } } do rows(k .. "Base", db, "BASE", nil, ns); rows(k .. "Inc", db, "INC", nil, ns); rows(k .. "More", db, "MORE", nil, ns) end
   rows("blockMax", db, "BASE", nil, { "BlockChanceMax" })
   if cfg.skillCond then cfg.skillCond.CriticalStrike = was end
 end
@@ -377,8 +383,8 @@ function NUMBERS(a)
       local off = math.abs(x.value * (1 + sum / 100) - m.value); if off <= 1 and (not best or off < best[2]) then best = { x.value, off } end end end end
     if best then return best[1] / m.value, by end
   end
-  local wrap, up = {}, db   -- 적에게 붙는 옵션 -> 그것을 싼 우리 옵션
-  while up do for _, m in ipairs(up.mods and up.mods.EnemyModifier or {}) do if m.value.mod then wrap[m.value.mod] = m end end; up = up.parent end
+  local wrap, wraps, up = {}, {}, db   -- 적에게 붙는 옵션 -> 그것을 싼 우리 옵션
+  while up do for _, m in ipairs(up.mods and up.mods.EnemyModifier or {}) do if m.value.mod then wrap[m.value.mod] = m; wraps[#wraps + 1] = m.value.mod end end; up = up.parent end
   local function row(group, n, m, v, on, when)
     local src, line = from(m); local r = { group = group, source = src, line = line, stat = n, value = v, on = on, when = when, grown = {} }
     for _, x in ipairs { m, wrap[m] or {} } do for _, t in ipairs(x) do local tag = t.type == "MultiplierThreshold" and (t.var or ""):match("^AffinityItem(.+)")   -- 친화는 몇째 줄인지까지
@@ -426,7 +432,7 @@ function NUMBERS(a)
       local r = m == won and row(cut, t .. "Exposure", best.m, v, true, best.when) or row(cut, n, m, v, yes, when); if m == won and best.raw ~= -v then r.raw = -best.raw end
       if yes then on = on + v end end)
     for _, x in ipairs(ex) do if x ~= best then local r = row(cut, t .. "Exposure", x.m, -x.v, false, x.on and { won and "ExposureOutdone" or "ExposureOff" } or x.when); if x.raw ~= x.v then r.raw = -x.raw end end end
-    for m, o in pairs(wrap) do for _, n in ipairs { t .. "Exposure", unpack(ns) } do if m.name == n and m.type == "BASE" then   -- 싼 옵션의 조건이 꺼져 적에게 아예 안 붙은 것
+    for _, m in ipairs(wraps) do local o = wrap[m]; for _, n in ipairs { t .. "Exposure", unpack(ns) } do if m.name == n and m.type == "BASE" then   -- 싼 옵션의 조건이 꺼져 적에게 아예 안 붙은 것
       local x = {}; for k, y in pairs(o) do x[k] = y end; x.value = 1; local ok, yes, when = readMod(db, x)
       if ok and not yes then local v, _, more = readMod(en, m, cfg); for _, w in ipairs(more or {}) do when[#when + 1] = w end
         if v then row(cut, n, m, n:find("Exposure") and -v or v, false, when) end end end end end
@@ -457,7 +463,7 @@ function NUMBERS(a)
       take("convertTo" .. t, sl, "BASE", sk.skillCfg, { f .. "DamageConvertTo" .. t, "Skill" .. f .. "DamageConvertTo" .. t })
     end
   end
-  for k, n in pairs { critChance = { "CritChance" }, critDamage = { "CritMultiplier" }, speed = { "Speed" }, stun = { "EnemyHeavyStunBuildup", "EnemyImmobilisationBuildup" } } do
+  for k, n in pairsSortByKey { critChance = { "CritChance" }, critDamage = { "CritMultiplier" }, speed = { "Speed" }, stun = { "EnemyHeavyStunBuildup", "EnemyImmobilisationBuildup" } } do
     take(k .. "Base", sl, "BASE", cfg, n); take(k .. "Inc", sl, "INC", cfg, n); take(k .. "More", sl, "MORE", cfg, n) end
   take("areaInc", sl, "INC", sk.skillCfg, { "AreaOfEffect", "AreaOfEffectPrimary" }); take("areaMore", sl, "MORE", sk.skillCfg, { "AreaOfEffect", "AreaOfEffectPrimary" })
   take("rageMax", db, "BASE", nil, { "MaximumRage" })
@@ -469,7 +475,7 @@ function NUMBERS(a)
   if (e.corruptLevel or 0) ~= 0 then level("gem:" .. e.grantedEffect.name, "corrupted", e.corruptLevel) end
   totals.level = e.level
   local fam = {}   -- 친화마다 PoB가 센 장비 수
-  for _, s in pairs(IT.slots) do local it = s.selItemId and IT.items[s.selItemId]; if it and (not s.nodeId or env.allocNodes[s.nodeId]) then
+  for _, s in pairsSortByKey(IT.slots) do local it = s.selItemId and IT.items[s.selItemId]; if it and (not s.nodeId or env.allocNodes[s.nodeId]) then
     for _, l in ipairs(linesOf(it)) do local f = affinityOf(l); if f then fam[#fam + 1] = { line = l, tag = f.tag, items = env.modDB:GetMultiplier("AffinityItem" .. f.tag), steps = #f } end end end end
   return { rows = rows, totals = totals, affinities = fam, unread = unread() }
 end

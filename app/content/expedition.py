@@ -30,10 +30,8 @@ def tally_text(count):
 
 
 def _font(size):
-    for p in ('/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc', '/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf'):
-        if os.path.exists(p):
-            return ImageFont.truetype(p, size)
-    return ImageFont.load_default(size)
+    path = base.host.font('/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc', '/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf')
+    return ImageFont.truetype(path, size) if path else ImageFont.load_default(size)
 
 
 def draw(ask, path, title, plan, radius):

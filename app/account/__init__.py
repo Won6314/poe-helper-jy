@@ -2,9 +2,9 @@
 
 PoB는 worker.py가 따로 띄운다(엔진 폴더의 파이썬이 있어야 하고, PoB가 작업 폴더를 바꾸기 때문이다). 여기서는 띄우고, 묻고, 상태를 읽는다.
 """
-import contextlib, datetime, json, os, re, signal, socket, subprocess, time, urllib.parse
+import contextlib, datetime, json, os, re, socket, subprocess, time, urllib.parse
 from app import base
-from app.base import ToolError
+from app.base import ToolError, host
 from app.contracts import LoginState, ReceivedBuild, ToolStatus
 
 DIR = os.environ.get("POE_ACCOUNT") or base.home("pob-engine", "account")      # 원래 폴더의 옛 툴과 같은 로그인, 같은 잠금을 쓴다. 웹 화면(app/web)의 도커 안에서는 끄면 사라지는 자리다
@@ -22,10 +22,10 @@ def _iso(t):
 class _Worker:
     def __init__(self, mode):
         try:
-            self.p = subprocess.Popen([ENGINE + '/v/bin/python', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'worker.py'), mode, ENGINE, TOOLS, DIR],
-                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf-8', start_new_session=True)
+            self.p = host.launch([host.python(ENGINE + '/v'), os.path.join(os.path.dirname(os.path.abspath(__file__)), 'worker.py'), mode, ENGINE, TOOLS, DIR],
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
         except OSError as e:
-            raise ToolError('engine', f'PoB 엔진의 파이썬이 없다: {e.filename}', 'setup.sh') from None
+            raise ToolError('engine', f'PoB 엔진의 파이썬이 없다: {e.filename}', host.SETUP) from None
 
     def answer(self):
         r = json.loads(self.p.stdout.readline() or '{"error": {"code": "engine", "say": "PoB가 도중에 꺼졌다"}}')
@@ -96,11 +96,7 @@ def _waiting(s):
     """기다리는 로그인 프로세스가 살아 있나"""
     if s.get('state') != '기다림' or s['until'] < time.time():
         return False
-    try:
-        os.kill(s['pid'], 0)
-        return True
-    except ProcessLookupError:
-        return False
+    return host.alive(s["pid"])
 
 
 def status() -> LoginState:
@@ -124,8 +120,7 @@ def status() -> LoginState:
 def login() -> LoginState:
     s = _saved()
     if _waiting(s):                                  # 앞서 만든 주소를 버리고 새로 만든다
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(s['pid'], signal.SIGTERM)
+        host.stop(s['pid'], group=True)
     _Worker('login').answer()                        # 주소가 나오면 돌아온다. 프로세스는 남아 답을 기다린다
     return status()
 

@@ -2,7 +2,7 @@
 
 같은 물음(ask)과 같은 입력(inputs)이면 id도 답도 같다. 푸는 일은 늘 뒤쪽 프로세스(work)가 하고 solve는 그것을 wait_sec까지 기다린다.
 """
-import builtins, hashlib, json, os, resource, time
+import builtins, hashlib, json, os, time
 from collections import Counter
 from dataclasses import replace
 
@@ -271,7 +271,7 @@ def _leave(g, rules, item, at) -> None:
 
 def leave_work(ask: CraftAsk) -> bool:
     """뒤쪽 프로세스에서 ask.item의 길을 남긴다. 큰 표가 이미 없으면 못 남긴다"""
-    resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
+    base.host.limit_memory(MEMORY)
     goal = _goal(ask)
     rules = _rules_of(goal)
     need = store.solved(rules)
@@ -376,7 +376,7 @@ def steps_text(p) -> str:
 
 def work(ask: CraftAsk, plan_id: str, filled: str | None) -> None:
     """뒤쪽 프로세스에서 하나를 풀어 저장한다. 같은 id를 이미 풀고 있으면 끝나기를 기다리고 만다"""
-    resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
+    base.host.limit_memory(MEMORY)
     with base.locked(store.path(plan_id)):
         need = None
         if ask.goal and not ask.item:
@@ -397,7 +397,7 @@ def work(ask: CraftAsk, plan_id: str, filled: str | None) -> None:
 
 def wear_work(plan_id: str, where: str) -> None:
     """뒤쪽 프로세스에서 저장된 답의 길들과 낄 때의 후보를 끼워 재서 where에 따로 둔다. solve의 답은 그대로 남는다"""
-    resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
+    base.host.limit_memory(MEMORY)
     with base.locked(where):
         if os.path.exists(where):
             return
