@@ -114,6 +114,11 @@ def check() -> ToolStatus:
     sorts = [{k: v for k, v in i.props.items() if k.startswith('품질:')} for i in (gamedata.read_clip(clip), gamedata.read_listing(sold), gamedata.read_pob(pob))]
     if sorts != [{'품질:life': 20.0}, {'품질:defences': 20.0}, {'품질:fire': 24.0}] or any('stats' in r.when and not r.when.get('raises') for r in gamedata.craft_rules() if 'catalyst:' in r.id):
         bad.append(f'기폭제의 종류를 잘못 읽음(복사 글, 매물, PoB 글): {sorts}, 또는 기폭제 규칙에 이름표가 없음')
+    one, four = [{'magnitudes': [{'min': 1, 'max': 1}]}], ('Gold', 'Silver', 'Gold', 'Amethyst')      # 마법사의 피. 겹친 유산은 거래소가 줄마다 그 옵션을 모두 단다
+    belt = gamedata.read_listing({'item': {'rarity': 'Unique', 'name': 'Mageblood', 'baseType': 'Utility Belt', 'explicitMods': [
+        {'description': f'Legacy of [LegacyOf{x}|{x}]', 'hash': f"stat.explicit.stat_264262054|{ {'Gold': 5, 'Silver': 11, 'Amethyst': 1}[x]}", 'mods': one * four.count(x)} for x in four]}})
+    if [s for x in belt.lines for s, _ in x.stats] != [f'stat_264262054|{n}' for n in (5, 11, 5, 1)]:
+        bad.append(f'겹친 유산의 줄이 원문과 다름: {[x.stats for x in belt.lines]}')
     n, lines, off = listings()
     if off:
         bad.append(f"매물 {n}개 줄 {lines}개 가운데 다름 " + ', '.join(f'{k} {len(v)}' for k, v in off.items()))

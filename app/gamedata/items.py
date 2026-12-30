@@ -2,7 +2,7 @@
 
 읽는 쪽은 자리 하나(접두 하나, 접미 하나)를 Part로 모으고, 어느 옵션 행인지와 등급은 pool이, PoB에 넣는 글은 _raw가 만든다.
 """
-import functools, itertools, math, re
+import collections, functools, itertools, math, re
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -332,7 +332,7 @@ def read_listing(raw: dict[str, Any]) -> Item:
     runes = [option.plain(x.get('typeLine') or x.get('baseType') or '') for x in it.get('socketedItems') or [] if holes and 'support' not in x]
     item = replace(item, ilvl=it.get('ilvl') or None, need_level=_int(str(need['values'][0][0])) if need and need.get('values') else None, quality=item.quality or 0, sockets=len(holes),
                    runes=tuple(r.en if r else x for x in runes if x for r in [naming.name(x)]), skills=_granted(it))
-    parts, whole, unknown = {}, [], []
+    parts, whole, unknown, seen = {}, [], [], collections.Counter()
     for kind in ('rune', 'enchant', 'implicit', 'explicit', 'fractured', 'desecrated', 'crafted'):
         for i, m in enumerate(it.get(kind + 'Mods') or []):
             m = m if isinstance(m, dict) else {'description': m}
@@ -341,6 +341,9 @@ def read_listing(raw: dict[str, Any]) -> Item:
             hid = HIDDEN.search(text)
             hit = None if hid else option.known(sid, text) if sid else _hit(text, item.category, k if k in TOP else None)
             subs = [] if k in TOP else m.get('mods') or []
+            seen[k, sid, text] += 1
+            if len(subs) > 1 and len(subs) == sum(isinstance(x, dict) and x.get('hash') == m.get('hash') and x.get('description') == m.get('description') for x in it[kind + 'Mods']):      # 같은 줄이 여럿이면 거래소는 줄마다 그 옵션을 모두 단다(겹친 마법사의 유산). 줄마다 하나씩만 갖는다
+                subs = subs[seen[k, sid, text] - 1:][:1]
             if not hid:
                 whole.append((k, hit, text))
                 if not hit:
