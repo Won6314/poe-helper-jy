@@ -125,14 +125,13 @@ def values() -> list[str]:
     """밖에서 온 값이 선택이나 명령이 되지 못한다"""
     from app.market import commands
     bad, seen = [], []
-    with tempfile.TemporaryDirectory() as d:
-        trap = os.path.join(d, 'trap')
-        for word in ('--daemon', '--seller=x', f'$(touch {trap})', f'`touch {trap}`; touch {trap}', '-', '--'):
-            with mock.patch.dict(commands.COMMANDS, {'find': commands.Cmd(commands._find_args, lambda a: seen.append(a), str)}):
-                server._command(commands, 'find', server.find_args({'what': word, 'need': word, 'max': '5'}))
-            a = seen[-1]
-            if (a.base, a.need, a.max_ex, a.seller, a.wait) != (word, word, 5.0, None, False) or os.path.exists(trap):
-                bad.append(f'값이 선택이 된다: {word} → {a}')
+    trap = f'web-trap-{os.getpid()}'      # 지금 폴더의 짧은 이름. 임시 폴더의 경로는 윈도우에서 길어 60자를 넘는다
+    for word in ('--daemon', '--seller=x', f'$(touch {trap})', f'`touch {trap}`; touch {trap}', '-', '--'):
+        with mock.patch.dict(commands.COMMANDS, {'find': commands.Cmd(commands._find_args, lambda a: seen.append(a), str)}):
+            server._command(commands, 'find', server.find_args({'what': word, 'need': word, 'max': '5'}))
+        a = seen[-1]
+        if (a.base, a.need, a.max_ex, a.seller, a.wait) != (word, word, 5.0, None, False) or os.path.exists(trap):
+            bad.append(f'값이 선택이 된다: {word} → {a}')
     for ask in ({'what': '반지', 'max': '--n=50'}, {'what': '반지', 'max': 'nan'}, {'what': '반지', 'max': '1e9'}, {'what': ['반지']}, {'what': '반' * 61}, {'what': ' '}):
         if not _error(server.find_args, ask):
             bad.append(f'잘못 적은 것을 받는다: {ask}')

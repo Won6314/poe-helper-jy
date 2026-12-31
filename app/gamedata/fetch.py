@@ -469,7 +469,7 @@ def _site_weights(trade):
 
 @builds('사원')
 def _temple(trade):
-    page = web.page('Atziris Temple', 'kr')
+    page = web.page('Vaal Beacon', 'kr')
     rooms, medals = {}, {}
     for icon, name, tier, kind, rest in re.findall(r'RoomIcons/(\w+\.webp)" alt="\w+" class="size64" /></div><div class="flex-grow-1 ms-2">([^<]+)<div class="text-white-50">(\d) (.+?)등급</div>(.*?)(?=<div class="flex-shrink-0">|$)', page):
         ko = web.text(name) if icon.startswith(('IconBiome', 'IconVault', 'SacrificeRoom')) else web.text(kind)
@@ -506,7 +506,7 @@ def _temple(trade):
             os.makedirs(os.path.join(store.HERE, 'temple'), exist_ok=True)
             with open(os.path.join(store.HERE, 'temple', f), 'wb') as h:
                 h.write(web.get(store.address('poe2db 그림', 그림=('' if f.startswith('Medallion') else 'RoomIcons/') + f), True)[0])
-    return web.address('Atziris Temple', 'kr'), None, {'temple.json': {'rows': list(rooms.values()), 'medallions': medals}}
+    return web.address('Vaal Beacon', 'kr'), None, {'temple.json': {'rows': list(rooms.values()), 'medallions': medals}}
 
 
 @builds('대탐험')

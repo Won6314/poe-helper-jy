@@ -7,7 +7,7 @@ from . import store, web
 
 
 def temple() -> TempleRules:
-    d, hand, page = store.load('temple.json'), store.hand('temple.json'), web.address('Atziris Temple', 'kr')
+    d, hand, page = store.load('temple.json'), store.hand('temple.json'), web.address('Vaal Beacon', 'kr')
     rooms = tuple(TempleRoom(r['ko'], {int(k): v for k, v in r['names'].items()}, r['kind'], store.path('temple/' + r['icon']), r['first_tier'], tuple((tuple(g), n) for g, n in r['raised_by']), r['becomes'], r['power']) for r in d['rows'])
     return TempleRules(1, rooms, tuple(hand['power_reach']), hand['follows'], {k: tuple(v) for k, v in hand['apart'].items()}, tuple(hand['single']), d['medallions'], {'rooms': page, 'medallions': page, **hand['sources']})
 
