@@ -53,6 +53,7 @@ class Chores:
         ]
         if send:                                 # 옛 데몬 옆에서 돌 때는 바깥에 묻지 않는다. 계정과 거래소의 한도를 함께 쓴다
             self.clock += [
+                Every("성 주인", 300, "always", self._castles),        # 받는 간격(30분)과 막혔을 때 늘리는 것은 content가 정한다
                 Every("필터 새 판", 86400, "game", self._filter_news),
                 Every("판 것", 6 * 3600, "game", self._sales),
             ]
@@ -233,6 +234,9 @@ class Chores:
 
     def _due(self) -> None:
         self.refit += [c for c in base.fresh("value", "due") if c not in self.refit]
+
+    def _castles(self) -> None:
+        base.fresh("content", "castles_poll")
 
     def _filter_news(self) -> None:
         f = base.fresh("filter", "news")

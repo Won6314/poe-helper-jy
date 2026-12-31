@@ -1424,6 +1424,28 @@ class TempleView:
     at: tuple[float, float]       # lines를 둘 상자의 왼쪽 위. 콘솔에서 가려도 되는 빈 곳
     marks: tuple[PanelMark, ...]  # kind는 num, text, line만
 
+# content(정복자의 성). 시각은 모두 한국 시각
+@dataclass(frozen=True)
+class CastleRow:
+    index: int                    # GGG 공개 API의 성 번호. 이름은 그 API에 없다
+    side: str                     # 지도 가운데에서 본 방향
+    right: int                    # 오른쪽으로 몇 칸. 왼쪽이면 음수
+    up: int                       # 위로 몇 칸. 아래면 음수
+    owners: tuple[str | None, ...]      # 진영이 바뀐 차례. 첫째는 그 전의 주인이고 모르면 None. 끝이 지금
+    captured: str                 # 지금 진영이 차지한 때
+    state: tuple[str, ...]        # 공격받는 중, 무너짐
+    near: tuple[int, ...]         # 이웃한 성의 번호
+
+@dataclass(frozen=True)
+class CastleReport:
+    at: str                       # 자료를 받은 때
+    since: str                    # 이 뒤로 바뀐 것
+    again: str                    # 이때부터 다시 받을 수 있다
+    began: str                    # 모으기 시작한 때. 그 전의 주인은 모른다
+    factions: dict[str, int]      # 진영마다 가진 성의 수
+    rows: tuple[CastleRow, ...]   # 늦게 바뀐 것부터
+    error: str | None             # 이번에 못 받은 까닭. 그때는 받아 둔 것으로 답한 것이다
+
 @dataclass(frozen=True)
 class RuneReward:                 # 룬형태 보상 한 가지
     text: str                     # 화면의 보상 글

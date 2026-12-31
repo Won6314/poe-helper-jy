@@ -5,11 +5,14 @@ python -m app.content.check [all]      all은 카드를 많이 쥔 사원 열 �
 """
 import base64
 import dataclasses
+import importlib
 import io
 import json
 import os
 import sys
+import tempfile
 import time
+from unittest import mock
 
 import numpy as np
 from PIL import Image
@@ -166,12 +169,45 @@ def _runes(old):
     return bad
 
 
+def _castles():
+    """바깥에 묻지 않고: 바뀐 것만 남기나, 이전 주인을 아나, 5분과 30분을 지키나, 막히면 간격을 늘리나"""
+    from app.base import ToolError
+    c = importlib.import_module('app.content.castles')      # 같은 이름의 함수가 모듈을 가린다
+    start, asked, bad = c._sec('2026-12-31T12:00:00+09:00'), [], []
+    clock = [start]
+
+    def castle(faction, hour, i=0):
+        return {'x': 2, 'y': 12, 'faction': faction, 'captured': f'2026-12-31T{hour}:00+09:00', 'near': [i], 'state': []}
+    answers = [{'0': castle('Karui', '09:00'), '1': castle('Karui', '10:00')}, {'0': castle('Maraketh', '12:20'), '1': castle('Karui', '10:00')}, ToolError('outside', '막힘'), ToolError('outside', '막힘'),
+               {'0': castle('Ezomyte', '14:00'), '1': castle('Karui', '14:10')}]
+
+    def answer(_league):
+        asked.append((clock[0] - start) / 60)
+        a = answers[len(asked) - 1]
+        if isinstance(a, ToolError):
+            raise a
+        return a
+    with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {'POE_VAR': d}), mock.patch.object(c, '_download', answer), mock.patch.object(c.time, 'time', lambda: clock[0]), mock.patch.object(base, 'log', lambda *a, **k: None):
+        for minute, by_hand in ((0, False), (4, True), (20, False), (31, False), (62, False), (80, True), (93, False), (120, True), (154, False)):
+            clock[0] = start + minute * 60
+            c.castles_poll(by_hand)
+        r = c.report(c._load(), c.since_when('4h'))
+        rows = {x.index: x for x in r.rows}
+        if asked != [0, 31, 62, 93, 154]:
+            bad.append(f'성: 받은 때가 다르다(분): {asked}')
+        if len(rows) != 2 or rows[0].owners != ('카루이', '마라케스', '에조미어') or rows[1].owners != ('카루이', '카루이') or (rows[0].right, rows[0].up, rows[0].side) != (-10, 14, '북서쪽'):
+            bad.append(f'성: 바뀐 것이 다르다: {r.rows}')
+        if [x.index for x in c.report(c._load(), c.since_when('14:05')).rows] != [1]:
+            bad.append('성: 때를 못 가른다')
+    return bad
+
+
 def check(full: bool = False, say=lambda t: None) -> ToolStatus:
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'check-old.json'), encoding='utf-8') as f:
         old = json.load(f)
     if not os.path.isdir(SHOTS):
         return ToolStatus(module='content', ok=False, line='견줄 사원 화면이 없다: ' + SHOTS, fix=None)
-    bad = _temple(old['temple'], full) + _temple_view() + _expedition(say) + _runes(old['runes'])
+    bad = _temple(old['temple'], full) + _temple_view() + _expedition(say) + _runes(old['runes']) + _castles()
     return ToolStatus(module='content', ok=not bad, line=f'{len(bad)}곳 다름: ' + ' / '.join(bad[:4])[:1500] if bad else '사원이 옛 답과 같고, 대탐험 배치가 벽을 안 넘고 꼭 넣을 것을 다 넣고, 시세 없는 보상은 None이다', fix=None)
 
 
