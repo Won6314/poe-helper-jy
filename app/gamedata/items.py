@@ -318,6 +318,7 @@ def read_listing(raw: dict[str, Any]) -> Item:
     item.props.update({DEFENCE[k]: float(_int(str(v))) for k, v in props.items() if k in DEFENCE and _int(str(v)) is not None})
     for k, v in props.items():
         item.props.update(_sorted_quality(k, v))
+    item.props.update(_support_holes(it))
     line, title = it.get('baseType') or it.get('typeLine') or '', option.plain(it.get('name') or '')
     if item.rarity not in GEAR:
         r = naming.name(line)
@@ -370,6 +371,12 @@ def _granted(it):
         if s and n:
             out[s] = n
     return out
+
+
+def _support_holes(it):
+    """부여 스킬에 뚫린 보조 젬 칸. 거래소는 부여 스킬을 박힌 젬으로도 주고, 그 젬의 홈이 보조 젬 칸이다(12-31, 타락한 물결 분쇄기 40개가 3, 4, 5칸). 칸이 없는 스킬(방패 들기)은 뺀다"""
+    got = {option.plain(x.get('typeLine') or ''): n for x in it.get('socketedItems') or [] if x.get('support') is False and (n := sum(s.get('type') == 'gem' for s in x.get('sockets') or []))}
+    return {'보조 젬 칸' if len(got) == 1 else f'{k} 보조 젬 칸': float(n) for k, n in got.items()}
 
 
 # ---------- 사람이 적은 옵션

@@ -121,6 +121,9 @@ def check() -> ToolStatus:
         {'description': f'Legacy of [LegacyOf{x}|{x}]', 'hash': f"stat.explicit.stat_264262054|{ {'Gold': 5, 'Silver': 11, 'Amethyst': 1}[x]}", 'mods': one * four.count(x)} for x in four]}})
     if [s for x in belt.lines for s, _ in x.stats] != [f'stat_264262054|{n}' for n in (5, 11, 5, 1)]:
         bad.append(f'겹친 유산의 줄이 원문과 다름: {[x.stats for x in belt.lines]}')
+    maul = lambda n: gamedata.read_listing({'item': {'rarity': 'Unique', 'name': 'Tidebreaker', 'baseType': 'Pointed Maul', 'socketedItems': [{'typeLine': 'Anchor Drop', 'support': False, 'sockets': [{'group': i, 'type': 'gem'} for i in range(n)]}]}}).props.get('보조 젬 칸')      # 부여 스킬은 박힌 젬으로 온다
+    if (got := (maul(3), maul(0))) != (3.0, None):
+        bad.append(f'부여 스킬의 보조 젬 칸을 잘못 읽음: {got} (3칸과 없음이어야 함)')
     n, lines, off = listings()
     if off:
         bad.append(f"매물 {n}개 줄 {lines}개 가운데 다름 " + ', '.join(f'{k} {len(v)}' for k, v in off.items()))
