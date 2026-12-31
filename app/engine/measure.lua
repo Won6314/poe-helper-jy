@@ -28,6 +28,16 @@ function SETUP(s)
   end
 end
 
+-- "Causes 30% increased Stun Buildup"은 그 무기의 타격에만 듣는다(게임 자료의 이름이 local_hit_damage_stun_multiplier_+%. 전체에 듣는 것은 "Causes" 없이 적힌다).
+-- PoB는 둘을 똑같이 읽어 다른 손의 타격에도 넣으므로 그 손에 묶는다. {Hand}는 PoB가 무기를 낀 손으로 바꾼다
+local parseMod = modLib.parseMod
+function modLib.parseMod(line, ...)
+  local mods, extra = parseMod(line, ...)
+  if mods and line:lower():find("^causes .*stun buildup") then for _, m in ipairs(mods) do
+    if m.name == "EnemyHeavyStunBuildup" then table.insert(m, { type = "Condition", var = "{Hand}Attack" }) end end end
+  return mods, extra
+end
+
 -- PoB의 BuildOutput은 화면을 채우려고 켜진 스킬 전부, 계산 탭용 한 벌, 비교용 한 벌까지 셈한다. 읽는 것은 주 스킬의 값(mainEnv)뿐이라 그것만 셈하고, 비교용은 부를 때 셈한다
 local CT = common.classes.CalcsTab; build.RefreshStatList = function() end
 local function mainOf(tab) local env = tab.calcs.initEnv(tab.build, "MAIN"); tab.calcs.perform(env); return env end

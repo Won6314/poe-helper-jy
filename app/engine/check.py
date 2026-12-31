@@ -368,22 +368,25 @@ def quest_kept(me: C.CharacterFile) -> int:
 
 
 def two_hands(me: C.CharacterFile) -> int:
-    """세트 2에 다른 무기 둘을 들고 쇄도: 두 타격의 합이 PoB가 두 번 맞았다고 친 피해와 같고, 두 무기의 손을 바꿔도 합이 같은가"""
+    """세트 2에 다른 무기 둘을 들고 쇄도: 두 타격의 합이 PoB가 두 번 맞았다고 친 피해와 같고, 두 무기의 손을 바꿔도 합이 같은가. 무기의 '유발하는 기절 축적'은 그 무기의 타격만 올리는가(센 무기에 붙인 것과 약한 무기에 붙인 것이 달라야 한다)"""
     s, mine = plain_setup(), gear(me.xml).get('Weapon 1 Swap')
     if not mine:
         print('안 봄 쌍수: 세트 2에 무기가 없다')
         return 0
     want = {'off': 'OffHand.AverageHit', 'hit': 'noCritHit', 'stun': 'noCritStun', 'avgStun': 'HeavyStunBuildupAvg', 'sum': 'AverageHit * HitChance / 100', 'burst': 'AverageBurstDamage'}
     s = dataclasses.replace(s, rules=dataclasses.replace(s.rules, results=tuple(C.ResultRule(k, 'fresh', v, k, False) for k, v in want.items())))
-    plain = f'Rarity: RARE\nCheck Mace\n{mine.splitlines()[2]}'
-    both = [dataclasses.replace(me, xml=engine.edit(me, [change('item', slots=('Weapon 1 Swap',), raw=a), change('item', slots=('Weapon 2 Swap',), raw=b)]).xml) for a, b in ((mine, plain), (plain, mine))]
-    x, y = (m.values for m in engine.measure(both, s))
+    plain, more = f'Rarity: RARE\nCheck Mace\n{mine.splitlines()[2]}\nImplicits: 0', '\nCauses 100% increased Stun Buildup'
+    mine = mine.rstrip()
+    both = [dataclasses.replace(me, xml=engine.edit(me, [change('item', slots=('Weapon 1 Swap',), raw=a), change('item', slots=('Weapon 2 Swap',), raw=b)]).xml) for a, b in ((mine, plain), (plain, mine), (mine + more, plain), (mine, plain + more))]
+    x, y, one, two = (m.values for m in engine.measure(both, s))
     if 'off' not in x:
         print('안 봄 쌍수: 이 무기는 두 손에 하나씩 못 든다')
         return 0
     near = lambda a, b: a is not None and b is not None and abs(a - b) <= 1e-9 * abs(b)
     ok = x.get('hands.hit') == 2 and near(x.get('sum'), x.get('burst')) and x['off'] != y['off'] and all(near(x.get(k), y.get(k)) for k in ('hit', 'stun', 'avgStun'))
-    print(f'{"같음" if ok else "다름"} 쌍수: {x} / 손을 바꾸면 {y}')
+    up = [v['avgStun'] - x['avgStun'] for v in (one, two)] if ok else [0, 0]
+    ok = ok and min(up) > 0 and not near(*up)
+    print(f'{"같음" if ok else "다름"} 쌍수: {x} / 손을 바꾸면 {y} / 한 무기에 유발하는 기절 축적 100%를 붙이면 {up}만큼 오름')
     return not ok
 
 
