@@ -118,29 +118,76 @@ def since_when(text, now=None):
     raise ToolError('bad_input', f"때는 3h, 90m, 2d, 14:00, '12-31 09:00'처럼 적는다: {text}")
 
 
-def report(d, since, why=None):
-    rows = []
+def _marks_path():
+    return base.var('content', 'castle-marks.json')
+
+
+def marks():
+    """사용자가 밝혀 뒀다고 표시한 성 {번호: 붙인 이름}. 이름은 비어 있을 수 있다. 리그마다 따로다"""
+    try:
+        with open(_marks_path(), encoding='utf-8') as f:
+            return json.load(f).get(base.config().league, {})
+    except FileNotFoundError:
+        return {}
+
+
+def castles_mark(indices: tuple[int, ...], on: bool = True, name: str | None = None) -> CastleReport:
+    """성을 표시하거나(이름도 붙인다) 표시를 지운다 -> 표시한 성 모두"""
+    known = _known()['castles']
+    if lost := [i for i in indices if str(i) not in known]:
+        raise ToolError('not_found', f'그런 번호의 성이 없다: {", ".join(map(str, lost))}. poe castles list로 본다')
+    if name and len(indices) > 1:
+        raise ToolError('bad_input', '이름은 성 하나에만 붙인다')
+    with base.locked(_marks_path(), 5):
+        mine, league = dict(marks()), base.config().league
+        for i in map(str, indices):
+            if on:
+                mine[i] = mine.get(i, '') if name is None else ' '.join(name.split())
+            else:
+                mine.pop(i, None)
+        try:
+            with open(_marks_path(), encoding='utf-8') as f:
+                kept = json.load(f)
+        except FileNotFoundError:
+            kept = {}
+        base.write(_marks_path(), json.dumps({**kept, league: mine}, ensure_ascii=False))
+    return report(_known(), None, mine=True)
+
+
+def report(d, since, why=None, mine=False):
+    """since가 None이면 바뀌지 않은 성까지 모두. mine이면 표시한 성만"""
+    rows, mark = [], marks()
     for i, c in d['castles'].items():
-        past = sorted((x for x in d['changes'] if x['index'] == int(i) and x['captured'] and _sec(x['captured']) >= since), key=lambda x: x['captured'])
-        if not past and not (c['captured'] and _sec(c['captured']) >= since):
+        past = sorted((x for x in d['changes'] if x['index'] == int(i) and x['captured'] and _sec(x['captured']) >= since), key=lambda x: x['captured']) if since is not None else []
+        if mine and i not in mark or since is not None and not past and not (c['captured'] and _sec(c['captured']) >= since):
             continue
         right, up, side = place(c['x'], c['y'])
-        owners = (past[0]['from'], *(x['to'] for x in past)) if past else (None, c['faction'])      # 모으기 전에 바뀐 것은 이전 주인을 모른다
-        rows.append(CastleRow(index=int(i), side=side, right=right, up=up, owners=tuple(KO.get(o, o) for o in owners), captured=c['captured'] or past[-1]['captured'],
-                              state=tuple(STATE.get(s, s) for s in c['state']), near=tuple(c['near'])))
+        owners = (c['faction'],) if since is None else (past[0]['from'], *(x['to'] for x in past)) if past else (None, c['faction'])      # 모으기 전에 바뀐 것은 이전 주인을 모른다
+        rows.append(CastleRow(index=int(i), side=side, right=right, up=up, owners=tuple(KO.get(o, o) for o in owners), captured=c['captured'] or (past[-1]['captured'] if past else ''),
+                              state=tuple(STATE.get(s, s) for s in c['state']), near=tuple(c['near']), mine=i in mark, name=mark.get(i) or None))
     count = {}
     for c in d['castles'].values():
         k = KO.get(c['faction'], c['faction']) or '없음'
         count[k] = count.get(k, 0) + 1
-    return CastleReport(at=d['at'], since=_iso(since), again=_iso(_ready(d, GAP_SEC)), began=d['began'], factions=dict(sorted(count.items(), key=lambda x: -x[1])),
+    return CastleReport(at=d['at'], since=None if since is None else _iso(since), again=_iso(_ready(d, GAP_SEC)), began=d['began'], factions=dict(sorted(count.items(), key=lambda x: -x[1])),
                         rows=tuple(sorted(rows, key=lambda r: r.captured, reverse=True)), error=why)
 
 
-def castles(since: str = '6h') -> CastleReport:
+def _known(why=None):
+    d = _load()
+    if not d['at']:
+        raise ToolError('outside', why or '성 자료를 아직 한 번도 못 받았다. poe castles로 받는다', until=_iso(_ready(d, GAP_SEC)))
+    return d
+
+
+def castles(since: str = '6h', mine: bool = False) -> CastleReport:
     """since 뒤로 주인이 바뀐 성. 부르면 바로 받고, 물은 지 5분이 안 됐으면 받아 둔 것으로 답한다"""
     when = since_when(since)
     why = castles_poll(by_hand=True)
-    d = _load()
-    if not d['at']:
-        raise ToolError('outside', why or '성 자료를 아직 한 번도 못 받았다', until=_iso(_ready(d, GAP_SEC)))
-    return report(d, when, why)
+    return report(_known(why), when, why, mine)
+
+
+def castles_list(mine: bool = False) -> CastleReport:
+    """바뀌었는지와 상관없이 성마다의 지금 주인"""
+    why = castles_poll(by_hand=True)
+    return report(_known(why), None, why, mine)

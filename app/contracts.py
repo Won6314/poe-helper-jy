@@ -1435,11 +1435,13 @@ class CastleRow:
     captured: str                 # 지금 진영이 차지한 때
     state: tuple[str, ...]        # 공격받는 중, 무너짐
     near: tuple[int, ...]         # 이웃한 성의 번호
+    mine: bool                    # 사용자가 밝혀 뒀다고 표시한 성
+    name: str | None              # 사용자가 붙인 이름
 
 @dataclass(frozen=True)
 class CastleReport:
     at: str                       # 자료를 받은 때
-    since: str                    # 이 뒤로 바뀐 것
+    since: str | None             # 이 뒤로 바뀐 것. None이면 모든 성의 지금 주인
     again: str                    # 이때부터 다시 받을 수 있다
     began: str                    # 모으기 시작한 때. 그 전의 주인은 모른다
     factions: dict[str, int]      # 진영마다 가진 성의 수

@@ -4,7 +4,7 @@ import re
 from app import base
 from app.base import ToolError
 from app.base.cmd import Cmd
-from app.content.castles import castles
+from app.content.castles import castles, castles_list, castles_mark
 from app.content.expedition import expedition, tally_text
 from app.content.temple import temple
 from app.contracts import IsleAsk
@@ -60,16 +60,40 @@ def hour(iso):
     return iso[5:16].replace('T', ' ')
 
 
+
+
 def _castles_text(r):
     out = [f"성 {sum(r.factions.values())}곳: {', '.join(f'{k} {n}' for k, n in r.factions.items())} · {hour(r.at)}에 받음 · 다시 받을 수 있는 때 {hour(r.again)}"]
     out += [f'이번에는 새로 못 받아 받아 둔 것으로 답한다. {r.error}'] * bool(r.error)
-    out.append(f'{hour(r.since)} 뒤로 주인이 바뀐 성 {len(r.rows)}곳' + (' (시각은 차지한 때, 방향은 지도 가운데에서 본 것)' if r.rows else ''))
+    out.append((f'{hour(r.since)} 뒤로 주인이 바뀐 성 ' if r.since else '지금 주인 · 성 ') + f'{len(r.rows)}곳' + (' (시각은 차지한 때, 방향은 지도 가운데에서 본 것, ★는 표시해 둔 성)' if r.rows else ''))
     for c in r.rows:
-        who = ' → '.join(o or '이전 주인 모름' for o in c.owners) if len(set(c.owners)) > 1 else f'{c.owners[-1]}(뺏겼다가 되찾음)'
-        out.append(f"{hour(c.captured)}  {who}  {c.side}({'오른쪽' if c.right >= 0 else '왼쪽'} {abs(c.right)}, {'위' if c.up >= 0 else '아래'} {abs(c.up)}) · 성 {c.index}번" + ''.join(f' · {s}' for s in c.state))
+        who = ' → '.join(o or '이전 주인 모름' for o in c.owners) if len(set(c.owners)) > 1 or not r.since else f'{c.owners[-1]}(뺏겼다가 되찾음)'
+        out.append(f"{'★ ' if c.mine else ''}{hour(c.captured)}  {who}  {c.side}({'오른쪽' if c.right >= 0 else '왼쪽'} {abs(c.right)}, {'위' if c.up >= 0 else '아래'} {abs(c.up)}) · 성 {c.index}번"
+                   + (f' {c.name}' if c.name else '') + ''.join(f' · {s}' for s in c.state))
     if any(None in c.owners for c in r.rows):
         out.append(f'이전 주인은 모으기 시작한 {hour(r.began)} 뒤로 바뀐 것만 안다')
     return '\n'.join(out)
 
 
-COMMANDS = {'castles': Cmd(lambda p: p.add_argument('--since', default='6h', metavar='때', help="이 뒤로 바뀐 것: 3h, 90m, 2d, 14:00, '12-31 09:00'. 안 적으면 6시간"), lambda a: castles(a.since), _castles_text), 'expedition': Cmd(_expedition_args, _expedition, _expedition_text), 'temple': Cmd(_temple_args, lambda a: temple(a.shot, a.goal, a.cards), _temple_text)}
+def _mine(p):
+    p.add_argument('--mine', action='store_true', help='표시해 둔 성만')
+
+
+def _since(p):
+    p.add_argument('--since', default='6h', metavar='때', help="이 뒤로 바뀐 것: 3h, 90m, 2d, 14:00, '12-31 09:00'. 안 적으면 6시간")
+    _mine(p)
+
+
+def _mark(p):
+    p.add_argument('index', nargs='+', type=int, help='성의 번호')
+    p.add_argument('--name', help='게임에서 보이는 이름을 붙인다. 성 하나에만')
+
+
+COMMANDS = {
+    'castles': Cmd(_since, lambda a: castles(a.since, a.mine), _castles_text),
+    'castles list': Cmd(_mine, lambda a: castles_list(a.mine), _castles_text),
+    'castles mark': Cmd(_mark, lambda a: castles_mark(tuple(a.index), True, a.name), _castles_text),
+    'castles unmark': Cmd(lambda p: p.add_argument('index', nargs='+', type=int, help='성의 번호'), lambda a: castles_mark(tuple(a.index), False), _castles_text),
+    'expedition': Cmd(_expedition_args, _expedition, _expedition_text),
+    'temple': Cmd(_temple_args, lambda a: temple(a.shot, a.goal, a.cards), _temple_text),
+}

@@ -197,6 +197,11 @@ def _castles():
             bad.append(f'성: 받은 때가 다르다(분): {asked}')
         if len(rows) != 2 or rows[0].owners != ('카루이', '마라케스', '에조미어') or rows[1].owners != ('카루이', '카루이') or (rows[0].right, rows[0].up, rows[0].side) != (-10, 14, '북서쪽'):
             bad.append(f'성: 바뀐 것이 다르다: {r.rows}')
+        c.castles_mark((0,), name=' 북쪽  성 ')
+        c.castles_mark((1,))
+        c.castles_mark((1,), on=False)
+        if [(x.index, x.mine, x.name) for x in c.report(c._load(), None, mine=True).rows] != [(0, True, '북쪽 성')]:
+            bad.append('성: 표시한 성만 고르지 못한다')
         if [x.index for x in c.report(c._load(), c.since_when('14:05')).rows] != [1]:
             bad.append('성: 때를 못 가른다')
     return bad
