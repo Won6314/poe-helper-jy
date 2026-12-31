@@ -95,6 +95,22 @@ def _worn_later() -> list[str]:
     return bad
 
 
+def _nodes_said() -> list[str]:
+    """할당 노드가 붙은 일반 목걸이의 판정에 어느 노드로 쟀는지와 노드마다의 값이 나오나(사용자 01-01)"""
+    text = "아이템 종류: 목걸이\n아이템 희귀도: 일반\n뒤틀린 목걸이\n--------\n아이템 레벨: 80\n--------\n{ 향상 }\n할당 복수\n{ 향상 }\n할당 지속되는 독소\n--------\n{ 고정 속성 부여 }\n접두어 속성 부여의 최대 개수 -1개"
+    est, ready, query = (dto.sample(x) for x in ("PriceEstimate", "ReadySearch", "FindQuery"))
+    need = [replace(dto.sample("StatNeed"), stat=f"enchant.stat_2954116742|{i}", label=f"할당 {ko}") for i, ko in ((3188, "복수"), (61741, "지속되는 독소"))]
+    seen = lambda ex, *ns: replace(est, kind="search", ex=ex, enough=True, search=replace(ready, expect=9, query=replace(query, need=ns)))
+    tried = (seen(1.0, need[0]), seen(30.0, need[1]), seen(None, *need))
+    report = replace(dto.sample("PriceReport"), verdict="sell", best=tried[1], tried=tried)
+    with mock.patch.object(core.value, "price", return_value=report):
+        v = core.look(Clip(id="nodecheck", at="2026-12-27T00:00:00+09:00", text=text, by="game"), WHO)
+    line = v.extra[0] if v.extra else ""
+    if "할당 지속되는 독소 매물 9" not in v.lines[0] or not line.startswith("노드마다: 복수 ") or "복수 + 지속되는 독소 시세 모름" not in line:
+        return [f"할당 노드의 값이 판정에 안 보임: {v.lines[0]} · {v.extra}"]
+    return []
+
+
 def check(show: bool = False) -> ToolStatus:
     texts = _texts()
     bad, worn, gaps, fitted, said = [], 0, 0, None, collections.Counter()
@@ -119,6 +135,7 @@ def check(show: bool = False) -> ToolStatus:
             if show:
                 print(f"[{what}] {v.title}", *v.lines, *(f"빠짐 {k}: {why}" for k, why in v.missing.items()), sep="\n  ", flush=True)
         bad += _worn_later()
+        bad += _nodes_said()
         if fitted:
             with mock.patch.object(core.value, "price", side_effect=ToolError("blocked", "한도", until="2026-12-27T17:20:00+09:00")):
                 v = core.look(fitted, WHO)

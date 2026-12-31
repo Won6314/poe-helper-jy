@@ -311,3 +311,10 @@ def affinity(line):
     """친화를 주는 줄 -> (세는 이름표, 효과들). i번째 효과는 그 이름표의 장비가 i개면 켜진다. 빈 글은 효과가 없는 차례다. 아니면 None"""
     m = re.fullmatch(r'grants (.+ affinity)', line.lower())
     return store.load('affinities.json').get(m[1]) if m else None
+
+
+def twins(stat):
+    """한국어 글이 같은 옵션들 [(옵션, 영어 글)]. 자기도 들어 있다. '할당 복수'는 Revenge와 Vengeance 둘이고, 게임에서 복사한 글로는 어느 것인지 모른다"""
+    kind = next((k for k in KINDS if f'{k}.{stat}' in table()), None)
+    mine = ko(f'{kind}.{stat}') if kind else None
+    return tuple((key(sid), row[1]) for sid, row in table().items() if mine and row[0] == mine and sid.startswith(kind + '.')) or ((stat, None),)

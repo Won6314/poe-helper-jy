@@ -161,6 +161,34 @@ def low():
         return rare.band(item), sale._price(item, item.base)[0]
 
 
+def twins():
+    """이름이 같은 할당 노드(복수 = 3188 Revenge, 17762 Vengeance)의 판정이 틀린 것 [글]. 값은 지어낸 것이다."""
+    text = '아이템 종류: 목걸이\n아이템 희귀도: 일반\n뒤틀린 목걸이\n--------\n아이템 레벨: 80\n--------\n{ 향상 }\n할당 복수\n{ 향상 }\n할당 지속되는 독소\n--------\n{ 고정 속성 부여 }\n접두어 속성 부여의 최대 개수 -1개'
+    jewel = dataclasses.replace(gamedata.read_clip(text), rarity='Unique', name='시험', base='루비', base_en='Ruby', category='jewel')
+    a, b, c = '3188', '17762', '61741'
+    both = gamedata.read_clip(text.replace('지속되는 독소', '복수'))          # 같은 이름이 두 줄: 둘 다 붙은 것
+    cases = [       # (무엇, 아이템, {노드들: 값}, 검색 수, 판정, 값, 까닭에 남나)
+        ('값이 같음', None, {}, 5, 'sell', 1, False), ('한쪽만 비쌈', None, {b: 30}, 5, 'unknown', 30, True), ('함께 붙은 것만 비쌈', None, {b + c: 50}, 5, 'unknown', 50, True),
+        ('조금 다름', None, {a: 5, b: 6}, 5, 'sell', 6, True), ('다른 노드가 더 비쌈', None, {b: 30, c: 40}, 5, 'sell', 40, False), ('한쪽은 매물 없음', None, {a: None, c: None}, 3, 'unknown', 1, True),
+        ('고유 주얼', jewel, {b: 30}, 5, 'unknown', 30, True), ('둘 다 붙음', both, {b: 30}, 3, 'sell', 30, False)]
+    bad = []
+    for what, item, prices, n, verdict, ex, noted in cases:
+        sent = []
+
+        def ask(q, label):
+            sent.append(q)
+            v = prices.get(''.join(x.stat.split('|')[1] for x in q.need), 1)
+            est = dataclasses.replace(sale.nothing('시험'), kind='none' if v is None else 'search', ex=v, enough=v is not None, n=0 if v is None else 3)
+            return sale.Seen(est, None, est.n, False, False)
+        with mock.patch.object(sale, '_ask', ask):
+            p = sale._price(item or gamedata.read_clip(text), what)[0]
+        got = len(sent), p.verdict, p.best.ex, '이름이 같은 노드가 둘' in p.best.why
+        if got != (n, verdict, ex, noted) or p.best.enough == noted or {x.label for q in sent for x in q.need if a in x.stat or b in x.stat} != {'할당 복수(Revenge)', '할당 복수(Vengeance)'}:
+            bad.append(f'{what}: {got} · {p.best.why}')
+    tags = [t for i in ('45177', '48006') for _, t in sale._twins(sale.NODE + i, '할당', 'enchant')]
+    return bad + ([] if len(set(tags)) == 4 else [f'영어도 같은 노드를 못 가름: {tags}'])
+
+
 def _same(old, r, p):
     return p is not None and (p.best.ex == old or old is None and p.best.kind != 'search') and p.verdict == _said(r['says'])
 
@@ -172,9 +200,9 @@ def check() -> ToolStatus:
     thrown = sum(v == 'junk' for *_, v in empty())
     rest = others()
     bad = sum(sorted(map(sorted_text, new)) != sorted(map(sorted_text, old)) for _, new, old, _ in rest)
-    band, p = low()
-    return ToolStatus('value', both == comparable >= 10 and not thrown and not bad and (band, p.verdict) == ('low', 'unknown'),      # 값 모델을 날마다 다시 재므로 넓히는 단은 옛것과 점점 달라진다(12-27 37개, 12-28 34개). 수는 보이기만 한다
-                      f'레어 {len(rows)}개 가운데 {same}개의 검색 조건이 옛 코드와 모든 단에서 같다. 그때의 답을 준 {comparable}개 가운데 {both}개의 값과 판정이 같다. 매물이 없을 때 버리기라고 한 것 {thrown}개. 다른 종류 {len(rest)}개 가운데 조건이 다른 것 {bad}개', None)
+    (band, p), twin = low(), twins()
+    return ToolStatus('value', both == comparable >= 10 and not thrown and not bad and not twin and (band, p.verdict) == ('low', 'unknown'),      # 값 모델을 날마다 다시 재므로 넓히는 단은 옛것과 점점 달라진다(12-27 37개, 12-28 34개). 수는 보이기만 한다
+                      f'레어 {len(rows)}개 가운데 {same}개의 검색 조건이 옛 코드와 모든 단에서 같다. 그때의 답을 준 {comparable}개 가운데 {both}개의 값과 판정이 같다. 매물이 없을 때 버리기라고 한 것 {thrown}개. 다른 종류 {len(rest)}개 가운데 조건이 다른 것 {bad}개. 이름이 같은 노드의 판정이 틀린 것 {len(twin)}개' + ''.join(f'. {x}' for x in twin), None)
 
 
 def _say(x):

@@ -15,6 +15,7 @@ SELL_KO = {"sell": "팔기", "junk": "버리기"}
 WEAR_KO = {"wear": "끼우세요", "loss": "끼면 손해", "same": "비슷함", "broken_res": "저항 깨짐", "few_charms": "호신부 칸이 모자람", None: "끼웠을 때"}
 RES_KO = {"res.fire": "화염", "res.cold": "냉기", "res.lightning": "번개"}
 CRAFT = "제작: "
+NODE = "stat_2954116742|"         # 할당 <큰 노드>
 FAILED = "예상은 이랬는데 실패"
 
 
@@ -63,7 +64,19 @@ def with_craft(v: Verdict) -> Verdict:
         good, first = crafting.won(v.craft), tries[0]
         tile = (Tile("제작", _materials(good.path), f"{', '.join(good.gain)} 붙으면({good.chance:.0%}) {_money(good.seen.ex)}", "accent") if good
                 else Tile("제작", FAILED if first.seen else "예상만 있음", _missed(first), "dim"))
-    return replace(say_craft(v, _craft(v), tile), extra=worn(v.craft))
+    return replace(say_craft(v, _craft(v), tile), extra=nodes(v) + worn(v.craft))
+
+
+def _node_names(b: PriceEstimate) -> str:
+    """할당 노드로 찾은 값이면 그 노드들. 뒤틀린 목걸이와 고유 주얼이 그렇다"""
+    need = b.search.query.need if b.search and b.search.query else ()
+    return " + ".join(n.label.removeprefix("할당 ") for n in need) if need and all(NODE in n.stat for n in need) else ""
+
+
+def nodes(v: Verdict) -> tuple[str, ...]:
+    """할당 노드가 붙은 것은 노드마다의 값을 한 줄로. 무엇으로 쟀는지 안 보이면 베이스만 잰 것 같다(사용자 01-01)"""
+    rows = [f"{name} {'시세 모름' if t.ex is None else _money(t.ex)}" for t in (v.price.tried if v.price else ()) if (name := _node_names(t))]
+    return ("노드마다: " + " / ".join(rows),) if rows else ()
 
 
 def _money(ex: float) -> str:
@@ -76,6 +89,7 @@ def _money(ex: float) -> str:
 def _basis(b: PriceEstimate) -> str:
     total = b.search.expect if b.search and b.search.expect is not None else b.n
     text = {"table": "시세표", "model": "어림", "search": f"매물 {total:,}", "salvage": "부수면 나오는 값", "known_junk": "쓰레기로 정한 분류", "none": ""}[b.kind]
+    text = f"할당 {name} {text}" if (name := _node_names(b)) else text
     return text + (" · 근거가 적음" if b.ex is not None and not b.enough else "")
 
 

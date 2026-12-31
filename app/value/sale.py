@@ -3,7 +3,7 @@
 근거는 이틀 안에 올라온 매물뿐이고 한 판매자는 한 번만 센다(사용자 12-19: 오래 묵은 1카는 시세가 아니다). 내 매물은 뺀다.
 검색을 아끼는 곳은 둘뿐이다: 닌자 표에 값이 있는 것, 쓰레기로 정해진 분류. 같은 아이템은 한 시간 동안 저장된 답을 준다.
 """
-import dataclasses, datetime, hashlib, json, time
+import dataclasses, datetime, hashlib, itertools, json, time
 
 from app import base, gamedata, market, ninja, setting
 from app.base import ToolError, dto
@@ -12,7 +12,7 @@ from app.value import fit, rare
 from app.value.fit import affixes, nothing, query
 from app.value.rare import FIRST, GOOD_ROLL, WITHIN, need as _need, options as _options, short as _short
 
-RULES = 'v5.1-3'         # 값 보는 규칙의 판. 규칙을 바꾸면 올린다. 저장된 답을 안 쓰게 된다
+RULES = 'v5.1-4'        # 값 보는 규칙의 판. 규칙을 바꾸면 올린다. 저장된 답을 안 쓰게 된다
 NTH = 3                 # 셋째로 싼 값
 HOURS = 48
 PILE = 2000             # 1 ex 바닥에 이만큼 쌓였으면 쓰레기(사용자 12-19)
@@ -22,6 +22,7 @@ SAVED_S, UNIQUE_S = 3600, 86400
 BANDS = ((None, 78, '~78'), (79, 80, '79~80'), (81, 81, '81'), (82, None, '82+'))
 NODE = 'stat_2954116742|'                               # 할당 <큰 노드>
 NODE_BASES = ('Twisted Amulet', 'Distorted Amulet')     # 값은 베이스가 아니라 붙은 노드가 정한다(사용자 12-26)
+PAIRS = 4               # 함께 붙은 노드를 찾는 검색의 한도. 이름이 같은 노드가 두 줄이면 짝이 넷이다
 RARITY_KO = {'Normal': '일반', 'Magic': '마법', 'Rare': '레어', 'Unique': '고유', 'Currency': '화폐', 'Gem': '젬', 'Other': '그 밖'}
 CASTER = ('weapon.wand', 'weapon.staff', 'weapon.sceptre')
 
@@ -271,17 +272,47 @@ def _relic(item, label):
     return seen, s, tuple(_short(t) for x, _, t in lines if x != l[0])
 
 
+def _twins(stat, text, kind):
+    """노드 한 줄이 뜻할 수 있는 것 [(StatNeed, 가르는 이름 | None)]. '할당 복수'는 Revenge와 Vengeance 둘이다. 영어도 같으면 번호로 가른다."""
+    rows = gamedata.twins(stat)
+    if len(rows) == 1:
+        return [(_need(stat, None, 1, _short(text), kind), None)]
+    names = [(en or '').removeprefix('Allocates ') for _, en in rows]
+    tags = [n if n and names.count(n) == 1 else f"{n} {s.split('|')[1]}".strip() for n, (s, _) in zip(names, rows)]
+    return [(_need(s, None, 1, f'{_short(text)}({t})', kind), t) for (s, _), t in zip(rows, tags)]
+
+
 def _nodes(item, label, nodes):
-    """노드마다 찾고, 값나가는 것이 둘 이상이면 함께 붙은 것도 찾는다. 가장 비싼 쪽이 값이다."""
+    """노드마다 찾고, 값나가는 것이 둘 이상이면 함께 붙은 것도 찾는다. 가장 비싼 쪽이 값이다.
+    이름이 같은 노드는 저마다 따로 찾는다. 한 검색에 '둘 중 하나'로 묶으면 싼 쪽의 값만 나온다.
+    -> (본 것, 고른 Seen, 뺀 옵션, 어느 노드인지에 따라 값이나 팔지가 크게 달라 정할 수 없나)"""
     floor = setting.get().sell_min_ex
     who = dict(base=item.base, unique=item.name, rarity='any') if item.rarity == 'Unique' else dict(base=item.base, rarity='normal')
-    ask = lambda ls: _ask(query(**who, need=tuple(_need(s, None, 1, _short(t), k) for s, t, k in ls), listed_within=WITHIN), label)
-    one = [(ask([x]), [x]) for x in nodes]
-    good = [ls[0] for s, ls in one if (s.est.ex or 0) >= floor]
-    if len(good) > 1:
-        one.append((ask(good), good))
-    s, ls = max(one, key=lambda x: (x[0].est.ex or 0, not x[0].junk))
-    return [x for x, _ in one], s, tuple(_short(t) for x in nodes if x not in ls for t in [x[1]])
+    ask = lambda ls: _ask(query(**who, need=tuple(ls), listed_within=WITHIN), label)
+    ids = lambda ls: frozenset(n.stat for n in ls)
+    worth = lambda s: (s.est.ex or 0, not s.junk)
+    sides, seen = [_twins(*x) for x in nodes], {}               # seen: {찾은 노드들: Seen}
+    for n, _ in itertools.chain(*sides):
+        if ids([n]) not in seen:
+            seen[ids([n])] = ask([n])
+    good = [g for side in sides if (g := [n for n, _ in side if (seen[ids([n])].est.ex or 0) >= floor])]
+    both = {ids(ls): ls for ls in itertools.product(*good) if len(ids(ls)) == len(ls) > 1}
+    for k in sorted(both, key=lambda k: -sum(seen[ids([n])].est.ex for n in both[k]))[:PAIRS]:
+        seen[k] = ask(both[k])
+    top = max(seen, key=lambda k: worth(seen[k]))
+    s, left = seen[top], tuple(_short(t) for side, (_, t, _) in zip(sides, nodes) if not any(n.stat in top for n, _ in side))
+    maybe = {}                                                  # 이 물건일 수 있는 노드 묶음마다 [가르는 이름, 값]
+    for pick in itertools.product(*sides):
+        k = ids([n for n, _ in pick])
+        if len(k) == len(pick):                                 # 같은 이름이 두 줄이면 둘 다 붙은 것이라 헷갈릴 것이 없다
+            maybe[k] = ' + '.join(t for _, t in pick if t), max((x for i, x in seen.items() if i <= k), key=worth).est.ex
+    values = {ex for _, ex in maybe.values()}
+    if len(values) < 2:
+        return list(seen.values()), s, left, False
+    said = ', '.join(f"{t}면 {'시세 모름' if ex is None else f'{ex:.3g} ex'}" for t, ex in maybe.values())
+    est = dataclasses.replace(s.est, enough=False, why=f'이름이 같은 노드가 둘이라 확인해야 한다: {said}. {s.est.why}')
+    far = None in values or max(values) > 2 * min(values) or min(values) < floor <= max(values)
+    return list(seen.values()), dataclasses.replace(s, est=est), left, far
 
 
 def _unique_floor(base_ko, name):
@@ -380,12 +411,14 @@ def price(item: Item) -> PriceReport:
 
 def _price(item, label):
     """-> (PriceReport, 저장해도 되나). 한도나 오류로 못 찾은 답은 저장하지 않는다."""
-    floor, tried, class_key, search, bad = setting.get().sell_min_ex, [], None, None, False
+    floor, tried, class_key, search, bad, doubt = setting.get().sell_min_ex, [], None, None, False, False
 
     def report(best, raw=None, left=(), trash=False, keep=True):
         sure = best.kind in ('table', 'salvage') or best.kind == 'search' and best.n >= NTH      # 매물이 모자라거나 어림한 값으로는 팔기도 버리기도 말하지 않는다
         band = rare.band(item) if item.rarity == 'Rare' and item.identified else None
-        if trash or best.kind == 'known_junk':
+        if doubt:                   # 이름이 같은 노드 가운데 어느 것인지에 따라 값이 크게 다르다
+            verdict = 'unknown'
+        elif trash or best.kind == 'known_junk':
             verdict = 'junk'
         elif not sure or best.ex is None:
             verdict = 'sell' if band == 'high' and best.kind != 'search' and search else 'unknown'      # 좋은 옵션이 많은데 비슷한 매물이 아예 없는 것
@@ -425,7 +458,7 @@ def _price(item, label):
         tried.append(guess)
     try:
         if nodes:
-            seen, search, left = _nodes(item, label, nodes)
+            seen, search, left, doubt = _nodes(item, label, nodes)
         elif relic:
             seen, search, left = _relic(item, label)
         elif item.rarity == 'Rare':

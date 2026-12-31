@@ -50,7 +50,7 @@ def look(clip: Clip, on: str = NOW, slot: Slot | None = None) -> Verdict:
         craft=None, card=(card.result() if card else None) or (), missing=missing, extra=())
     # 게임에서 복사한 것만 데몬이 이어서 제작 길을 푼다
     waiting = clip.by == "game" and _craftable(item)
-    verdict = replace(verdict, lines=view.lines(verdict, fit), tiles=view.tiles(verdict, fit))
+    verdict = replace(verdict, lines=view.lines(verdict, fit), tiles=view.tiles(verdict, fit), extra=view.nodes(verdict))
     return view.say_craft(verdict, "푸는 중") if waiting else verdict
 
 
