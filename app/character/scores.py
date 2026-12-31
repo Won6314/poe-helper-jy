@@ -70,7 +70,7 @@ def weights(name: str, slot: Slot | None, kinds: tuple[str, ...] = ('mod', 'rune
     f = files.get(name)
     setup, keys = setting.resolve(f.setting), setting.get(f.setting).score.wear
     if not keys:
-        raise ToolError('bad_input', f"유저세팅 '{f.setting}'에 끼울지의 기준(score.wear)이 없어 점수를 못 매긴다")
+        raise ToolError('not_set', f"유저세팅 '{f.setting}'에 끼울지의 기준(score.wear)이 없어 점수를 못 매긴다", 'poe setting put score.wear ps,bossEHP')
     if slot:
         pobfile.pob_slots(slot)
     extra = tuple(sorted({o.mod_id for o in _options(name, slot)})) if 'mod' in kinds else ()      # 합금처럼 PoB가 붙는 칸을 모르는 옵션까지 재게 한다

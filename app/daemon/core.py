@@ -1,9 +1,12 @@
 """데몬: 게임 PC에서 온 것을 읽어 알맞은 줄에 넘긴다. 셈하지 않고 부르고 넘기기만 한다(설계 1.2, 4.2)."""
 from __future__ import annotations
 
+import itertools
 import os
+import queue
 import signal
 import sys
+import threading
 import time
 
 from app import base, live, pc
@@ -36,6 +39,7 @@ class Daemon:
         self.temple = Temple(self.report)
         self.chores = Chores(self.show, pc.resend, self.report, self.send)
         self.reading = "시작"
+        self.inbox: queue.PriorityQueue = queue.PriorityQueue()      # 읽어 두고 아직 넘기지 않은 줄
         self.code = service.code_hash()
 
     # ---- 게임 PC로 ----
@@ -70,14 +74,30 @@ class Daemon:
             self.isle.start()
 
     def read(self) -> None:
-        """한 번 이어서 끊길 때까지."""
+        """한 번 이어서 끊길 때까지. 읽는 것과 넘기는 것이 따로라, 로그가 밀려 있어도(갓 깔았을 때는 처음부터 읽는다) 복사한 것을 먼저 넘긴다"""
         self.reading = "잇는 중"
-        for m in pc.stream(live.state().log_offset, live.prefilter()):
-            self.reading = "이어짐"
+        self.inbox, no, end = queue.PriorityQueue(), itertools.count(), 2
+        hand = threading.Thread(target=self._hand, args=(self.inbox,), name="넘기기", daemon=True)
+        hand.start()
+        try:
+            for m in pc.stream(live.state().log_offset, live.prefilter()):
+                self.reading = "이어짐"
+                ahead = isinstance(m, PcMessage) and m.f in ("clip", "stash")      # 이 둘은 지금 지역을 안 본다. 창의 단추와 폭약 자리는 보므로 차례를 지킨다
+                self.inbox.put((0 if ahead else 1, next(no), m))
+        except (SystemExit, KeyboardInterrupt):      # 꺼지는 중이다. 하던 줄만 마친다. 남은 로그는 다음에 이어 읽는다
+            end = -1
+            raise
+        finally:                     # 끊긴 것이면 읽어 둔 것을 다 넘기고 끝난다. 다음에 이을 자리가 거기서 정해진다
+            self.inbox.put((end, 0, None))
+            hand.join()
+
+    def _hand(self, inbox: queue.PriorityQueue) -> None:
+        while (m := inbox.get()[2]) is not None:
             try:
                 self.take(m)
             except Exception as e:
                 self.report("읽기", e)
+            inbox.task_done()
 
     def take(self, m: PcMessage | PanelPress) -> None:
         if isinstance(m, PanelPress):
@@ -141,7 +161,8 @@ class Daemon:
             os._exit(0)
 
     def doing(self) -> dict[str, str]:
-        out = {"읽기": self.reading}
+        left = self.inbox.qsize()
+        out = {"읽기": self.reading + (f" (밀린 줄 {left})" if left else "")}
         for line in (*self.judging.lines(), self.window.line, self.stash.line, self.temple.line, self.chores.line):
             out[line.name] = (line.doing or "쉼") + (f" (대기 {line.waiting()})" if line.waiting() else "")
         if self.chores.jobs:

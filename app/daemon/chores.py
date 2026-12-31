@@ -41,6 +41,7 @@ class Chores:
         self.made_at: str | None = None
         self.summary: CharacterSummary | None = None
         self.slots: list[str] = []                   # 점수를 재고 카드를 만들 칸
+        self.no_rule = False
         self.prices_at: str | None = None
         self.jobs: list[tuple] = []                  # 뒤에서 도는 것: (이름, Job, 끝낼 때)
         self.refit: list[str] = []
@@ -173,11 +174,23 @@ class Chores:
         item = self.summary.gear.get(slot) if self.summary else None
         if item is None:
             return
-        self.line.run(f"옵션 점수 {slot}", lambda: base.fresh("character", "weights", "지금", slot, timeout_s=300))
+        self.no_rule = False
+        self.line.run(f"옵션 점수 {slot}", self._score, slot)
+        if self.no_rule:
+            return
         if self.want and time.time() >= self.want[0]:      # 그 사이 새로 받을 때가 됐다. 카드는 그 뒤에
             self.slots.insert(0, slot)
             return
         self.line.run(f"카드 {slot}", lambda: self.show(base.fresh("craft", "slot_card", slot, item)))
+
+    def _score(self, slot: str) -> None:
+        try:
+            base.fresh("character", "weights", "지금", slot, timeout_s=300)
+        except ToolError as e:
+            if e.code != "not_set":
+                raise
+            self.slots, self.no_rule = [], True      # 끼울지의 기준을 아직 안 정했다(갓 깐 세팅). 카드도 이 점수로 만들므로 다른 칸도 묻지 않는다
+            base.log("daemon", "옵션 점수 안 잼", why=e.say)
 
     # ---- 사망 (A7) ----
     def _death(self, e: GameEvent, s: CharacterSummary | None, old: bool) -> None:

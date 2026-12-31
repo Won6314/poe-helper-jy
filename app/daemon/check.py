@@ -41,9 +41,9 @@ NEED = {
 CALLS = {"judge.craft", "pc.temple", "filter.install", "tree.next", "tree.marks", "craft.slot_card", "live.note_death", "pc.fetch_deaths", "value.retrain", "ledger.sync_sales", "judge.clean", "content.step", "wealth.total"}
 
 
-def log_messages() -> list[C.PcMessage]:
+def log_messages(days_ago: int = 0) -> list[C.PcMessage]:
     """저장된 로그의 때를 지금으로 옮긴 것. 사망, 레벨업, 지역이 들어 있다."""
-    now, out, o = time.strftime("%Y/%m/%d %H:%M:%S", time.gmtime(time.time() + 9 * 3600 + 1)), [], 0
+    now, out, o = time.strftime("%Y/%m/%d %H:%M:%S", time.gmtime(time.time() + 9 * 3600 + 1 - days_ago * 86400)), [], 0
     for line in LOG.read_text().replace("sample_warrior", base.config().character).splitlines():
         o += len(line.encode()) + 1
         out.append(blank(C.PcMessage, f="log", o=o, t=now + line[19:]))
@@ -187,6 +187,7 @@ def wealth(real: bool = False) -> list[str]:
     def wait(f):
         began = time.time()
         end = began + (part.TAKE_SEC if real else 10)
+        d.inbox.join()
         while time.time() < end and (d.stash.line.busy() or not d.stash.line.q.empty()):
             time.sleep(0.05)
         texts.append(read("overlay.json"))
@@ -221,6 +222,51 @@ def wealth(real: bool = False) -> list[str]:
     told = [base64.b64decode(x.split()[-1]).decode("utf-16-le") for x in f.told]
     bad += [] if all(any("Remove-Item" in x and n in x for x in told) for n in (orbs, other)) else ["게임 PC의 그림을 안 지움"]
     return [f"창고 재산: {x}" for x in bad]
+
+
+def behind(times: int = 20) -> list[str]:
+    """갓 깔아 게임 로그를 처음부터 읽는 동안 복사한 것: 로그를 다 읽기 전에 판정하고, 로그는 빠짐없이 차례대로 읽나. 끼울지의 기준이 없는 세팅은 한 번만 적고 카드를 안 만드나"""
+    from app import live
+    from . import core
+    one, seen = log_messages(0 if times == 20 else 5), {}
+    size = one[-1].o
+    logs = [dataclasses.replace(m, o=m.o + i * size) for i in range(times) for m in one]
+    old = {k: os.environ.get(k) for k in ENV}
+
+    def judged(clip, **_):
+        seen["o"], seen["sec"] = live.state().log_offset, time.time() - seen["at"]
+        return blank(C.Verdict)
+
+    def unset(*_):
+        raise base.ToolError("not_set", "기준이 없다")
+    talk = [blank(C.PcMessage, f="hello"), blank(C.PcMessage, f="beat", game=True), *logs, lambda f: seen.update(at=time.time()), copied("희귀/반지")]
+    with tempfile.TemporaryDirectory(prefix="poe-daemon-", ignore_cleanup_errors=base.host.WINDOWS) as var, Fakes(talk) as f:
+        os.environ.update(POE_VAR=var, POE_MARKET="saved", POE_PC_DIR=os.path.join(var, "pc"))
+        f.judge_judge, f.character_weights = judged, unset
+        try:
+            f._put(base, "is_copy", lambda: False)
+            d = core.Daemon()
+            d.start()
+            began = time.time()
+            d.read()
+            seen["all"] = time.time() - began
+            settle(d, 5)
+            end = time.time() + 10
+            while time.time() < end and "character.weights" not in f.did:
+                time.sleep(0.1)
+            time.sleep(0.3)
+            d.chores.stop()
+            s, n = live.state(), len(live.events(6 * 1440, ("death",)))
+            said = [r for r in base.logs(10, "daemon") if "옵션 점수" in str(r.get("job") or r["what"]) or "카드" in str(r.get("job"))]
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    if times != 20:
+        print(f"밀린 로그 {len(logs)}줄을 {seen['all']:.1f}초에 읽음. 복사는 {seen.get('sec', -1):.2f}초 뒤, {seen.get('o', 0) * 100 // logs[-1].o}% 읽었을 때 판정")
+    bad = [] if seen.get("o", logs[-1].o) < logs[-1].o else [f"복사가 밀린 로그를 다 기다렸다: {seen}"]
+    bad += [] if (s.log_offset, s.area, n) == (logs[-1].o, "운하 은신처", 5 * times) else [f"밀린 로그를 빠뜨렸다: {s.log_offset}/{logs[-1].o}, {s.area}, 사망 {n}"]
+    bad += [] if [r["what"] for r in said] == ["옵션 점수 안 잼"] and "craft.slot_card" not in f.did else [f"기준이 없는 세팅: {said}"]
+    return [f"밀린 로그: {x}" for x in bad]
 
 
 def moving(f: Fakes, d) -> list[str]:
@@ -354,7 +400,7 @@ def cut() -> list[str]:
 
 
 def check() -> C.ToolStatus:
-    bad = play()[1] + silent() + wealth()
+    bad = play()[1] + silent() + wealth() + behind()
     broken = sorted({m for need in NEED.values() for m in need})
     lost = CALLS - set(play(broken="pc", wait_s=5)[0].did)       # 보내기가 다 실패해도 부르는 일은 이어진다
     bad += [f"pc 고장: {x}를 안 부름" for x in sorted(lost)]
@@ -466,7 +512,9 @@ def hiding() -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["wealth"]:
+    if sys.argv[1:2] == ["behind"]:          # 옛 로그 145줄을 이만큼 되풀이한 것을 읽으며 잰다
+        print("안 된 것:", behind(int(sys.argv[2])) or "없음")
+    elif sys.argv[1:] == ["wealth"]:
         print("안 된 것:", wealth(real=True) or "없음")
     elif sys.argv[1:] == ["hide"]:
         hiding()

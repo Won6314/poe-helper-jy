@@ -140,6 +140,49 @@ def _pwsh() -> str:
     return shutil.which("pwsh") or os.path.expanduser("~/opt/pwsh/pwsh")
 
 
+
+def old_log(mb: float) -> str:
+    """갓 깐 PC에 쌓여 있는 게임 로그의 모양. 다섯 줄에 하나가 도우미가 보는 줄이다"""
+    head = "2026/12/20 10:00:00 1 2caa05ff [INFO Client 1] "
+    one = "".join(f'{head}Generating level 65 area "MapA{i % 9}" with seed {i}\n' + f"{head}[SHADER] Delay: OFF, nothing the helper reads, line {i}\n" * 4 + f"{head}[SCENE] Set Source [가라앉은 도시 {i % 9}]\n" + f"{head}[ENGINE] nothing the helper reads, line {i}\n" * 4 for i in range(500))
+    return one * max(1, round(mb * 1e6 / len(one.encode())))
+
+
+def behind(pc: str, mb: float = 1, look_ms: int = 5) -> tuple[list[str], float, float]:
+    """진짜 reader.ps1: 밀린 게임 로그를 흘리는 도중에 들어온 복사를 먼저 내보내나. 로그는 빠짐없이 차례대로인가 -> (틀린 것, 복사가 나온 초, 로그를 다 흘린 초)"""
+    folder = os.path.join(pc, "behind")
+    os.makedirs(folder)
+    at = lambda name: os.path.join(folder, name)
+    base.write(at("log"), old_log(mb))
+    base.write(at("clip"), "old\n")
+    text = link.reader(GAME=q("no-such-game"), LOG=q(at("log")), LOGOFF="0", CLIP=q(at("clip")), REQ=q(at("req")), STASH=q(at("stash")), PREFILTER=q(r"Generating level|\[SCENE\]")).replace("-ge 500", f"-ge {look_ms}")
+    shell = "powershell" if base.host.WINDOWS else _pwsh()
+    p = subprocess.Popen([shell, "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.b64encode((link.PRE + text).encode("utf-16-le")).decode()], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+    late, size, seen, clip, began = threading.Timer(300, p.kill), os.path.getsize(at("log")), [0], None, 0.0
+    late.start()
+    try:
+        for raw in p.stdout:
+            d = json.loads(raw)
+            if "hello" in d:
+                began = time.time()
+                with open(at("clip"), "a", encoding="utf-8") as f:
+                    f.write("새 복사\n")
+            elif d.get("f") == "clip" and "t" in d:
+                clip = (time.time() - began, seen[-1], d["t"])
+            elif d.get("f") == "log":
+                seen.append(d["o"])
+            if seen[-1] >= size and clip:
+                break
+    finally:
+        late.cancel()
+        p.kill()
+        p.wait()
+    took = time.time() - began
+    bad = [] if clip and clip[1] < size and clip[2] == "새 복사" else [f"밀린 로그 도중의 복사: {clip}, 로그 {size}"]
+    bad += [] if seen == sorted(seen) and seen[-1] == size and len(set(seen)) >= open(at("log"), encoding="utf-8").read().count("Generating level") * 2 else [f"밀린 로그를 빠뜨렸다: {seen[-1]}/{size}, {len(seen)}줄"]
+    return bad, clip[0] if clip else -1, took
+
+
 def reading(pc: str) -> list[str]:
     """진짜 reader.ps1: stash.jsonl이 없는 PC에서 멈추지 않고, 뒤에 생긴 첫 줄부터 흘리나. 가져오기는 이름을 가리나"""
     folder = os.path.join(pc, "reader")
@@ -147,7 +190,7 @@ def reading(pc: str) -> list[str]:
     at = lambda name: os.path.join(folder, name)
     for n in ("log", "clip", "req"):
         base.write(at(n), "old\n")
-    text = link.script("reader.ps1", GAME=q("no-such-game"), LOG=q(at("log")), LOGOFF="0", CLIP=q(at("clip")), REQ=q(at("req")), STASH=q(at("stash")), PREFILTER=q("x"))
+    text = link.reader(GAME=q("no-such-game"), LOG=q(at("log")), LOGOFF="0", CLIP=q(at("clip")), REQ=q(at("req")), STASH=q(at("stash")), PREFILTER=q("x"))
     p = subprocess.Popen([_pwsh(), "-NoProfile", "-NonInteractive", "-Command", link.PRE + text], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     late, got = threading.Timer(25, p.kill), []
     late.start()
@@ -318,6 +361,9 @@ def run(real: list[str] | None = None) -> tuple[list[str], dict]:
         want(len(names) == 7 and all(device.STASH_FILE.fullmatch(n) for n in names) and sorted(os.listdir(os.path.join(pc, "stash"))) == names[-5:], f"stash.jsonl: {names}")
     want({"123.4 div", "+3.2 div", "모름 2칸", "45.0 div", "오브: 123.4 div · 12-29 23:16에 읽음 · 모름 2칸 · 시세 없음 1종 · 가려져 앞서 읽은 값 3칸", "1,450개", "시세 없음", "12-28: 120.2 div (오브, 모름 3칸)"} <= set(texts["wealth"]), f"재산 탭: {texts['wealth']}")
     bad += reading(pc)
+    bad += behind(pc)[0]
+    line = link.reader(GAME=q("PathOfExile_KG"), LOG=q("C:\\" + "x" * 90), LOGOFF="100000000", CLIP=q("C:\\" + "x" * 70), REQ=q("C:\\" + "x" * 70), STASH=q("C:\\" + "x" * 70), PREFILTER=q("x" * 80))
+    want(len(base64.b64encode((link.PRE + line).encode("utf-16-le"))) < 8000, "reader.ps1이 명령 줄에 싣기에 너무 길다")
     # 창이 적은 단추를 서버가 읽나
     with open(os.path.join(pc, "req.jsonl"), encoding="utf-8") as f:
         press = [feed._request(x, deque()) for x in f]
@@ -349,6 +395,12 @@ if __name__ == "__main__":
             print(*row, name)
     elif what[0] == "temple":
         print(*map(draw_temple, what[1:]), sep="\n")
+    elif what[0] == "behind":          # behind 23.6 = 갓 깔았을 때의 로그 크기(MB)
+        folder = base.var("pc-check", "behind-run")
+        shutil.rmtree(folder, ignore_errors=True)
+        found, clip, whole = behind(folder, float(what[1]), 500)
+        shutil.rmtree(folder)
+        print(f"복사는 {clip:.1f}초, 로그 끝까지 {whole:.1f}초", found or "괜찮다")
     elif what[0] == "send":
         send(what[1])
     else:
