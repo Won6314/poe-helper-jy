@@ -216,6 +216,8 @@ def _code(f):
 
 
 def check() -> ToolStatus:
+    if run.base.host.WINDOWS:
+        return ToolStatus('web', True, '윈도우에서는 못 켜는 것이라 건너뜀', None)
     at = time.time()
     with tempfile.TemporaryDirectory(prefix='web-check-') as d, mock.patch.object(run, '_limit', lambda: d):
         talk = os.path.join(d, 'talk')

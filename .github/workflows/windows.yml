@@ -38,6 +38,7 @@ jobs:
         if: success() || failure() && steps.setup.outcome == 'success'
         run: |
           .\poe.cmd status
+          .\poe.cmd web start
           .\poe.cmd check base gamedata setting craft content cli wealth live web
           '{"name":"반지","slot":"ring1","bases":["자수정 반지"],"ilvls":[80,81,82],"implicit":"","prefix":["생명100","*","*"],"suffix":["번저30","냉저30","*"],"worth_div":1,"allow":[],"ban":[]}' | .\poe.cmd setting put goals.반지 -
           if ($LASTEXITCODE) { exit 1 }

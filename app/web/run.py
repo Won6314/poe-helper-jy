@@ -223,6 +223,8 @@ def _opened(top):
 
 def start(hours: float = 4, port: int | None = None) -> WebState:
     """port를 주면 밖에 열지 않고 127.0.0.1의 그 포트에만 연다(시험)"""
+    if base.host.WINDOWS:
+        raise ToolError('not_set', '피시방용 웹 화면은 윈도우에 깐 도우미에서는 못 켠다. 우분투에 깐 도우미에서만 된다')
     if not 0 < hours <= MAX_HOURS:
         raise ToolError('bad_input', f'켜 둘 시간은 0보다 크고 {MAX_HOURS}시간까지다: {hours:g}')
     if port is not None and not 1024 <= port <= 65535:
