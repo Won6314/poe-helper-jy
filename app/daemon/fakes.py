@@ -229,6 +229,9 @@ class Fakes:
     def ninja_prices(self):
         return blank(C.PriceTable, at="2026-12-27T00:00:00+09:00")
 
+    def ninja_unique_prices(self):
+        return blank(C.UniqueTable, at="2026-12-27T00:00:00+09:00")
+
     def wiki_show(self, title):
         return blank(C.WikiTopic, title=title)
 
@@ -256,15 +259,19 @@ class Fakes:
         unique = "희귀도: 고유" in text
         return blank(C.Item, rarity="Unique" if unique else "Rare", base="담청색 목걸이", base_en="Azure Amulet")
 
-    def value_base_uniques(self, item):
-        return blank(C.BaseUniques, base=item.base, base_en=item.base_en, chaos_ex=10.0, rows=(("영원한 응시", 1.0, None),))
-
     def filter_state(self):
         return blank(C.FilterState, have="0.4.0", latest="0.4.1", hidden=dict(self.hidden), hide_pending=self.pending)
 
-    def filter_hide(self, found):
-        self.pending = self.pending or found.base_en not in self.hidden
-        self.hidden[found.base_en] = found.base
+    def filter_hides(self, base_en):
+        price = C.UniquePrice("Eternal Gaze", base_en, 1.0, 900, False, 0, (), (), "")
+        return C.HideList("", 90.0, 6.0, False, (C.HideRow("담청색 목걸이", base_en, None, (("영원한 응시", price),), ()),))
+
+    def filter_hide(self, base_en):
+        self.pending = self.pending or base_en not in self.hidden
+        self.hidden[base_en] = "담청색 목걸이"
+        return self.filter_state()
+
+    def filter_hide_all(self):
         return self.filter_state()
 
     filter_news = filter_state

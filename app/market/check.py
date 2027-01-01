@@ -1,13 +1,14 @@
 """짧은 확인. 거래소에 묻지 않는다. saved/의 것은 2026-12-27에 실제로 찾은 답 하나다(검색문, 검색 답, 매물 원문)."""
-import contextlib, json, os, shutil, tempfile, time
+import collections, contextlib, datetime, itertools, json, os, shutil, tempfile, time
 from dataclasses import replace
 from unittest import mock
-from app import base
-from app.base import ToolError
-from app.contracts import ToolStatus
+from app import base, gamedata
+from app.base import ToolError, dto
+from app.contracts import GearGoal, Money, StatNeed, ToolStatus
 from . import finds, limit, query, site, store
 
 SAVED = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'saved')
+EACH = 40                   # 있는 매물을 막지 않는지 볼 때 부위마다 보는 수. 전부는 python3 -m app.market.check
 
 
 def health() -> ToolStatus:
@@ -276,12 +277,268 @@ def roads():
     return bad
 
 
+def again() -> list[str]:
+    """일부만 온 답을 몇 번 찾나: 그냥은 다섯 번까지, again을 주면 그만큼 더, done이 참이면 더 안 찾는다"""
+    bad, x = [], dto.sample('Listing')
+    for how, want in (({}, 5), ({'again': 1}, 2), ({'again': 1, 'done': lambda got, at: True}, 1), ({'done': lambda got, at: len(got) > 1}, 2)):
+        sent = []
+
+        def search(body, count, patient):
+            sent.append(body)
+            return site.Answer(at=base.now(), total=100000, cut=True, raws={}, via='PoB', why=None, note=None)
+        rows = lambda *a: [replace(x, id=str(len(sent)), price=Money(100 / len(sent), 'exalted', 100 / len(sent)))]
+        with mock.patch.object(site, 'search', search), mock.patch.object(store, 'read_all', rows), mock.patch.object(store, 'put', lambda *a: None), mock.patch.object(finds, '_keep', lambda r, mark: r), mock.patch.object(limit, 'room', lambda *a: True):
+            r = finds.find(query.new(base='에메랄드'), **how)
+        if len(sent) != want or r.first_is_cheapest:
+            bad.append(f'다시 찾기 {sorted(how)}: {len(sent)}번, {want}번이어야 함')
+    return bad
+
+
+# ---- 게임에 없는 조건 막기: 있는 매물은 하나도 막지 않아야 한다 ----
+
+def _asks(item):
+    """그 아이템의 접두와 접미를 수치까지 모두 건 조건. 베이스로 하나, 부위로 하나"""
+    have = {}
+    for line in item.lines:
+        for stat, v in line.stats if line.kind not in ('implicit', 'rune', 'enchant') else ():
+            have[stat] = v if v is None or have.get(stat) is None else have[stat] + v      # 거래소는 같은 옵션 두 줄을 더해서 본다
+    need = tuple(StatNeed(f'explicit.{s}', v, None, f'explicit.{s}') for s, v in have.items())
+    return [query.new(need=need, **kw) for kw in ({'base': item.base}, {'category': item.category}) if need and all(kw.values())]
+
+
+def _again(item):
+    """줄의 글로 다시 읽은 아이템. 분열 줄이 여럿이면 거래소가 글과 번호를 엇갈려 준 매물이 있어, 번호로 읽은 것과 다를 수 있다. 못 읽으면 그대로"""
+    try:
+        if item.raw_en:
+            return gamedata.read_pob(item.raw_en.replace('Rarity: MAGIC', 'Rarity: RARE', 1))      # 마법은 이름 줄이 없다
+        own = dict.fromkeys(x.text for x in item.lines if x.kind not in ('implicit', 'rune', 'enchant') and x.text)
+        return gamedata.read_lines(item.base, list(own))
+    except ToolError:
+        return item
+
+
+def real(each=None):
+    """창고의 고유 아닌 매물(each면 부위마다 그만큼)을 그대로 조건으로 -> (본 수, 막힌 것, 거래소의 줄과 번호가 어긋나 잘못 읽힌 것의 수)"""
+    n, bad, off = collections.Counter(), [], 0
+    where = "rarity IN ('Rare', 'Magic', 'Normal') AND category=? ORDER BY id" + (f' LIMIT {each}' if each else '')
+    for (cat,) in {(r['category'],) for r in store.rows("category IS NOT NULL GROUP BY category")}:
+        for r in store.rows(where, (cat,)):
+            item = store._item(r['item'])
+            asks = _asks(item)
+            n[cat] += bool(asks)
+            no = next(filter(None, map(query.impossible, asks)), None)
+            if no or not each:
+                again = next(filter(None, map(query.impossible, _asks(_again(item)))), None)
+                off += bool(no and not again)
+                no = again
+            if no:
+                bad.append(f"{r['id'][:12]} {item.base}: {no.say}")
+    return n, bad, off
+
+
+def past():
+    """지난 검색 -> (나온 것이 있던 수, 그 가운데 막히는 것, 0건이던 수, 그 가운데 막히는 것)"""
+    hit, zero = [], []
+    for no in finds._numbers():
+        r = finds.result(no)
+        if r.query and r.via != '창고':
+            e = query.impossible(r.query)
+            (hit if r.total else zero).append(e and f'{no}: {e.say}')
+    return len(hit), [x for x in hit if x], len(zero), [x for x in zero if x]
+
+
+def never():
+    """게임에 없는 조건은 한도를 잡기 전에 막고, 있을 수 있는 것은 두나. 여럿을 찾을 때는 그 검색만 건너뛰나"""
+    need = lambda t: gamedata.needs(t)
+    bad = []
+    for kw, text, want in (({'base': '타살리오의 각반'}, '이속35 방어도증가80', '방어구방어도증가80'), ({'category': 'accessory.amulet'}, '방어구방어도증가20', '방어도증가20'), ({'category': 'weapon.twomace'}, '근접레벨5 공격레벨3', '--any'),
+                           ({'category': 'armour.boots'}, '생명300', '하한'), ({'category': 'accessory.ring'}, '카저35', None), ({'category': 'weapon.twomace', 'rarity': 'any'}, '근접레벨5 공격레벨3', None)):
+        e = query.impossible(query.new(need=need(text), **kw))
+        if (e is None) != (want is None) or e and want not in e.fix:
+            bad.append(f'{kw} {text}: {e}, 바라는 것 {want}')
+    x, sent = site_answer(), []
+    with _apart(), mock.patch.object(site, 'search', lambda *a: sent.append(a) or x):
+        ok, no = query.new(category='armour.boots', need=need('이속30')), query.new(category='armour.boots', need=need('생명300'))
+        got = finds._find_each([no, ok])
+        if len(got) != 1 or len(sent) != 1 or '건너뛴 검색 1번' not in (got[0].note or ''):
+            bad.append(f'안 되는 검색만 건너뛰지 않는다: 물음 {len(sent)}번, {[r.note for r in got]}')
+        for f in (lambda: finds.find(no), lambda: finds._find_each([no, no])):
+            try:
+                f()
+                bad.append('게임에 없는 조건을 거래소에 보낸다')
+            except ToolError as e:
+                if e.code != 'bad_input' or len(sent) != 1:
+                    bad.append(f'막은 까닭이나 물은 수가 다르다: {e.code}, {len(sent)}번')
+    return bad
+
+
+# ---- 합친 목표 찾기와 앞의 답 ----
+
+GOAL = dict(name='확인', slot='ring1', ilvls=(80,), implicit='', worth_div=1.0, allow=(), ban=())
+GOALS = (GearGoal(**{**GOAL, 'slot': 'gloves'}, bases=('거대한 미트', '바알 미트', '파괴자 미트', '화려한 미트', '기사의 미트', '거신 미트'), prefix=('화염@60', '번개@60 냉기@60 물리@60', '생명120'),
+                  suffix=('근접레벨2', '원소적용32', '치확20 치피25 공격범위10 처치생명41 냉저30 번저30 힘25')),
+         GearGoal(**GOAL, bases=('토파즈 반지', '사파이어 반지', '루비 반지', '자수정 반지'), prefix=('화염@65', '번개@54 냉기@54', '생명100'), suffix=('화저30 냉저30 번저30', '화저30 냉저30 번저30', '*')),
+         GearGoal(**GOAL, bases=('토파즈 반지',), prefix=('화염@65', '번개@54 냉기@54', '생명100'), suffix=('카저16', '화저30 냉저30 번저30 모든원소저항12', '*')),
+         GearGoal(**GOAL, bases=('토파즈 반지', '사파이어 반지', '루비 반지', '자수정 반지'), prefix=('화염@65', '번개@60 냉기@60', '생명120 화염피해23'), suffix=('기절방파20', '번카저15 냉카저15 화카저15', '화저30 냉저30 번저30 모든원소저항15')))
+
+
+def _meets(q, item):
+    """거래소처럼 본다: 접두와 접미의 같은 옵션은 더하고, 묶음마다 맞는 조건의 수를 센다"""
+    have = collections.defaultdict(float)
+    for line in item.lines:
+        for s, v in line.stats if line.kind not in ('implicit', 'rune', 'enchant') else ():
+            have[s] += v or 0
+    ok = lambda n: (s := n.stat.split('.', 1)[1]) in have and (n.min is None or have[s] >= n.min) and (n.max is None or have[s] <= n.max)
+    return all(map(ok, q.need)) and all(sum(map(ok, xs)) >= k for k, xs in q.some)
+
+
+def goals():
+    """합친 검색 하나가 나눠 찾던 것을 하나도 안 빠뜨리고, 한 칸의 옵션을 여럿 가진 헛것은 안 받나. 만든 아이템(칸마다 첫 옵션과 마지막 옵션)과 창고의 매물로 본다"""
+    bad, seen, met = [], 0, 0
+    for goal, miss in itertools.product(GOALS, (1, 2)):
+        slots, line = finds._slots(goal), gamedata.read_lines(goal.bases[0], ['생명력 최대치 +100']).lines[0]
+        whole, parts = finds._goal_queries(goal, miss)
+        if len(whole) != 1:
+            bad.append(f'{goal.bases[0]}: 합치지 못한다')
+            continue
+        made = []
+        for at, drop in itertools.product((0, -1), itertools.combinations(range(len(slots)), miss)):
+            picks, used = [], set()
+            for i, (text, ns) in enumerate(slots):
+                n = next(n for n in (ns[::-1] if at else ns) if (text, n.stat) not in used)
+                used.add((text, n.stat))
+                picks += [] if i in drop else [n]
+            made.append(replace(gamedata.read_lines(goal.bases[0], []), lines=tuple(replace(line, kind='explicit', stats=((n.stat.split('.', 1)[1], n.min),)) for n in picks)))
+        if any(not _meets(whole[0], x) or len(finds._lacks(x, slots)) != miss for x in made):
+            bad.append(f'{goal.bases[0]}: {miss}칸 모자란 것을 합친 검색이 빠뜨린다')
+        for x in store.stock(made[0].category, hours=24 * 365, alive_only=False):
+            old = any(_meets(q, x.item) for q in parts) and len(finds._lacks(x.item, slots)) <= miss
+            hit = _meets(whole[0], x.item)
+            seen, met = seen + old, met + hit
+            if old and not hit:
+                bad.append(f'{goal.bases[0]}: 합친 검색이 창고의 {x.id[:12]}을 빠뜨린다')
+    slots = finds._slots(GOALS[0])
+    junk = replace(made[0], lines=tuple(replace(line, kind='explicit', stats=((n.stat.split('.', 1)[1], n.min),)) for n in (slots[0][1][0], *slots[1][1], *slots[5][1])))      # 접두 셋이 두 칸, 접미 일곱이 한 칸
+    if _meets(finds._goal_queries(GOALS[0], 1)[0][0], junk):
+        bad.append('두 칸 넘게 모자란 것이 합친 검색에 든다')
+    twice = replace(GOALS[2], suffix=('화저30 냉저30', '번저30 냉저30', '카저16'))      # 냉기 저항 하나가 두 칸을 채운다
+    if finds._goal_queries(twice, 1)[0] or len(finds._goal_queries(twice, 1)[1]) != 6 or finds._goal_queries(GOALS[0], 0)[0]:
+        bad.append('합칠 수 없는 목표를 합치거나 나누지 못한다')
+    return bad, seen, met
+
+
+def before():
+    """훑어보는 찾기만 10분 안의 같은 조건에 앞의 답을 주고, find와 채우기는 늘 새로 묻는다"""
+    bad, sent = [], []
+    with _apart():
+        os.environ['POE_MARKET'] = ''
+        raws = {e['id']: e for e in site._answers()[0]['entries'] if e}
+        q = query.parse(site._answers()[0]['body']['query'], count=20)
+        q = replace(q, need=gamedata.needs('생명100 카저15'))
+        turned = replace(q, need=tuple(replace(n, label='다른 낱말') for n in q.need[::-1]))
+        with mock.patch.object(site, 'search', lambda body, n, *a: sent.append(n) or site.Answer(base.now(), 99, False, dict(list(raws.items())[:n]), 'PoB', None, None)):
+            first, clock = finds.browse(q), datetime.datetime.now(store.KST)
+            for what, ask, minutes, want in (('차례와 낱말만 다른 것', lambda: finds.browse(turned), 9, 0), ('덜 받는 것', lambda: finds.browse(replace(q, count=3)), 9, 0), ('더 받는 것', lambda: finds.browse(replace(q, count=30)), 0, 1),
+                                             ('--fresh', lambda: finds.browse(q, True), 0, 1), ('값을 매기는 찾기', lambda: finds.find(q), 0, 1), ('11분 뒤', lambda: finds.browse(q), 11, 1)):
+                sent.clear()
+                with mock.patch.object(site, 'now', lambda: (clock + datetime.timedelta(minutes=minutes)).isoformat(timespec='seconds')):
+                    r = ask()
+                if len(sent) != want or not want and (r.no not in range(first.no, first.no + 9) or f'{minutes}분 전 답' not in r.note):
+                    bad.append(f'{what}: 물음 {len(sent)}번, 바라는 것 {want}번. {r.note}')
+
+    def refuse(body, n, *a):
+        sent.append(n)
+        if len(sent) == 1:
+            raise ToolError('bad_input', '너무 복잡하다')
+        return site_answer()
+    sent.clear()
+    with _apart(), mock.patch.object(site, 'search', refuse), mock.patch.object(base, 'log', lambda *a, **k: None):
+        if len(finds.find_goal(GOALS[0], 1)) != 6 or sent != [finds.COLLECT] * 7:
+            bad.append(f'거절된 합친 검색을 나누지 않는다: {sent}')
+        sent[:] = [0]
+        if len(finds.find_goal(GOALS[0], 1, each=True, fresh=True)) != 6 or sent[1:] != [finds.COLLECT] * 6:
+            bad.append(f'--each가 빠진 칸마다 묻지 않는다: {sent[1:]}')
+    with _apart(), mock.patch.object(site, 'search', lambda *a: replace(site_answer(), total=60)):
+        one, many = finds.find_goal(GOALS[0], 1), finds.find_goal(GOALS[0], 1, each=True)
+        if '--each(검색 6번)' not in (one[0].note or '') or any('--each' in (r.note or '') for r in many):
+            bad.append(f'덜 본 것을 보는 길을 말하지 않는다: {one[0].note}')
+    return bad
+
+
+def gather():
+    """50개를 넘으면 이어 받고, 창고에서 24시간 안에 본 것은 다시 안 받고, 차례가 어긋난 저장된 값은 어차피 보내는 받기의 빈자리에서 새로 받나. 값을 매기는 find는 다 받는다. 아무것도 보내지 않는다"""
+    with open(os.path.join(SAVED, '루비.json'), encoding='utf-8') as f:
+        raw = next(e for e in json.load(f)['entries'] if e)
+    price, asked, got, gave, bad = {f'{i:064x}': float(i) for i in range(1, 131)}, [], [], [], []
+    ok, clock = lambda b: {'status': 200, 'headers': {}, 'body': b}, [datetime.datetime.now(store.KST)]
+
+    class Pob:
+        def search(self, body):
+            span = body['query']['filters'].get('trade_filters', {}).get('filters', {}).get('price', {})
+            hit = sorted((i for i, p in price.items() if span.get('min', 0) <= p <= span.get('max', 1e9)), key=price.get)
+            asked.append(span)
+            return ok({'id': 'x', 'total': len(hit), 'result': hit[:query.PAGE]})
+
+        def fetch(self, ids, no):
+            got.extend(ids)
+            return ok({'result': [{**raw, 'id': i, 'listing': {**raw['listing'], 'price': {'amount': price[i], 'currency': 'exalted'}}} for i in ids]})
+
+    def see(what, want, ask, hours=0):
+        """want = (검색, 새로 받은 수, 돌려준 자리)"""
+        asked.clear(), got.clear(), gave.clear()
+        clock[0] += datetime.timedelta(hours=hours)
+        r = ask()
+        ex = [x.price.ex for x in r.listings]
+        if (len(asked), len(got), len(gave)) != want or ex != sorted(ex) or len({x.id for x in r.listings}) != len(ex):
+            bad.append(f'{what}: 검색 {len(asked)}, 받음 {len(got)}, 돌려준 자리 {len(gave)}, 바라는 것 {want}. 매물 {len(ex)}개 {ex[:3]}~{ex[-3:]}')
+        return r
+    q = query.new(base='루비', count=50)
+    with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {'POE_MARKET': '', 'POE_VAR': d}), mock.patch.object(site, '_by_pob', lambda use, *a: use(Pob())), mock.patch.object(limit, 'reserve', lambda *a: None), \
+            mock.patch.object(limit, 'after', lambda *a: None), mock.patch.object(limit, 'back', gave.append), mock.patch.object(store, '_unit', lambda c: 1.0), mock.patch.object(base, 'now', lambda: clock[0].isoformat(timespec='seconds')):
+        r = see('100개 모으기', (2, 98, 0), lambda: finds.browse(replace(q, count=100)))      # 둘째 검색은 50 × 0.97부터라 49와 50이 겹친다. 그 둘은 다시 안 받는다
+        if len(r.listings) != 98 or '130개 가운데 싼 98개' not in r.note:
+            bad.append(f'모은 수나 말이 다르다: {len(r.listings)}개, {r.note}')
+        r = see('23시간 뒤', (1, 0, 1), lambda: finds.browse(q), 23)
+        if not all(x.seen_at < r.at and x.alive for x in r.listings) or '저장된 것 50개' not in r.note:
+            bad.append(f'저장된 것의 본 때가 안 남는다: {r.note}')
+        from . import commands
+        if (text := commands.text(r)).count('에 본 값') != 51:      # 모은 줄 하나와 매물마다 하나
+            bad.append(f'언제 본 값인지 안 보인다: {text[:300]}')
+        price[f'{5:064x}'], price['f' * 64] = 40.5, 0.5      # 다섯째가 값을 올렸고 새 매물이 하나 올라왔다
+        r = see('값이 바뀐 것', (1, 2, 0), lambda: finds.browse(q), 0.5)
+        if next(x for x in r.listings if x.id == f'{5:064x}').price.amount != 40.5:
+            bad.append('차례가 어긋난 저장된 값을 새로 받지 않는다')
+        see('값을 매기는 찾기', (1, 50, 0), lambda: finds.find(q))
+        see('24시간이 지난 뒤', (1, 50, 0), lambda: finds.browse(q), 24.01)
+        see('--fresh', (1, 50, 0), lambda: finds.browse(q, True))
+        price.update({i: 7.0 for i in price})
+        if '이어 묻지 못했다' not in (see('같은 값이 몰린 것', (2, 50, 1), lambda: finds.browse(replace(q, count=100), True)).note or ''):
+            bad.append('이어 받지 못한 까닭을 말하지 않는다')
+    return bad
+
+
+def site_answer():
+    return site.Answer(base.now(), 0, False, {}, 'PoB', None, None)
+
+
 def check() -> ToolStatus:
     t = time.time()
     n, bad = queries()
-    bad += judge_query() + limits() + stops() + moves() + flow() + roads()
+    missed, whole, met = goals()
+    bad += judge_query() + limits() + stops() + moves() + flow() + roads() + never() + again() + missed + before() + gather()
+    asked, wrong, _ = real(EACH)
+    hit, lost, *_ = past()
+    bad += [f'있는 매물을 막는다: {x}' for x in wrong] + [f'나왔던 검색을 막는다: {x}' for x in lost]
     read = len(store.stock(None, hours=24 * 365))
     if not read:
         bad.append('창고에서 읽은 매물이 없다')
-    line = f'검색문 {n}개, 창고 매물 {read}개를 읽음, {time.time() - t:.0f}초' if not bad else f'{len(bad)}곳: ' + ' / '.join(b[:400] for b in bad[:5])
+    line = f'검색문 {n}개, 창고 매물 {read}개를 읽음, 매물 {sum(asked.values())}개와 나왔던 검색 {hit}개를 안 막음, 목표에 모자란 매물 {whole}개를 합친 검색({met}개가 맞음)이 안 빠뜨림, {time.time() - t:.0f}초' if not bad else f'{len(bad)}곳: ' + ' / '.join(b[:400] for b in bad[:5])
     return ToolStatus('market', not bad, line, None if not bad else 'app/market을 고친다')
+
+
+if __name__ == '__main__':      # 창고 전부와 지난 검색 전부
+    n, bad, off = real()
+    hit, lost, zero, saved = past()
+    print(f'매물 {sum(n.values())}개 가운데 막힘 {len(bad)}, 잘못 읽힌 것 {off}: ' + ', '.join(f'{k} {v}' for k, v in sorted(n.items())), *bad, sep='\n  ')
+    print(f'나온 것이 있던 검색 {hit}개 가운데 막힘 {len(lost)}', *lost, sep='\n  ')
+    print(f'0건이던 검색 {zero}개 가운데 막힘 {len(saved)}', *saved, sep='\n  ')

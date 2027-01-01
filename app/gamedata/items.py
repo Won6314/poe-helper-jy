@@ -305,6 +305,20 @@ def _skills(text):
 
 # ---------- 거래소의 매물
 
+def _paired(mods):
+    """글을 제 번호의 줄로 되돌린 줄들. 분열 줄에 '최대 퀄리티'가 섞이면 거래소는 글만 다른 차례로 준다(2027-01-01, 글 "+45 to Spirit"에 마나의 번호와 등급).
+    번호, 등급, 굴림 범위는 서로 맞으므로 글만 옮긴다. 모두 제자리를 찾을 때만 옮긴다"""
+    mods = [m if isinstance(m, dict) else {'description': m} for m in mods or []]
+    said = lambda m: option.plain(m.get('description') or '')
+    fits = lambda m, text: option.fits((m.get('hash') or '').replace('stat.', '', 1), text)
+    off = [i for i, m in enumerate(mods) if m.get('hash') and not HIDDEN.search(said(m)) and not fits(m, said(m))]
+    if 2 <= len(off) <= 6:
+        for to in itertools.permutations(off):
+            if all(fits(mods[i], said(mods[j])) for i, j in zip(off, to)):
+                return [{**m, 'description': mods[to[off.index(i)]]['description']} if i in off else m for i, m in enumerate(mods)]
+    return mods
+
+
 def read_listing(raw: dict[str, Any]) -> Item:
     """거래소 매물 하나 {"id", "item", "listing"}. 한국어(카카오)와 영어(글로벌)를 다 읽는다"""
     it = raw.get('item') if isinstance(raw, dict) else None
@@ -335,15 +349,15 @@ def read_listing(raw: dict[str, Any]) -> Item:
                    runes=tuple(r.en if r else x for x in runes if x for r in [naming.name(x)]), skills=_granted(it))
     parts, whole, unknown, seen = {}, [], [], collections.Counter()
     for kind in ('rune', 'enchant', 'implicit', 'explicit', 'fractured', 'desecrated', 'crafted'):
-        for i, m in enumerate(it.get(kind + 'Mods') or []):
-            m = m if isinstance(m, dict) else {'description': m}
+        mods = _paired(it.get(kind + 'Mods'))
+        for i, m in enumerate(mods):
             text, sid, flags = option.plain(m.get('description') or ''), (m.get('hash') or '').replace('stat.', '', 1), m.get('flags') or {}
             k = next((x for x in ('fractured', 'desecrated', 'crafted') if flags.get(x)), kind)
             hid = HIDDEN.search(text)
             hit = None if hid else option.known(sid, text) if sid else _hit(text, item.category, k if k in TOP else None)
             subs = [] if k in TOP else m.get('mods') or []
             seen[k, sid, text] += 1
-            if len(subs) > 1 and len(subs) == sum(isinstance(x, dict) and x.get('hash') == m.get('hash') and x.get('description') == m.get('description') for x in it[kind + 'Mods']):      # 같은 줄이 여럿이면 거래소는 줄마다 그 옵션을 모두 단다(겹친 마법사의 유산). 줄마다 하나씩만 갖는다
+            if len(subs) > 1 and len(subs) == sum(x.get('hash') == m.get('hash') and x.get('description') == m.get('description') for x in mods):      # 같은 줄이 여럿이면 거래소는 줄마다 그 옵션을 모두 단다(겹친 마법사의 유산). 줄마다 하나씩만 갖는다
                 subs = subs[seen[k, sid, text] - 1:][:1]
             if not hid:
                 whole.append((k, hit, text))

@@ -1,5 +1,5 @@
 """FindQuery와 거래소의 검색문, 주소, 명령 사이를 옮긴다. 거래소에 묻지 않는다."""
-import base64, gzip, json, math, re, shlex, urllib.parse, zlib
+import base64, collections, functools, gzip, itertools, json, math, re, shlex, urllib.parse, zlib
 from app import base, gamedata
 from app.base import ToolError
 from app.contracts import FindQuery, StatNeed
@@ -12,6 +12,7 @@ DEFENCE = {'방어도': 'ar', '회피': 'ev', '에너지 보호막': 'es'}
 FLAGS = {'gem-level': '젬 레벨', 'area-level': '지역 레벨', 'ar': '방어도', 'ev': '회피', 'es': '에너지 보호막'}      # poe find의 선택 → props_min의 열쇠
 WITHIN = ('1hour', '3hours', '12hours', '1day', '3days', '1week', '2weeks', '1month', '2months')
 RARITY = ('any', 'nonunique', 'rare', 'magic', 'normal', 'unique')
+PAGE, MOST = 50, 200         # 거래소가 검색 한 번에 주는 번호의 수(01-01), 한 물음에 이어 받는 수
 
 
 def new(**kw):
@@ -40,8 +41,8 @@ def _bad(say):
 def _check(q):
     if not (q.base or q.category or q.unique or q.name or q.seller):
         _bad('베이스, 종류, 고유 이름, 이름, 판매자 가운데 하나는 있어야 한다')
-    if not 1 <= q.count <= 50:
-        _bad(f'받을 매물 수는 1~50이다: {q.count}')
+    if not 1 <= q.count <= MOST:
+        _bad(f'받을 매물 수는 1~{MOST}이다: {q.count}')
     if q.rarity not in RARITY:
         _bad(f'등급은 {", ".join(RARITY)}: {q.rarity}')
     if q.listed_within and q.listed_within not in WITHIN:
@@ -98,6 +99,12 @@ def body(q: FindQuery) -> dict:
     f = {'type_filters': {'filters': tf}, **{k: {'filters': v} for k, v in (('equipment_filters', eq), ('misc_filters', misc), ('trade_filters', tr)) if v}}
     x = {'status': {'option': 'any' if q.seller else 'securable'}, 'stats': stats, 'filters': f, **{k: v for k, v in (('term', q.name), ('name', q.unique), ('type', q.base)) if v}}
     return {'query': x, 'sort': {'price': 'asc'}}
+
+
+def same(q: FindQuery) -> str:
+    """거래소가 같은 검색으로 보는 조건이면 같은 글. 옵션을 적은 차례와 낱말은 상관없다"""
+    x, flat = body(q)['query'], lambda v: json.dumps(v, sort_keys=True, ensure_ascii=False)
+    return flat({**x, 'stats': sorted(({**g, 'filters': sorted(g['filters'], key=flat)} for g in x['stats']), key=flat)})
 
 
 def parse(x: dict, count: int = 10, note: str = '') -> FindQuery:
@@ -245,3 +252,106 @@ def command(q: FindQuery) -> str:
     if q.count != 10:
         put('--n', q.count)
     return 'poe find ' + ' '.join(map(shlex.quote, a))
+
+
+# ---- 게임에 있을 수 있는 조건인가. 확실히 없는 것만 말하고, 자료가 없거나 다른 길이 있으면 말하지 않는다 ----
+
+AFFIX = ('explicit', 'fractured', 'desecrated', 'crafted')      # 거래소의 explicit은 접두와 접미만 더해 본다. 고정 옵션, 타락 인챈트, 룬은 번호가 따로다
+# 한 줄의 수치가 등급의 최대치보다 커지는 길을 모두 겹친 배수. 수치는 craft_pools.json(PoB)과 craft_rules.json
+SPREAD = 1.22                       # 성화가 저마다 0.78~1.22배로 바꾼다. 타락이 바꾸는 폭은 자료가 없어 같다고 본다
+RESIST = 1 + 0.30 * SPREAD          # 군왕의 합금: 저항 옵션 규모 20~30%
+SUFFIX = 1 + 0.60 * SPREAD          # 주얼의 접두어·접미어 효과 40~60%
+MOLTEN = 1 + 0.40 * SPREAD          # 파괴 룬의 무기: 원소와 그 원소의 규모 20%씩, 속도와 치명타는 30%
+GROWN = {'accessory.ring': 1.7 * RESIST, 'accessory.amulet': 1.7 * RESIST, 'accessory.belt': RESIST, 'jewel': 1.2 * SUFFIX, 'weapon': MOLTEN}      # 기폭제 품질: 균열 반지 40 + 균열의 에센스 20 + 주입기 10, 주얼은 20
+CHEST = 'armour.chest'              # 메드베드의 보살핌을 박은 갑옷에는 '영혼' 옵션이 더 붙는데, 거의 모든 옵션과 겹친다
+# 옵션표(craft_options)에 없는 길로 더 크게, 또는 다른 묶음으로 붙는 옵션: 시간술·광폭화·부패·지정사수 룬(PoB의 …Influence), 창세의 나무(Genesis…), 카오스로 바뀐 것(Converted…). 이것은 판단하지 않는다
+UNSURE = {'armour.boots': ('stat_258119672', 'stat_924253255', 'stat_3377888098', 'stat_2250533757'), 'armour.helmet': ('stat_3143918757',),
+          'armour.gloves': ('stat_1303248024', 'stat_1829102168', 'stat_587431675', 'stat_2557965901'), 'accessory.amulet': ('stat_458438597',),
+          'accessory.ring': ('stat_2974417149', 'stat_2074866941', 'stat_3482326075', 'stat_1691403182', 'stat_124131830', 'stat_458438597'),
+          'accessory.belt': ('stat_789117908', 'stat_458438597', 'stat_2162097452'), 'weapon.staff': ('stat_3398787959',), 'weapon.wand': ('stat_3398787959',)}
+
+
+@functools.lru_cache(None)
+def _rolls(base):
+    """{옵션: {(쪽, 묶음): 한 줄의 최대}}, {한 줄에 함께 든 옵션 둘}"""
+    tops, pairs = collections.defaultdict(dict), set()
+    category = gamedata.read_lines(base, []).category
+    more = SPREAD * GROWN.get(category, GROWN.get(category.split('.')[0], 1))
+    for o in gamedata.craft_options(base):
+        for stat, _, hi in o.ranges:
+            if stat not in UNSURE.get(category, ()):
+                tops[stat][o.side, o.group] = max(tops[stat].get((o.side, o.group), 0), hi)
+        pairs |= {frozenset(x) for x in itertools.combinations([s for s, *_ in o.ranges], 2)}
+    for v in tops.values() if category == CHEST else ():
+        v[None, '영혼'] = math.inf
+    return dict(tops), pairs, more
+
+
+def _bases(q):
+    """조건에 맞는 베이스마다의 옵션표. 고유가 섞이거나 옵션표가 없으면 ()"""
+    if q.rarity in ('any', 'unique') or q.unique or not (q.base or q.category):
+        return ()
+    try:
+        return tuple(map(_rolls, (q.base,) if q.base else gamedata.bases(q.category)))
+    except ToolError:
+        return ()
+
+
+@functools.lru_cache(None)
+def _name(sid):
+    try:
+        return next((r for r in gamedata.stats(sid) if r.stat == sid), None)
+    except ToolError:
+        return None
+
+
+@functools.lru_cache(None)
+def _twin(sid):
+    """'(특정)'만 다른 옵션. 없으면 None"""
+    if not (mine := _name(sid)):
+        return None
+    want = mine.en.replace(' (Local)', '') if '(Local)' in mine.en else mine.en + ' (Local)'
+    try:
+        return next((r for r in gamedata.stats(want) if r.en == want and r.stat.startswith('explicit.')), None)
+    except ToolError:
+        return None
+
+
+def _stat(n):
+    kind, _, stat = n.stat.partition('.')
+    return stat if kind in AFFIX else None
+
+
+def _alone(n, rolls, where):
+    """그 조건 하나가 안 되는 까닭 (말, 고치는 법) | None"""
+    stat = _stat(n)
+    have = [(sum(t[stat].values()), more) for t, _, more in rolls if stat in t]
+    if stat and not have:
+        twin = _twin('explicit.' + stat)
+        if twin and stat not in itertools.chain(*UNSURE.values()) and any(twin.stat.split('.', 1)[1] in t for t, *_ in rolls):
+            word = twin.word or ''.join((twin.ko or twin.en).replace('#%', '').replace('#', '').split())
+            return f"{where}에는 '{_name('explicit.' + stat).ko}' 옵션이 안 붙고 '{twin.ko}' 옵션만 붙는다({n.label})", f"'{word}{'' if n.min is None else f'{n.min:g}'}'로 적는다"
+    if have and n.min is not None and n.min > max(top * more or math.inf for top, more in have):      # 최대가 0이면 수치의 자료가 없는 것이다
+        top, most = max(t for t, _ in have), max(t * m for t, m in have)
+        return f"{where}의 '{_name('explicit.' + stat).ko}' 옵션은 최대 {top:g}이고, 품질과 성화로 키워도 {math.floor(most):g}까지다({n.label})", '하한을 낮춘다'
+    return None
+
+
+def _together(a, b, rolls, where):
+    """두 조건이 어느 베이스에서도 한 아이템에 함께 못 붙는 까닭 | None"""
+    x, y = _stat(a), _stat(b)
+    if not x or not y or x == y or not all(x in t and y in t and len(t[x]) == 1 and t[x].keys() == t[y].keys() and frozenset((x, y)) not in pairs for t, pairs, _ in rolls):
+        return None
+    return f'{where}의 {a.label} · {b.label}: 같은 묶음이라 한 아이템에 함께 못 붙는다', '둘 가운데 하나만 적는다. 어느 쪽이든 되면 --any "1: …"로 적는다'
+
+
+def impossible(q) -> ToolError | None:
+    """있을 수 없는 조건이면 그 까닭. 아니거나 모르면 None"""
+    if not (rolls := _bases(q)):
+        return None
+    where = q.base or q.category
+    why = next(filter(None, [_alone(n, rolls, where) for n in q.need] + [_together(a, b, rolls, where) for a, b in itertools.combinations(q.need, 2)]), None)
+    for k, xs in q.some:
+        bad = [w for n in xs if (w := _alone(n, rolls, where))]
+        why = why or (bad[0] if len(xs) - len(bad) < k else None)
+    return ToolError('bad_input', *why) if why else None

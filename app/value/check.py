@@ -95,7 +95,7 @@ def _then(r, item):
         at = (now - datetime.timedelta(hours=hours)).isoformat()
         return Listing(no=None, id=str(i), item=item, price=Money(ex, 'exalted', ex), seller=f'판매자{i}', listed_at=at, seen_at=at, alive=None, gold=None, capped=False, search='', url='')
 
-    def find(q):
+    def find(q, **_):
         s = book.pop(_asked(q), None)
         if not s:
             raise LookupError
@@ -132,7 +132,7 @@ def answers():
 
 def empty():
     """비슷한 매물이 하나도 없을 때의 판정 [(저장된 것, 옛 판정의 글, 새 판정)]"""
-    def find(q):
+    def find(q, **_):
         return FindResult(v=1, no=0, at=base.now(), query=q, total=0, cut=False, first_is_cheapest=True, via='창고', via_why=None, url='', listings=(), note=None)
     with mock.patch.object(market, 'find', find):
         return [(r, o['says'], sale._price(gamedata.read_clip(r['text']), r['name'])[0].verdict) for r, o in zip(_read('rares.json'), _read('old_queries.json'))]
@@ -144,7 +144,7 @@ def others():
     for r, o in zip(_read('others.json'), _read('old_others.json')):
         sent = []
 
-        def find(q):
+        def find(q, **_):
             sent.append(_new(q))
             return FindResult(v=1, no=0, at=base.now(), query=q, total=0, cut=False, first_is_cheapest=True, via='창고', via_why=None, url='', listings=(), note=None)
         with mock.patch.object(market, 'find', find), mock.patch.object(sale, '_saved', lambda *a: None), mock.patch.object(sale, '_keep', lambda *a: None), mock.patch.object(sale, '_read_classes', dict):
@@ -156,7 +156,7 @@ def others():
 def low():
     """점수가 낮고 비슷한 매물도 없는 레어의 판정"""
     item = dataclasses.replace(gamedata.read_lines('루비 반지', ['생명력 최대치 +12']), identified=True)
-    find = lambda q: FindResult(v=1, no=0, at=base.now(), query=q, total=0, cut=False, first_is_cheapest=True, via='창고', via_why=None, url='', listings=(), note=None)
+    find = lambda q, **_: FindResult(v=1, no=0, at=base.now(), query=q, total=0, cut=False, first_is_cheapest=True, via='창고', via_why=None, url='', listings=(), note=None)
     with mock.patch.object(market, 'find', find):
         return rare.band(item), sale._price(item, item.base)[0]
 
@@ -168,9 +168,9 @@ def twins():
     a, b, c = '3188', '17762', '61741'
     both = gamedata.read_clip(text.replace('지속되는 독소', '복수'))          # 같은 이름이 두 줄: 둘 다 붙은 것
     cases = [       # (무엇, 아이템, {노드들: 값}, 검색 수, 판정, 값, 까닭에 남나)
-        ('값이 같음', None, {}, 5, 'sell', 1, False), ('한쪽만 비쌈', None, {b: 30}, 5, 'unknown', 30, True), ('함께 붙은 것만 비쌈', None, {b + c: 50}, 5, 'unknown', 50, True),
+        ('값이 같음', None, {}, 3, 'sell', 1, False), ('한쪽만 비쌈', None, {b: 30}, 4, 'unknown', 30, True), ('함께 붙은 것만 비쌈', None, {b: 2, b + c: 50}, 4, 'unknown', 50, True),
         ('조금 다름', None, {a: 5, b: 6}, 5, 'sell', 6, True), ('다른 노드가 더 비쌈', None, {b: 30, c: 40}, 5, 'sell', 40, False), ('한쪽은 매물 없음', None, {a: None, c: None}, 3, 'unknown', 1, True),
-        ('고유 주얼', jewel, {b: 30}, 5, 'unknown', 30, True), ('둘 다 붙음', both, {b: 30}, 3, 'sell', 30, False)]
+        ('고유 주얼', jewel, {b: 30}, 4, 'unknown', 30, True), ('둘 다 붙음', both, {b: 30}, 3, 'sell', 30, False)]
     bad = []
     for what, item, prices, n, verdict, ex, noted in cases:
         sent = []
@@ -225,6 +225,32 @@ def tablets():
     return bad + ([] if [x.min for x in count] == [2, 25.5] else [f'개수의 하한이 틀림: {count}'])
 
 
+def waste():
+    """더 찾거나 맨 베이스 값으로 덮은 것 [글]. 값은 지어낸 것이다"""
+    gem = dataclasses.replace(gamedata.read_lines('에메랄드', ['공격 속도 3% 증가', '치명타 피해 보너스 15% 증가']), identified=True)
+    name = dataclasses.replace(gem, rarity='Currency', name='경로석 (16등급)', base=None, base_en=None, category=None, ilvl=None, lines=(), props={}, quality=None)      # poe price <이름>
+    bare = [(0.3, 1)] * 3
+    cases = [       # (무엇, 아이템, 검색마다의 [(값, 몇 시간 전)], 일부만 왔나, 검색 수, 다시 찾기를 그만두나, 판정, 값, 믿을 만한가)
+        ('하나 찾음', gem, [[(1327, 1)], bare], False, 1, False, 'unknown', 1327, False), ('묵은 비싼 것뿐', gem, [[(900, 90)], bare], False, 1, False, 'unknown', None, False),
+        ('하나도 없음', gem, [[], bare], False, 2, True, 'junk', 0.3, True), ('일부만 왔지만 바닥', gem, [bare], True, 1, True, 'junk', 0.3, True),
+        ('일부만 왔고 셋째가 비쌈', gem, [[(0.5, 1), (0.6, 1), (30, 1)]], True, 1, False, 'sell', 30, False), ('이름만 물은 경로석', name, [[(30, 1)] * 3], False, 1, False, 'sell', 30, True)]
+    bad = []
+    for what, item, pages, cut, n, stop, verdict, ex, enough in cases:
+        sent, now = [], datetime.datetime.fromisoformat(base.now())
+
+        def find(q, again=4, done=None):
+            rows = tuple(Listing(no=None, id=str(i), item=item, price=Money(p, 'exalted', p), seller=f'판매자{i}', listed_at=(now - datetime.timedelta(hours=h)).isoformat(), seen_at=now.isoformat(),
+                                 alive=None, gold=None, capped=False, search='', url='') for i, (p, h) in enumerate(pages[len(sent)]))
+            sent.append((q, again, done(rows, now.isoformat())))
+            return FindResult(v=1, no=0, at=now.isoformat(), query=q, total=100000 if cut or pages[len(sent) - 1] is bare else len(rows), cut=cut, first_is_cheapest=not cut, via='창고', via_why=None, url='', listings=rows, note=None)
+        with mock.patch.object(market, 'find', find), mock.patch.object(sale, '_read_classes', dict), mock.patch.object(sale, '_mark', lambda *a: None), mock.patch.object(sale, '_table', lambda item: None), mock.patch.object(fit, 'fresh', lambda c: None):
+            p = sale._price(item, what)[0]
+        got = len(sent), sent[-1][2], p.verdict, p.best.ex, p.best.enough
+        if got != (n, stop, verdict, ex, enough) or sent[0][1] != 1 or item is name and sent[0][0].corrupted is not None:
+            bad.append(f'{what}: {got} · {p.best.why}')
+    return bad
+
+
 def links():
     """거래소가 한도로 안 답할 때와 찾지 않고 정할 때에도 조건과 주소가 나오나 [(무엇, 나온 줄들, 빠진 것 | None)]"""
     blocked = ToolError('blocked', '한도', until='2026-12-27T17:20:00+09:00')
@@ -257,9 +283,9 @@ def check() -> ToolStatus:
     thrown = sum(v == 'junk' for *_, v in empty())
     rest = others()
     bad = sum(sorted(map(sorted_text, new)) != sorted(map(sorted_text, old)) for _, new, old, _ in rest)
-    (band, p), twin, slab, lost = low(), twins(), tablets(), [x for *_, x in links() if x]
-    return ToolStatus('value', both == comparable >= 10 and not thrown and not bad and not twin and not slab and not lost and (band, p.verdict) == ('low', 'unknown'),      # 값 모델을 날마다 다시 재므로 넓히는 단은 옛것과 점점 달라진다(12-27 37개, 12-28 34개). 수는 보이기만 한다
-                      f'레어 {len(rows)}개 가운데 {same}개의 검색 조건이 옛 코드와 모든 단에서 같다. 그때의 답을 준 {comparable}개 가운데 {both}개의 값과 판정이 같다. 매물이 없을 때 버리기라고 한 것 {thrown}개. 다른 종류 {len(rest)}개 가운데 조건이 다른 것 {bad}개. 이름이 같은 노드의 판정이 틀린 것 {len(twin)}개. 서판의 판정이 틀린 것 {len(slab)}개. 못 찾았을 때 조건과 주소가 빠진 것 {len(lost)}개' + ''.join(f'. {x}' for x in twin + slab + lost), None)
+    (band, p), twin, slab, more, lost = low(), twins(), tablets(), waste(), [x for *_, x in links() if x]
+    return ToolStatus('value', both == comparable >= 10 and not thrown and not bad and not twin and not slab and not more and not lost and (band, p.verdict) == ('low', 'unknown'),      # 값 모델을 날마다 다시 재므로 넓히는 단은 옛것과 점점 달라진다(12-27 37개, 12-28 34개). 수는 보이기만 한다
+                      f'레어 {len(rows)}개 가운데 {same}개의 검색 조건이 옛 코드와 모든 단에서 같다. 그때의 답을 준 {comparable}개 가운데 {both}개의 값과 판정이 같다. 매물이 없을 때 버리기라고 한 것 {thrown}개. 다른 종류 {len(rest)}개 가운데 조건이 다른 것 {bad}개. 이름이 같은 노드의 판정이 틀린 것 {len(twin)}개. 서판의 판정이 틀린 것 {len(slab)}개. 더 찾거나 바닥 값으로 덮은 것 {len(more)}개. 못 찾았을 때 조건과 주소가 빠진 것 {len(lost)}개' + ''.join(f'. {x}' for x in twin + slab + more + lost), None)
 
 
 def _say(x):

@@ -711,7 +711,7 @@ class FindQuery:
     listed_within: str | None     # "1day" "3days" "1week"
     price_ex: tuple[float | None, float | None]
     price_div: tuple[float | None, float | None] | None       # 디바인으로 올린 것만. 다른 화폐는 빠진다
-    count: int                    # 받을 매물 수. 1~50
+    count: int                    # 받을 매물 수. 1~200
     patient: bool                 # 참 = 한도의 절반까지만 쓴다. 1분 넘게 걸리면 blocked
     note: str                     # 무엇을 찾나(기록용)
     props_min: dict[str, float]   # Item.props의 열쇠("지역 레벨" "젬 레벨" "방어도" "회피" "에너지 보호막") → 이 수 이상: {"젬 레벨": 19}. 없으면 {}
@@ -794,6 +794,28 @@ class PriceTable:
     at: str                       # 받은 때
     ex_per_div: float
     ex: dict[str, float]          # 이름 → 1개의 ex. 표에 없으면 모름(0이 아니다)
+    errors: dict[str, str]        # 못 받은 종류 → 까닭
+
+# ninja → filter, value
+@dataclass(frozen=True)
+class UniquePrice:                # 유니크 하나의 시세. 이름과 베이스마다 한 줄이라 굴림이나 고른 옵션이 좋은 것의 값은 모른다
+    name: str                     # 영어
+    base: str                     # 영어. 룬벼림한 것은 "Runemastered …", "Runeforged …"로 따로 있다
+    ex: float
+    listings: int                 # 닌자가 센 매물 수. 몇 개뿐이면 값이 아니다
+    corrupted: bool               # 참 = 타락한 것의 값
+    options: int                  # 물건마다 다르게 붙는 옵션의 수. 여럿이면 어느 옵션이냐로 값이 크게 갈린다
+    rolls: tuple[str, ...]        # 굴림이 있는 옵션의 영어 글 "+(2-3) to Level of all Melee Skills". 범위는 닌자가 본 것이라 게임의 것보다 좁을 수 있다
+    skills: tuple[str, ...]       # 이 유니크가 주는, 레벨이 있는 스킬 "Level (11-19) Anchor Drop"
+    at: str                       # 이 줄을 받은 때. 못 받은 종류는 표의 at보다 옛것이다
+
+# ninja → filter, daemon, value · helper-autosave/ninja/uniques.json
+@dataclass(frozen=True)
+class UniqueTable:
+    v: int                        # 1
+    at: str                       # 받은 때
+    chaos_ex: float | None        # 그때 1 카오스가 몇 ex. 모르면 None
+    rows: tuple[UniquePrice, ...] # 표에 없으면 모름(0이 아니다)
     errors: dict[str, str]        # 못 받은 종류 → 까닭
 
 # wealth → daemon, cli, web · helper-autosave/wealth/tabs/<탭>.json. 창고 화면 한 장에서 읽은 것
@@ -951,7 +973,7 @@ class ModelInfo:
     half_within: float            # 절반이 실제 호가의 몇 배 안인가
     factors: tuple[tuple[str, float, int], ...]   # (옵션, 몇 배, 매물 수)
 
-# value → daemon, cli → filter.hide. 값만 모은다. 숨길지는 filter가 PickupRule.hide_unique_below_chaos로 정한다
+# value →. 거래소에서 찾은 값만 모은다. 줍기 필터는 이것을 쓰지 않고 닌자의 표(UniqueTable)로 정한다
 @dataclass(frozen=True)
 class BaseUniques:                # 한 베이스에서 나올 수 있는 유니크와 그 값
     base: str                     # 한국어
@@ -1535,6 +1557,31 @@ class FilterState:
     tiers: dict[str, Literal["켬", "일부", "끔"]]
     hidden: dict[str, str]        # 값이 싸서 숨긴 유니크의 베이스. 영어 → 한국어
     hide_pending: bool            # 참 = 숨기기나 숨김 풀기 때문에 만들었는데 아직 안 깔림
+
+# filter → daemon, cli. 그 베이스로 떨어지는 유니크를 필터에서 숨겨도 되나
+@dataclass(frozen=True)
+class HideRow:
+    base: str                     # 한국어
+    base_en: str
+    why: Literal["비쌈", "값을 모름", "매물이 적음", "옵션마다 값이 다름", "여유가 모자람", "굴림이 값을 가름", "되살림", "필터가 모르는 베이스"] | None      # 남기는 까닭. None = 숨긴다
+    uniques: tuple[tuple[str, UniquePrice | None], ...]       # (한국어 이름, 닌자의 줄). 비싼 것부터. 표에 없으면 None(모름)이고 맨 앞이다
+    swings: tuple[tuple[str, str], ...]   # 굴림으로 값이 갈릴 수 있는 것: (유니크의 한국어 이름, 그 옵션이나 스킬)
+
+# filter → daemon, cli
+@dataclass(frozen=True)
+class HideList:
+    at: str                       # 닌자 시세를 받은 때
+    below_ex: float | None        # 기준(PickupRule.hide_unique_below_chaos)이 몇 ex. 모르면 None(아무것도 안 숨긴다)
+    room: float                   # 닌자 값의 이 배까지 비쌀 수 있다고 본다
+    on: bool                      # 사용자가 한꺼번에 숨기기를 켰나. 거짓이면 복사한 베이스만 숨긴다
+    rows: tuple[HideRow, ...]
+
+# filter · filter/hides.json
+@dataclass(frozen=True)
+class HideRule:
+    v: int                        # 1
+    on: bool                      # 한꺼번에 숨기기를 켰나
+    keep: tuple[str, ...]         # 사용자가 되살린 베이스(영어). 다시 숨기지 않는다
 
 @dataclass(frozen=True)
 class WikiFact:

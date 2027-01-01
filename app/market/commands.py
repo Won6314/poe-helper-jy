@@ -5,7 +5,7 @@ from app.base import ToolError
 from app.base.cmd import Cmd
 from app.contracts import FindResult, LimitState, Listing, ReadySearch, TextTable, WatchReport
 from . import cards, query, store
-from .finds import find, find_tiers, history, saved
+from .finds import COLLECT, browse, find_tiers, history, off, saved
 from .limit import LANES, NAMES, limits, line, span, urgent
 from .watch import flow, save_watch, watch
 
@@ -14,10 +14,11 @@ BRIEF = (1, 5, 10, 20, 40)
 
 # ---- 글 ----
 
-def _listing(x):
+def _listing(x, when='', odd=()):
+    """when = 검색한 때. 그보다 앞서 본 값이면 언제 본 것인지 적는다"""
     i = x.item
     head = ' '.join(filter(None, [x.no or x.id[:12], cards.price(x), f'(~{x.price.ex:.1f} ex)' if x.price and x.price.ex is not None else '', i.name, i.base, f'i{i.ilvl}' if i.ilvl else '', *cards.extra(i)]))
-    tail = ' · '.join(filter(None, [(x.listed_at or '')[:10], {False: '사라짐', True: '있음', None: ''}[x.alive]]))
+    tail = ' · '.join(filter(None, [(x.listed_at or '')[:10], {False: '사라짐', True: '있음', None: ''}[x.alive], f'{x.seen_at[5:16].replace("T", " ")}에 본 값' + ('. 차례가 안 맞아 값이 바뀐 듯하다' if x.id in odd else '') if x.seen_at < when else '']))
     line = lambda y: (f'{y.side}{y.tier or "?"}:' if y.side else '') + y.text.replace('\n', ' / ') + {'fractured': '(분열)', 'desecrated': '(훼손)', 'crafted': '(제작)'}.get(y.kind, '')
     return f'{head} · {tail}\n     ' + ' | '.join([line(y) for y in i.lines if y.text and y.kind != 'enchant'] + list(i.unknown))
 
@@ -35,8 +36,10 @@ def _cut(r):
 
 
 def _result(r):
-    head = f'검색 {r.no} · {r.total}건 중 싼 순 {len(r.listings)}개 · {r.at[5:16]} (호가) · {r.via}' + (f'({r.via_why})' if r.via_why else '') + ''.join(f' · {t}' for t in (r.query and r.query.note, r.note) if t)
-    return '\n'.join([head, *_cut(r), *map(_listing, r.listings)])
+    note, *more = (r.note or '').split('\n')
+    head = f'검색 {r.no} · {r.total}건 중 싼 순 {len(r.listings)}개 · {r.at[5:16]} (호가) · {r.via}' + (f'({r.via_why})' if r.via_why else '') + ''.join(f' · {t}' for t in (r.query and r.query.note, note) if t)
+    odd = off(list(r.listings))
+    return '\n'.join([head, *_cut(r), *more, *(_listing(x, r.at, odd) for x in r.listings)])
 
 
 class _Brief(list):
@@ -53,7 +56,8 @@ def _past(r):
 
 
 def _brief(r):
-    return '\n'.join([f'검색 {r.no} · {r.total}건 · ' + ' · '.join(f'{k}번째 {cards.price(r.listings[k - 1])}' for k in BRIEF if k <= len(r.listings)) + f' · {r.at[11:16]} (호가)' + (f' · {r.note}' if r.note else ''), *_cut(r)])
+    note = (r.note or '').split('\n')[0]
+    return '\n'.join([f'검색 {r.no} · {r.total}건 · ' + ' · '.join(f'{k}번째 {cards.price(r.listings[k - 1])}' for k in BRIEF if k <= len(r.listings)) + f' · {r.at[11:16]} (호가)' + (f' · {note}' if note else ''), *_cut(r)])
 
 
 def _table(t):
@@ -137,7 +141,7 @@ def to_query(a):
     top = [x for x in (a.max_ex, a.max) if x is not None]
     return query.new(base=a.base, category=a.cat, unique=a.unique, name=a.name, seller=a.seller, rarity=kinds[0] if kinds else 'any' if a.seller else 'nonunique', need=needs(a.need), some=tuple(some), without=without,
                      ilvl=_span(a.ilvl or ('65~' if a.craft else None), '--ilvl'), sockets_min=a.sockets, quality_min=a.quality, armour_only=a.pure_ar, listed_within=a.recent, price_ex=(a.min_ex, min(top, default=None)),
-                     price_div=_span(a.div, '--div') if a.div else None, count=a.n, patient=a.wait, sums=tuple(map(_sum, a.sum)),
+                     price_div=_span(a.div, '--div') if a.div else None, count=a.n if a.collect is None else a.collect, patient=a.wait, sums=tuple(map(_sum, a.sum)),
                      props_min={k: v for f, k in query.FLAGS.items() if (v := getattr(a, f.replace('-', '_'))) is not None},
                      note=' '.join(x for x in (a.base or a.cat or a.seller or a.name, a.unique, a.need, *a.any) if x), **flags)
 
@@ -173,14 +177,21 @@ def _find_args(p):
     p.add_argument('--max-ex', type=float)
     p.add_argument('--max', type=float, help='--max-ex와 같다')
     p.add_argument('--div', help='디바인으로 올린 것만 이 값대로 "5~20"')
-    p.add_argument('--n', type=int, default=10, help='받을 매물 수(50까지)')
+    p.add_argument('--n', type=int, default=10, help=f'받을 매물 수({query.MOST}까지)')
+    p.add_argument('--collect', nargs='?', const=COLLECT, type=int, metavar='수', help=f'비교하려고 이만큼 모아 받는다(안 적으면 {COLLECT}, {query.MOST}까지). {query.PAGE}개마다 검색 한 번')
     p.add_argument('--wait', action='store_true', help='급하지 않은 검색: 한도의 절반까지만 쓴다. 1분 안에 자리가 안 나면 멈추고 풀리는 시각을 알린다')
     p.add_argument('--urgent', action='store_true', help='사용자가 직접 시킨 한 건에만. 공용 한도가 다 찼을 때 사용자 몫으로 찾는다. --wait, --tiers와 함께 못 쓴다')
     p.add_argument('--tiers', nargs='?', const='~4.9 5~19.9 20~', help='디바인 값대마다 따로 찾는다')
     p.add_argument('--save', help='찾은 것을 이 이름의 목록으로 저장')
     p.add_argument('--pool', help='이 이름의 목록에 새 매물만 더하기')
     p.add_argument('--brief', action='store_true', help='몇 번째로 싼 값만 한 줄로')
+    p.add_argument('--fresh', action='store_true', help='앞의 답과 저장된 매물을 쓰지 않고 거래소에서 새로 받는다')
     p.add_argument('--list', nargs='?', const=20, type=int, help='지난 검색 목록')
+
+
+def _fresh(a):
+    """묵은 값을 쓰면 안 되는 찾기: 값을 보려는 것(--brief, --tiers), 지켜볼 목록에 넣을 것(--save, --pool), 한 사람이 올린 것(--seller)"""
+    return bool(a.fresh or a.brief or a.tiers or a.save or a.pool or a.seller)
 
 
 def _find(a):
@@ -192,11 +203,11 @@ def _find(a):
     if a.urgent:
         base.log('market', 'urgent', query=q.note)
         with urgent():
-            got = [find(q)]
+            got = [browse(q, _fresh(a))]
     elif a.tiers:
         got = find_tiers(q, tuple(_span(b, '--tiers') if '~' in b else _span(b + '~', '--tiers') for b in a.tiers.split()))
     else:
-        got = [find(q)]
+        got = [browse(q, _fresh(a))]
     for name, add in ((a.save, False), (a.pool, True)):
         for i, r in enumerate(got if name else ()):
             save_watch(name, r, add or i > 0)

@@ -29,7 +29,7 @@ ENV = ("POE_VAR", "POE_MARKET", "POE_SETTINGS", "POE_PC_DIR")
 
 # 끝까지 갔다는 표시 → 이것이 되려면 있어야 하는 모듈
 NEED = {
-    "판정": {"judge"}, "제작 길": {"judge"}, "낄 때의 길": {"judge"},"유니크 숨김 알림": {"gamedata", "value", "filter"}, "필터 깔기": {"gamedata", "value", "filter"},
+    "판정": {"judge"}, "제작 길": {"judge"}, "낄 때의 길": {"judge"},"유니크 숨김 알림": {"gamedata", "filter"}, "필터 깔기": {"gamedata", "filter"},
     "장비": {"character"}, "다음에 찍을 것": {"character", "tree"}, "트리 표시": {"character", "tree"}, "칸 카드": {"character", "craft"},
     "사망": {"live"}, "사망 화면": {"live"}, "사망 캡처 설정": {"live"}, "룬 값": {"ninja", "content"}, "작은 창": {"content"}, "막힌 창": set(),
     "다시 재기": {"value"}, "판 것": {"ledger"}, "필터 새 판": {"filter"}, "지우기 pc": set(), "다시 보내기": set(),
@@ -38,7 +38,7 @@ NEED = {
     "제작 데우기": {"character", "value", "craft"}, "폭약 자리": {"content"}, "막힌 폭약 자리": set(),
 }
 
-CALLS = {"judge.craft", "pc.temple", "filter.install", "tree.next", "tree.marks", "craft.slot_card", "live.note_death", "pc.fetch_deaths", "value.retrain", "ledger.sync_sales", "judge.clean", "content.step", "wealth.total"}
+CALLS = {"judge.craft", "pc.temple", "filter.install", "filter.hide_all", "tree.next", "tree.marks", "craft.slot_card", "live.note_death", "pc.fetch_deaths", "value.retrain", "ledger.sync_sales", "judge.clean", "content.step", "wealth.total"}
 
 
 def log_messages(days_ago: int = 0) -> list[C.PcMessage]:
@@ -68,7 +68,7 @@ def got(f: Fakes) -> set[str]:
     panels = [x[0] for x in f.sent if isinstance(x, tuple) and x[0]]
     seen = {"판정": "Verdict" in kinds, "제작 길": any(isinstance(x, C.Verdict) and not any("푸는 중" in line for line in x.lines) for x in f.sent),
             "낄 때의 길": any(isinstance(x, C.Verdict) and "낄 때: +4%" in x.lines for x in f.sent) or "judge" in f.real and "judge.worn" in f.did,
-            "유니크 숨김 알림": "담청색 목걸이 숨김(최고 1 ex)" in text, "필터 깔기": "filter.install" in f.did, "장비": "CharacterSummary" in kinds,
+            "유니크 숨김 알림": "담청색 목걸이 숨김(닌자 기준 최고 1 ex)" in text, "필터 깔기": "filter.install" in f.did, "장비": "CharacterSummary" in kinds,
             "다음에 찍을 것": "NextSteps" in kinds, "트리 표시": "TreeMarks" in kinds, "칸 카드": "SlotCard" in kinds, "사망": any(isinstance(x, C.Death) and not x.done for x in f.sent), "사망 화면": any(isinstance(x, C.Death) and x.done for x in f.sent),
             "사망 캡처 설정": "DeathcapConfig" in kinds, "룬 값": "RunePrices" in kinds,
             "작은 창": any(p.title == "대탐험" for p in panels), "막힌 창": f.broken != "content" or any("막혔습니다" in line.text for p in panels for line in p.lines),
@@ -167,7 +167,7 @@ def silent() -> list[str]:
         finally:
             for k, v in old.items():
                 os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-    outside = [x for x in f.did if x in ("character.refresh", "ledger.sync_sales") or x.startswith(("filter.", "value.base_uniques"))]
+    outside = [x for x in f.did if x in ("character.refresh", "ledger.sync_sales") or x.startswith("filter.")]
     bad = [f"게임 PC로 나간 것 {len(f.out)}번"] if f.out else []
     bad += [f"바깥에서 받은 것 {outside}"] if outside else []
     bad += [] if {"judge.judge", "judge.craft", "judge.worn"} <= set(f.did) else [f"판정을 안 함: {sorted(set(f.did))}"]
@@ -268,7 +268,7 @@ def searches(tell: bool = False) -> list[str]:
 
 
 def behind(times: int = 20) -> list[str]:
-    """갓 깔아 게임 로그를 처음부터 읽는 동안 복사한 것: 로그를 다 읽기 전에 판정하고, 로그는 빠짐없이 차례대로 읽나. 끼울지의 기준이 없는 세팅은 한 번만 적고 카드를 안 만드나"""
+    """갓 깔아 게임 로그를 처음부터 읽는 동안 복사한 것: 로그를 다 읽기 전에 판정하고, 로그는 빠짐없이 차례대로 읽나. 끼울지의 기준이 없는 세팅은 칸마다 묻지 않고(다시 재는 계기가 겹치면 두 번까지) 카드를 안 만드나"""
     from app import live
     from . import core
     one, seen = log_messages(0 if times == 20 else 5), {}
@@ -308,7 +308,7 @@ def behind(times: int = 20) -> list[str]:
         print(f"밀린 로그 {len(logs)}줄을 {seen['all']:.1f}초에 읽음. 복사는 {seen.get('sec', -1):.2f}초 뒤, {seen.get('o', 0) * 100 // logs[-1].o}% 읽었을 때 판정")
     bad = [] if seen.get("o", logs[-1].o) < logs[-1].o else [f"복사가 밀린 로그를 다 기다렸다: {seen}"]
     bad += [] if (s.log_offset, s.area, n) == (logs[-1].o, "운하 은신처", 5 * times) else [f"밀린 로그를 빠뜨렸다: {s.log_offset}/{logs[-1].o}, {s.area}, 사망 {n}"]
-    bad += [] if [r["what"] for r in said] == ["옵션 점수 안 잼"] and "craft.slot_card" not in f.did else [f"기준이 없는 세팅: {said}"]
+    bad += [] if {r["what"] for r in said} == {"옵션 점수 안 잼"} and len(said) <= 2 and "craft.slot_card" not in f.did else [f"기준이 없는 세팅: {said}"]
     return [f"밀린 로그: {x}" for x in bad]
 
 
@@ -539,14 +539,14 @@ def crafting(scores: bool) -> None:
 
 
 def hiding() -> None:
-    """유니크 숨기기를 진짜 gamedata, value, filter로. 값은 저장된 거래소 답이고 깔기만 가짜다. 모르는 값이 섞인 베이스(루비 반지) 다음에 싼 베이스(오래된 수갑)."""
+    """유니크 숨기기를 진짜 gamedata, filter, ninja로. 값은 견본의 닌자 시세이고 깔기만 가짜다. 싼 베이스(오래된 수갑) 앞뒤로 루비 반지."""
     cheap = "아이템 종류: 장갑\n아이템 희귀도: 고유\n오래된 수갑\n--------\n아이템 레벨: 80\n--------\n미확인\n"       # 저장된 복사 글이 없어 지은 것
     ring = (E2E / "items/unique-ring.txt").read_text()
     # 가짜 깔기는 진짜 상태의 hide_pending을 안 끄므로, 뒤의 둘은 앞에서 못 깐 것이 남은 때를 보인다
-    f, _ = play(real=("gamedata", "value", "filter", "ninja"), wait_s=120, texts=(ring, cheap, cheap, ring))
+    f, _ = play(real=("gamedata", "filter", "ninja"), wait_s=120, texts=(ring, cheap, cheap, ring))
     for name, x in f.answers:
-        if name == "value.base_uniques":
-            print(f"{x.base}({x.base_en}), 1 카오스 {x.chaos_ex} ex:", *(f"\n  {n}: {'모름, ' + str(why) if ex is None else f'{ex} ex'}" for n, ex, why in x.rows))
+        if name == "filter.hides":
+            print(f"{x.rows[0].base}({x.rows[0].base_en}), 기준 {x.below_ex} ex, {x.rows[0].why or '숨김'}:", *(f"\n  {n}: {f'{p.ex} ex' if p else '모름'}" for n, p in x.rows[0].uniques))
         elif name == "filter.hide":
             print(f"  → 숨긴 베이스 {x.hidden}, 깔 것이 남음 {x.hide_pending}, 만든 것과 깔린 것이 {'같음' if x.built_md5 == x.installed_md5 else '다름'}")
     print("깔기를 부른 수", f.did.count("filter.install"))

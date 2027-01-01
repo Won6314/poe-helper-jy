@@ -179,16 +179,22 @@ def match(line, category=None, kinds=KINDS):
     return None
 
 
-def known(sid, line):
-    """번호를 아는 줄(거래소 매물) -> Hit. 문구의 어느 수가 값인지는 표의 문구로 안다"""
-    lang = 0 if re.search('[가-힣]', line) else 1
-    texts = _texts(sid, lang) or ['']
-    text = texts[0]
-    for t, neg in [(t, False) for t in texts] + [(text.replace(a, b), True) for a, b in FLIPS if a in text][:1]:
+def fits(sid, line):
+    """줄이 그 번호의 문구와 맞으면 Hit, 아니면 None"""
+    texts = _texts(sid, 0 if re.search('[가-힣]', line) else 1) or ['']
+    for t, neg in [(t, False) for t in texts] + [(texts[0].replace(a, b), True) for a, b in FLIPS if a in texts[0]][:1]:
         m = _rx(t).match(line)
         if m:
             return Hit((sid,), sid.split('.')[0], _read(m, (sid,)), neg)
-    a = {w for p in FLIPS for w in p if w in line} - {w for p in FLIPS for w in p if w in text}
+    return None
+
+
+def known(sid, line):
+    """번호를 아는 줄(거래소 매물) -> Hit. 문구의 어느 수가 값인지는 표의 문구로 안다"""
+    if hit := fits(sid, line):
+        return hit
+    text = (_texts(sid, 0 if re.search('[가-힣]', line) else 1) or [''])[0]
+    a ={w for p in FLIPS for w in p if w in line} - {w for p in FLIPS for w in p if w in text}
     return Hit((sid,), sid.split('.')[0], tuple(re.findall(NUM, line)), bool(a & {'감소', '감폭', 'reduced', 'less'}))
 
 

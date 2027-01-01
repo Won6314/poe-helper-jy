@@ -139,6 +139,12 @@ def get(ids) -> dict[str, Listing]:
     return out
 
 
+def recent(ids, hours) -> dict[str, Listing]:
+    """그 가운데 hours 안에 보았고 사라진 것을 본 적이 없는 것"""
+    since = ago(hours)
+    return {i: x for i, x in get(ids).items() if x.alive is None and x.seen_at >= since}
+
+
 def newest(rs):
     """다시 올린 것은 늦은 것 하나만"""
     best = {}

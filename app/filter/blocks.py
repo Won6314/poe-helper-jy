@@ -86,6 +86,11 @@ def _vocab(text):
     return {w for l in lines if l.strip() for w in _words(l)}
 
 
+def bases(text):
+    """그 글에서 BaseType에 쓰는 이름들. 여기 없는 이름을 숨기려 하면 필터를 못 만든다"""
+    return {w for kind, w in _vocab(text) if kind == 'BaseType'}
+
+
 def _plan(rule, stage):
     """등급마다 (상태, 저절로 꺼지기 바로 앞 지역 | None)"""
     off, later = rule.off[stage], [s for s in sorted(rule.off) if s > stage]

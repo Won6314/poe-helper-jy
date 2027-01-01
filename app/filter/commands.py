@@ -1,6 +1,9 @@
 """poe filter …"""
+import collections
+
 from app import filter as flt
 from app.base.cmd import Cmd
+from app.contracts import HideList
 
 
 def _none(p):
@@ -10,6 +13,11 @@ def _none(p):
 def _build_args(p):
     p.add_argument('--stage', help='이번만 쓸 단계(S1~S4). 늘 바꾸려면 poe setting put pickup.stage')
     p.add_argument('--strictness', help='이번만 쓸 NeverSink 엄격함(4-VERY-STRICT)')
+
+
+def _hide_args(p):
+    p.add_argument('--on', action='store_true', help='한꺼번에 숨기기를 켠다. 필터를 만들기만 하니 이어서 poe filter install. 없으면 숨길 목록만 보인다')
+    p.add_argument('--n', type=int, default=20, help='기준에 가까운 것부터 보일 베이스 수')
 
 
 def _text(s):
@@ -22,11 +30,34 @@ def _text(s):
     return '\n'.join(out)
 
 
+def _row(r):
+    return f'{r.base}: ' + ', '.join(f'{ko} ' + (f'{p.ex:,.2f} ex(매물 {p.listings:,})' if p else '모름') for ko, p in r.uniques)
+
+
+def _hide_text(x, n=20):
+    if not isinstance(x, HideList):
+        return _text(x)
+    hidden, top = flt.state().hidden, lambda r: max((p.ex for _, p in r.uniques if p), default=0)
+    cheap = sorted((r for r in x.rows if r.why is None), key=top, reverse=True)
+    back = [r for r in x.rows if r.why and r.base_en in hidden]
+    rolls = sorted((r for r in x.rows if r.why == '굴림이 값을 가름'), key=top, reverse=True)
+    out = [f'닌자 기준({x.at[5:16].replace("T", " ")}) · 숨기는 선 {"모름" if x.below_ex is None else f"{x.below_ex:,.1f} ex"}, 굴림 여유 ×{x.room:g} · 한꺼번에 숨기기 ' + ('켬' if x.on else '꺼짐 → 켜기: poe filter hide --on'),
+           f'숨길 베이스 {len(cheap)}개(지금 안 숨긴 것 {sum(r.base_en not in hidden for r in cheap)}개): ' + ', '.join(r.base for r in cheap),
+           '남긴 까닭: ' + ', '.join(f'{w} {k}' for w, k in collections.Counter(r.why for r in x.rows if r.why).most_common()),
+           f'숨길 것 가운데 비싼 것부터 {min(n, len(cheap))}개:', *('  ' + _row(r) for r in cheap[:n])]
+    if rolls:
+        out += [f'싸지만 굴림이 좋으면 비쌀 수 있어 남긴 것 {len(rolls)}개:', *(f'  {_row(r)} ← ' + ' / '.join(dict.fromkeys(s for _, s in r.swings)) for r in rolls)]
+    if back:
+        out += [f'지금 숨겼지만 다시 보일 것 {len(back)}개:', *(f'  [{r.why}] ' + _row(r) for r in back)]
+    return '\n'.join(out)
+
+
 COMMANDS = {
     'filter build': Cmd(_build_args, lambda a: flt.build(a.stage, a.strictness), _text),
     'filter install': Cmd(_none, lambda a: flt.install(), _text),
     'filter loaded': Cmd(_none, lambda a: flt.check_loaded(), _text),
     'filter news': Cmd(_none, lambda a: flt.news(), _text),
     'filter fetch': Cmd(lambda p: p.add_argument('version', help='NeverSink 판(1.0.3)'), lambda a: flt.fetch(a.version), _text),
+    'filter hide': Cmd(_hide_args, lambda a: flt.hide_all(on=True) if a.on else flt.hides(), _hide_text),
     'filter unhide': Cmd(lambda p: p.add_argument('base', help='숨긴 고유의 베이스(한국어나 영어)'), lambda a: flt.unhide(a.base), _text),
 }

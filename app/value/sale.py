@@ -12,7 +12,7 @@ from app.value import fit, rare, said
 from app.value.fit import affixes, nothing, query
 from app.value.rare import FIRST, GOOD_ROLL, WITHIN, need as _need, options as _options, short as _short
 
-RULES = 'v5.1-5'       # 값 보는 규칙의 판. 규칙을 바꾸면 올린다. 저장된 답을 안 쓰게 된다
+RULES = 'v5.1-6'       # 값 보는 규칙의 판. 규칙을 바꾸면 올린다. 저장된 답을 안 쓰게 된다
 NTH = 3                 # 셋째로 싼 값
 HOURS = 48
 PILE = 2000             # 1 ex 바닥에 이만큼 쌓였으면 쓰레기(사용자 12-19)
@@ -48,30 +48,38 @@ def _ready(q, label):
     return market.ready(q, label) if known else None
 
 
-def _ask(q, label) -> Seen:
-    """찾아서 이틀 안의 셋째로 싼 값을 읽는다. 못 찾으면 오류의 search에 물으려던 검색을 달아 올린다."""
-    try:
-        r = market.find(dataclasses.replace(q, note=label))
-    except ToolError as e:
-        e.search = _ready(q, label)
-        raise
-    own, floor = base.config().account.split('#')[0], setting.get().sell_min_ex
-    now, sellers, old = datetime.datetime.fromisoformat(r.at), {}, []
-    for x in r.listings:
+def _sellers(listings, at):
+    """-> (이틀 안의 판매자마다 가장 싼 값들, 싼 순, 묵은 것의 가장 싼 값 | None). 내 매물은 뺀다"""
+    own, now, sellers, old = base.config().account.split('#')[0], datetime.datetime.fromisoformat(at), {}, []
+    for x in listings:
         if not x.price or x.price.ex is None or own and (x.seller or '').split('#')[0] == own:
             continue
         if x.listed_at and (now - datetime.datetime.fromisoformat(x.listed_at)).total_seconds() > HOURS * 3600:
             old.append(x.price)
         elif (who := x.seller or x.id) not in sellers or x.price.ex < sellers[who].ex:
             sellers[who] = x.price
-    got, old = sorted(sellers.values(), key=lambda p: p.ex), min(old, key=lambda p: p.ex, default=None)
+    return sorted(sellers.values(), key=lambda p: p.ex), min(old, key=lambda p: p.ex, default=None)
+
+
+def _ask(q, label) -> Seen:
+    """찾아서 이틀 안의 셋째로 싼 값을 읽는다. 못 찾으면 오류의 search에 물으려던 검색을 달아 올린다.
+    매물이 1만 건을 넘어 일부만 왔으면: 셋째 값이 이미 파는 선 이하면 그대로 바닥 값이고, 아니면 한 번만 더 찾는다(사용자 01-01)."""
+    floor = setting.get().sell_min_ex
+    low = lambda listings, at: len(p := _sellers(listings, at)[0]) >= NTH and p[NTH - 1].ex <= floor
+    try:
+        r = market.find(dataclasses.replace(q, note=label), again=1, done=low)
+    except ToolError as e:
+        e.search = _ready(q, label)
+        raise
+    got, old = _sellers(r.listings, r.at)
     n = len(got)
     est = PriceEstimate(kind='search', ex=None, lo=None, hi=None, enough=False, n=n, at=r.at, why='', search=market.ready(q, label, r.total))
     if n >= NTH:
         third = got[NTH - 1].ex
+        sure = r.first_is_cheapest or third <= floor        # 이미 바닥이면 더 싼 것이 있어도 값이 그대로다
         pile = not q.unique and third <= floor and r.total >= PILE       # 고유는 바닥에 쌓여도 값으로 본다
-        why = f'이틀 안 매물의 셋째 값, 비슷한 매물 {r.total:,}개' + (f'. {floor:g} ex 바닥에 쌓여 있다' if pile else '') + ('' if r.first_is_cheapest else '. 거래소가 일부만 줘 더 싼 것이 있을 수 있다')
-        return Seen(dataclasses.replace(est, ex=third, lo=got[0].ex, hi=third, enough=r.first_is_cheapest, why=why), got[0], n, pile, False)
+        why = f'이틀 안 매물의 셋째 값, 비슷한 매물 {r.total:,}개' + (f'. {floor:g} ex 바닥에 쌓여 있다' if pile else '') + ('' if sure else '. 거래소가 일부만 줘 더 싼 것이 있을 수 있다')
+        return Seen(dataclasses.replace(est, ex=third, lo=got[0].ex, hi=third, enough=sure, why=why), got[0], n, pile, False)
     if old and old.ex < STALE_EX:
         return Seen(dataclasses.replace(est, ex=old.ex, lo=old.ex, hi=old.ex, why=f'이틀 안 매물은 {n}개뿐이고 오래 안 팔린 것이 {old.amount:g} {old.currency}에 있다'), old, n, True, True)
     if n:
@@ -103,6 +111,8 @@ def _rare(item, label, m):
     """-> (본 것 [Seen], 고른 Seen, 뺀 옵션)"""
     seen, summed = [], True
     for q, plain, out in queries(item, m):
+        if seen and seen[-1][0].raw and not (q.need or q.some or q.sums or q.props_min):      # 옵션이 맞는 매물을 하나라도 봤으면 맨 베이스 값으로 덮지 않는다(사용자 01-01: 4 div 주얼을 0.3 ex라고 했다)
+            break
         try:
             try:
                 s = _ask(q if summed or not plain else plain, label)
@@ -205,8 +215,9 @@ def _class(item):
     props = {k: v for k, v in sorted(item.props.items()) if k in ('젬 레벨', '지역 레벨')}
     quality = item.quality if item.rarity == 'Gem' and item.quality else None
     name = item.base or item.name
+    read = item.corrupted or item.ilvl or item.lines or item.props or item.quality       # 이름만 물은 것은 타락했는지 모른다. 16등급 경로석은 '타락 안 한 것'으로 찾으면 0건이다
     return '|'.join([item.rarity, name, c, *(f'{k}>={v:g}' for k, v in props.items()), *([f'품질>={quality}'] if quality else [])]), \
-        query(base=name, rarity='any', corrupted=item.corrupted, quality_min=quality, props_min=props, listed_within=WITHIN)
+        query(base=name, rarity='any', corrupted=item.corrupted if read else None, quality_min=quality, props_min=props, listed_within=WITHIN)
 
 
 def _salvage(item):
@@ -330,7 +341,7 @@ def _twins(stat, text, kind):
 
 
 def _nodes(item, label, nodes):
-    """노드마다 찾고, 값나가는 것이 둘 이상이면 함께 붙은 것도 찾는다. 가장 비싼 쪽이 값이다.
+    """노드마다 찾고, 하나라도 바닥 값보다 비싸면 함께 붙은 것도 찾는다. 가장 비싼 쪽이 값이다.
     이름이 같은 노드는 저마다 따로 찾는다. 한 검색에 '둘 중 하나'로 묶으면 싼 쪽의 값만 나온다.
     -> (본 것, 고른 Seen, 뺀 옵션, 어느 노드인지에 따라 값이나 팔지가 크게 달라 정할 수 없나)"""
     floor = setting.get().sell_min_ex
@@ -343,7 +354,7 @@ def _nodes(item, label, nodes):
         if ids([n]) not in seen:
             seen[ids([n])] = ask([n])
     good = [g for side in sides if (g := [n for n, _ in side if (seen[ids([n])].est.ex or 0) >= floor])]
-    both = {ids(ls): ls for ls in itertools.product(*good) if len(ids(ls)) == len(ls) > 1}
+    both = {ids(ls): ls for ls in itertools.product(*good) if len(ids(ls)) == len(ls) > 1 and any(seen[ids([n])].est.ex > floor for n in ls)}      # 모두 바닥 값이면 함께 붙은 것도 찾지 않는다(사용자 01-01)
     for k in sorted(both, key=lambda k: -sum(seen[ids([n])].est.ex for n in both[k]))[:PAIRS]:
         seen[k] = ask(both[k])
     top = max(seen, key=lambda k: worth(seen[k]))

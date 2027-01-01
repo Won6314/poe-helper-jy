@@ -188,6 +188,13 @@ def reserve(policies, patient=False):
         time.sleep(min(wait, 30) + 0.05)
 
 
+def back(policy):
+    """잡은 자리 하나를 돌려준다. 받을 매물이 모두 창고에 있어 보내지 않은 것이다"""
+    with _state() as st:
+        if hits := st['policies'][policy]['hits']:
+            hits.remove(max(hits))
+
+
 def after(policy, status, headers):
     """답 하나를 기록에 맞춘다. 429면 blocked로 멈춘다"""
     h, until = {k.lower(): v for k, v in headers.items()}, 0

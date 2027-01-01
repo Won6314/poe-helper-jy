@@ -8,7 +8,7 @@ import time
 
 from app import base
 from app.base import ToolError
-from app.contracts import BaseUniques, Clip, OverlayCard, Verdict
+from app.contracts import Clip, HideList, HideRow, OverlayCard, Verdict
 
 from .lines import Line
 
@@ -28,20 +28,21 @@ def money(ex: float) -> str:
     return f"{round(ex, 2):,g} ex"
 
 
-def kept(found: BaseUniques) -> str:
-    """숨기지 않고 남긴 까닭 한 줄. value는 비싸거나 모르는 것에서 멈추고 그 뒤의 줄에는 '더 찾지 않음'을 적는다."""
-    if not found.rows:
-        why = "나올 유니크를 몰라"
-    elif found.chaos_ex is None:
-        why = "카오스 시세를 몰라"
-    elif not found.base_en:
-        why = "영어 이름을 몰라"
-    elif unknown := next(((n, w) for n, ex, w in found.rows if ex is None and not (w or "").endswith("더 찾지 않음")), None):
-        return f"{found.base}: {unknown[0]} 값을 몰라 남김({(unknown[1] or '까닭 없음')[:30]})"
-    else:
-        name, ex = max(((n, ex) for n, ex, _ in found.rows if ex is not None), key=lambda x: x[1])
-        why = f"{name} {money(ex)} 때문에"
-    return f"{found.base}: {why} 남김"
+def top(row: HideRow) -> tuple[str, float]:
+    return max(((n, p.ex) for n, p in row.uniques if p), key=lambda x: x[1], default=("", 0.0))
+
+
+def kept(found: HideList) -> str:
+    """숨기지 않고 남긴 까닭 한 줄."""
+    row = found.rows[0]
+    name, ex = top(row)
+    few = min((p.listings, n) for n, p in row.uniques if p) if name else (0, "")
+    why = {"비쌈": f"{name} {money(ex)} 때문에", "여유가 모자람": f"{name} {money(ex)}, 굴림이 좋으면 더 비싸서",
+           "값을 모름": "카오스 시세를 몰라" if found.below_ex is None else f"{next((n for n, p in row.uniques if p is None), '')} 값을 몰라",
+           "매물이 적음": f"{few[1]} 매물이 {few[0]}개뿐이라", "옵션마다 값이 다름": f"최고 {money(ex)}, 옵션마다 값이 달라",
+           "굴림이 값을 가름": f"최고 {money(ex)}, 굴림이 좋으면 비쌀 수 있어",
+           "되살림": f"최고 {money(ex)}, 되살린 베이스라", "필터가 모르는 베이스": f"최고 {money(ex)}, 필터가 모르는 베이스라"}[row.why]
+    return f"{row.base}: 닌자 기준 {why} 남김"
 
 
 def noted(v: Verdict, text: str, env: dict[str, str] | None = None) -> Verdict:
@@ -198,9 +199,10 @@ class Judging:
         if item.base_en in before.hidden:      # 숨긴 것이 게임에 또 보였다: 필터를 다시 안 불러왔다. 값은 다시 찾지 않는다
             state, hidden = before, f"{item.base} 이미 숨김"
         else:
-            found = base.fresh("value", "base_uniques", item, timeout_s=180)
-            state = base.fresh("filter", "hide", found)
-            hidden = f"{found.base} 숨김(최고 {money(max(ex for _, ex, _ in found.rows))})" if found.base_en in state.hidden else None
+            found = base.fresh("filter", "hides", item.base_en or item.base)      # 받아 둔 닌자 시세를 읽는다. 거래소에 묻지 않는다
+            state = base.fresh("filter", "hide", item.base_en or item.base)
+            row = found.rows[0]
+            hidden = f"{row.base} 숨김(닌자 기준 최고 {money(top(row)[1])})" if row.base_en in state.hidden else None
         tail = "필터 다시 불러오기"
         if state.hide_pending and not self.install_filter():      # 숨기기 때문에 만든 것만 깐다. 앞에서 못 깐 것도 여기서 다시 깔린다
             tail = "게임 PC에 아직 못 깖"

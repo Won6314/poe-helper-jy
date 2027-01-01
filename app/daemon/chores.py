@@ -44,10 +44,12 @@ class Chores:
         self.slots: list[str] = []                   # 점수를 재고 카드를 만들 칸
         self.no_rule = False
         self.prices_at: str | None = None
+        self.uniques_at: str | None = None
         self.jobs: list[tuple] = []                  # 뒤에서 도는 것: (이름, Job, 끝낼 때)
         self.refit: list[str] = []
         self.clock = [
             Every("시세", 600, "always", self._prices),                 # ninja가 6시간이 지났을 때만 새로 받는다. 손으로 받은 것도 여기서 안다
+            Every("유니크 시세", 600, "always", self._uniques),
             Every("창고 검색식", 600, "always", lambda: self.show(stash_searches())),      # 앞과 같으면 pc가 안 보낸다
             Every("지우기", 86400, "always", self._clean),
             Every("다시 잴 부위", 600, "connected", self._due),
@@ -228,6 +230,13 @@ class Chores:
         self.line.run("재산", self._wealth)
         if not first and self.summary:
             self.slots += [k for k in self.summary.gear if k not in self.slots]
+
+    def _uniques(self) -> None:
+        """새 유니크 시세로 숨길 목록을 맞춰 만들어만 둔다. 게임에서 필터를 다시 불러와야 하므로, 깔기는 유니크를 복사했을 때나 사람이 부를 때 한다"""
+        t = base.fresh("ninja", "unique_prices", timeout_s=180)
+        if self.send and t.at != self.uniques_at:
+            base.fresh("filter", "hide_all")
+            self.uniques_at = t.at
 
     def _wealth(self) -> None:
         """새 시세로 다시 셈한 것. 읽은 창고가 없으면 보낼 것도 없다"""

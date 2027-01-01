@@ -1,15 +1,23 @@
 """filter의 함수. 상태는 filter/state.json(FilterState), 받은 판은 filter/ns/<판>/, 만든 것은 filter/built/에 있다."""
-import dataclasses, hashlib, io, json, os, re, urllib.error, urllib.request, zipfile
+import collections, dataclasses, hashlib, io, json, os, re, urllib.error, urllib.request, zipfile
 
-from app import base, pc, setting
+from app import base, gamedata, ninja, pc, setting
 from app.base import ToolError, dto, locked
-from app.contracts import BaseUniques, FilterState, ToolStatus
+from app.contracts import FilterState, HideList, HideRow, HideRule, ToolStatus
 from app.filter import blocks
 
 REPO = 'NeverSinkDev/NeverSink-Filter-for-PoE2'
 NAME = 'poe2-helper-ns.filter'      # 게임 PC에는 이 이름만 쓴다. 다른 필터는 건드리지 않는다
 WAIT_S = 10                         # 다른 프로세스가 만들고 까는 동안 기다리는 시간
 FETCH = 'poe filter fetch <판>'
+# 닌자의 값은 이름마다 하나라 굴림이 좋은 것은 더 비싸다. 2027-01-01 창고에서 1 ex부터 기준(5 카오스)까지이고 손 안 댄 매물이 다섯 이상인 유니크 84개의
+# 가장 비싼 호가는 닌자 값의 3배 안이 75개, 6배 안이 79개다. 넘는 다섯은 배수로 못 막는다. 그래서 값을 가르는 굴림이 있으면 배수와 상관없이 남긴다(_swings)
+ROOM = 6.0
+ENOUGH = 50                         # 매물이 이보다 적으면 닌자의 값을 믿지 않는다
+STEP = 5                            # 가장 큰 값이 이 이하인 정수 굴림은 한 칸이 크다(스킬 레벨 +2~3, 호신부 칸 1~2)
+WIDE = 5.0                          # 가장 좋은 굴림이 가장 나쁜 것의 이 배 이상이거나 부호가 바뀌면 넓은 굴림이다
+PAIR = re.compile(r'\([\d.]+-[\d.]+\) to \([\d.]+-[\d.]+\)')      # 피해 "(1-5) to (66-90)"는 두 수를 함께 본다
+SPAN = re.compile(r'\((-?[\d.]+)-(-?[\d.]+)\)')
 
 
 def _file():
@@ -145,31 +153,139 @@ def build(stage: str | None = None, strictness: str | None = None) -> FilterStat
         return _build(s, s.hidden, stage, strictness)
 
 
-def _all_cheap(found, below_chaos):
-    """그 베이스에 나올 유니크의 값을 모두 알고, 모두 기준보다 싼가"""
-    if found.chaos_ex is None or not found.rows:
-        return False
-    return all(ex is not None and ex < below_chaos * found.chaos_ex for _, ex, _ in found.rows)
+def _rule():
+    try:
+        with open(base.var('filter', 'hides.json'), encoding='utf-8') as f:
+            return dto.load(HideRule, f.read())
+    except FileNotFoundError:
+        return HideRule(v=1, on=False, keep=())
 
 
-def hide(found: BaseUniques) -> FilterState:
-    """모두 싸면 숨기고 다시 만든다. 아니면 아무것도 안 바꾼다. 깔지는 않는다.
+def _save_rule(rule):
+    base.write(base.var('filter', 'hides.json'), dto.dump(rule))
+
+
+def _ko(base_en, names):
+    """베이스의 한국어 이름. 그 베이스의 유니크에서 읽는다. 모르면 영어 그대로"""
+    for n in names:
+        try:
+            item = gamedata.unique(n)
+        except ToolError:
+            continue
+        if item.base_en == base_en and item.base:
+            return item.base
+    return base_en
+
+
+def _splits(lo, hi):
+    """이 굴림 하나로 값이 크게 갈릴 수 있나"""
+    a, b = sorted((abs(lo), abs(hi)))
+    whole = lo == int(lo) and hi == int(hi)
+    return a != b and (whole and b <= STEP or b >= WIDE * a) or lo * hi < 0
+
+
+def _swings(name, row):
+    """그 유니크에서 굴림으로 값이 갈릴 수 있는 옵션과 스킬의 글. 넉넉하게 본다: 비싼 것을 하나 놓치는 손해가 더 크다.
+    주는 스킬은 20레벨이면 값이 뛴다(물결 분쇄기의 닻 낙하: 17~18레벨 2 ex, 20레벨 8,000 ex부터). 닌자의 범위는 20을 안 보이므로 레벨이 있는 스킬은 모두 든다."""
+    out = list(row.skills)
+    for text in row.rolls:
+        spans = [(float(a), float(b)) for a, b in SPAN.findall(text)]
+        if m := PAIR.search(text):
+            a, b, c, d = (float(x) for x in re.findall(r'[\d.]+', m[0].replace('-', ' ')))
+            spans = [(x, y) for x, y in spans if (x, y) not in ((a, b), (c, d))] + [((a + c) / 2, (b + d) / 2)]
+        if any(_splits(*s) for s in spans):
+            out.append(text)
+    if not out:                    # 닌자가 본 범위가 게임의 것보다 좁을 수 있다
+        try:
+            out += [f'게임 자료의 굴림 ({lo:g}-{hi:g})' for lo, hi in gamedata.unique_rolls(name).values() if _splits(lo, hi)]
+        except ToolError:
+            pass
+    return out
+
+
+def _look(base_en, rows, below_ex, keep, known, ko):
+    """-> HideRow. rows = 닌자에 이 베이스로 나온 줄들, below_ex = 기준(모르면 None), known = NeverSink가 쓰는 베이스들, ko = 유니크의 영어 이름 → 한국어"""
+    try:
+        names = {u.en: u.ko for u in gamedata.uniques(base_en)}
+    except ToolError:
+        names = {'': '이 베이스의 유니크 목록'}
+    priced = {r.name: r for r in rows}
+    for n in priced.keys() - names.keys():
+        names[n] = ko.get(n, n)
+    got = sorted(((x, priced.get(n)) for n, x in names.items()), key=lambda x: -x[1].ex if x[1] else float('-inf'))
+    prices = [p for _, p in got if p]
+    swings = tuple((x, s) for x, p in got if p for s in _swings(p.name, p))
+    top = max((p.ex for p in prices), default=0)
+    why = ('값을 모름' if below_ex is None else '비쌈' if top >= below_ex else
+           '값을 모름' if len(prices) < len(got) or not got else
+           '매물이 적음' if min(p.listings for p in prices) < ENOUGH else
+           '옵션마다 값이 다름' if any(p.options > 1 for p in prices) else
+           '여유가 모자람' if top * ROOM >= below_ex else
+           '굴림이 값을 가름' if swings else
+           '되살림' if base_en in keep else
+           '필터가 모르는 베이스' if base_en not in known else None)
+    return HideRow(base=_ko(base_en, names), base_en=base_en, why=why, uniques=tuple(got), swings=swings)
+
+
+def _list(table, s, only=None):
+    """only를 주면 그 베이스 하나만"""
+    version = _installed(s).get('version') or s.have
+    if not version:
+        raise ToolError('not_set', '받은 NeverSink 판이 없습니다', FETCH)
+    below, rule, at = setting.get('내빌드').pickup.hide_unique_below_chaos, _rule(), collections.defaultdict(list)
+    for r in table.rows:
+        at[r.base].append(r)
+    ko = {u.en: u.ko for u in gamedata.names('Unique')}      # gamedata.name은 이름이 같은 재료를 먼저 준다(Temporalis)
+    known, below_ex = blocks.bases(_same_version(version)), below * table.chaos_ex if table.chaos_ex else None
+    # 룬벼림한 베이스는 땅에 떨어지지 않고, 필터는 ==로 견주므로 보통 베이스를 숨겨도 걸리지 않는다
+    want = [only] if only else sorted({b for b in at if not re.match('Rune(mastered|forged) ', b)} | s.hidden.keys())
+    return HideList(at=table.at, below_ex=below_ex, room=ROOM, on=rule.on, rows=tuple(_look(b, at[b], below_ex, rule.keep, known, ko) for b in want))
+
+
+def hides(base_en: str | None = None) -> HideList:
+    """닌자 시세로 보아 숨길 베이스와 남길 베이스. 보기만 한다. 영어 베이스를 주면 그것만"""
+    return _list(ninja.unique_prices(), state(), base_en)
+
+
+def hide(base_en: str) -> FilterState:
+    """닌자 시세로 보아 싸면 숨기고 다시 만든다. 아니면 아무것도 안 바꾼다. 깔지는 않는다.
     뒤이어 저절로 깔리므로, 만들기만 하고 안 깐 것이 딸려 가지 않게 지금 깔린 판, 단계, 엄격함으로 만든다."""
+    table = ninja.unique_prices()
     with locked(_file(), WAIT_S):
         s = state()
-        if not s.have or not found.base_en or found.base_en in s.hidden or not _all_cheap(found, setting.get('내빌드').pickup.hide_unique_below_chaos):
+        if not s.have or base_en in s.hidden or (row := _list(table, s, base_en).rows[0]).why:
             return s
-        return _build(s, {**s.hidden, found.base_en: found.base}, **_installed(s), pending=True)
+        return _build(s, {**s.hidden, base_en: row.base}, **_installed(s), pending=True)
+
+
+def hide_all(on: bool = False) -> FilterState:
+    """숨길 목록을 닌자 시세에 맞춘다: 싼 베이스는 모두 숨기고, 숨겼던 것이라도 이제 아니면 다시 보인다. 만들기만 하고 깔지 않는다.
+    사용자가 켠(on) 적이 없으면 아무것도 안 바꾼다."""
+    if not state().have or not (on or _rule().on):
+        return state()
+    table = ninja.unique_prices()
+    with locked(_file(), WAIT_S):
+        s, rule = state(), _rule()
+        if table.chaos_ex:                 # 카오스의 시세를 모르면 기준도 모른다. 있던 목록을 둔다
+            want = {r.base_en: r.base for r in _list(table, s).rows if r.why is None}
+            if want != s.hidden:
+                s = _build(s, want, **_installed(s), pending=True)
+        if not rule.on:
+            _save_rule(dataclasses.replace(rule, on=True))
+        return s
 
 
 def unhide(base: str) -> FilterState:
-    """base는 베이스의 한국어나 영어 이름"""
+    """base는 베이스의 한국어나 영어 이름. 다시 숨기지 않게 적어 둔다. 아직 안 숨긴 베이스도 미리 적을 수 있다"""
+    here = lambda pairs: next((en for en, ko in pairs if base in (en, ko)), None)
+    en = here(state().hidden.items()) or here((r.base_en, r.base) for r in hides().rows)
+    if not en:
+        raise ToolError('not_found', f'숨길 수 있는 베이스가 아닙니다: {base}', 'poe filter hide')
     with locked(_file(), WAIT_S):
-        s = state()
-        left = {en: ko for en, ko in s.hidden.items() if base not in (en, ko)}
-        if len(left) == len(s.hidden):
-            raise ToolError('not_found', f'숨긴 베이스가 아닙니다: {base}. 숨긴 것: {", ".join(s.hidden.values()) or "없음"}')
-        return _build(s, left, **_installed(s), pending=True)
+        s, rule = state(), _rule()
+        _save_rule(dataclasses.replace(rule, keep=tuple(sorted({*rule.keep, en}))))      # 먼저 적는다. 시세를 다시 셈해도 숨기지 않는다
+        left = {k: ko for k, ko in s.hidden.items() if k != en}
+        return s if left == s.hidden else _build(s, left, **_installed(s), pending=True)
 
 
 def install() -> FilterState:

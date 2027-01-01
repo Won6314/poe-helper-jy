@@ -4,7 +4,7 @@ import collections, glob, json, os, re, sys
 from app import base, gamedata
 from app.contracts import TargetPick, ToolStatus
 
-from . import naming, option, pool, store
+from . import items, naming, option, pool, store
 
 RINGS = ('토파즈 반지', '사파이어 반지', '루비 반지', '자수정 반지', '분광 반지', '황금 반지', '철제 반지', '진주 반지', '무보석 반지', '에메랄드 반지', '청금석 반지', '역학 반지', '활력 반지', '균열 반지', '제련된 균열 반지')
 MITTS = ('거대한 미트', '바알 미트', '파괴자 미트', '화려한 미트', '기사의 미트', '거신 미트')
@@ -39,7 +39,10 @@ def listings():
     n, lines, bad = 0, 0, collections.defaultdict(list)
     for r in _stored():
         cells = json.loads(r['affixes'] or '[]')
-        item = gamedata.read_listing(_listing(r, cells))
+        raw = _listing(r, cells)
+        if items._paired(raw['item']['explicitMods']) != raw['item']['explicitMods']:      # 옛 툴은 거래소가 엇갈려 준 글을 그대로 읽었다(7a8b0014). 답으로 못 쓴다
+            continue
+        item = gamedata.read_listing(raw)
         n += 1
         want = sorted(((a['s'], a['t'], a['k'], tuple(sorted((s, v) for s, v in a['v'])), bool(a.get('h')), a['m']) for a in cells), key=str)
         got = sorted(((x.side, x.tier, x.kind, tuple(sorted(x.stats)), x.hidden, x.mod_id) for x in item.lines), key=str)
@@ -160,6 +163,11 @@ def check() -> ToolStatus:
         {'description': f'Legacy of [LegacyOf{x}|{x}]', 'hash': f"stat.explicit.stat_264262054|{ {'Gold': 5, 'Silver': 11, 'Amethyst': 1}[x]}", 'mods': one * four.count(x)} for x in four]}})
     if [s for x in belt.lines for s, _ in x.stats] != [f'stat_264262054|{n}' for n in (5, 11, 5, 1)]:
         bad.append(f'겹친 유산의 줄이 원문과 다름: {[x.stats for x in belt.lines]}')
+    for texts in (('+177 to maximum [Mana|Mana]', '+45 to [Spirit|Spirit]', '+20% to Maximum [Quality]'), ('마나 최대치 +177', '정신력 +45', '최대 퀄리티 +20%')):      # 거래소가 글만 한 칸씩 밀어 준 비취 목걸이(dd354775)
+        slid = gamedata.read_listing({'item': {'rarity': 'Rare', 'baseType': 'Jade Amulet', 'ilvl': 82, 'fracturedMods': [
+            {'description': x, 'hash': f'stat.fractured.stat_{s}'} for x, s in zip(texts, (2039822488, 1050105434, 3981240776))]}})
+        if (got := dict(s for x in slid.lines for s in x.stats)) != {'stat_2039822488': 20.0, 'stat_1050105434': 177.0, 'stat_3981240776': 45.0} or '+45 to Spirit' not in slid.raw_en:
+            bad.append(f'거래소가 글과 번호를 엇갈려 준 분열 줄을 잘못 읽음: {got}')
     maul = lambda n: gamedata.read_listing({'item': {'rarity': 'Unique', 'name': 'Tidebreaker', 'baseType': 'Pointed Maul', 'socketedItems': [{'typeLine': 'Anchor Drop', 'support': False, 'sockets': [{'group': i, 'type': 'gem'} for i in range(n)]}]}}).props.get('보조 젬 칸')      # 부여 스킬은 박힌 젬으로 온다
     if (got := (maul(3), maul(0))) != (3.0, None):
         bad.append(f'부여 스킬의 보조 젬 칸을 잘못 읽음: {got} (3칸과 없음이어야 함)')

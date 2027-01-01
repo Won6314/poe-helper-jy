@@ -1,5 +1,5 @@
 """매물 찾기, 번호가 붙은 검색 기록(finds/<번호>.json), 창고 채우기."""
-import collections, hashlib, itertools, json, math, os, re, time
+import collections, datetime, hashlib, itertools, json, math, os, re, time
 from dataclasses import replace
 from app import base, gamedata
 from app.base import ToolError, dto
@@ -9,6 +9,14 @@ from . import limit, query, site, store
 AGAIN = 4                   # 일부만 온 검색을 상한을 낮춰 다시 찾는 횟수
 FILL_N = 30
 FILL_EVERY = 3 * 3600       # 같은 조건은 이 안에 다시 찾지 않는다
+SAME_MIN = 10               # 훑어보는 찾기(browse)는 같은 조건이면 이만큼 앞의 답을 그대로 준다
+MANY = 24                   # 합친 목표 검색의 묶음에 거는 옵션 줄의 수. 거래소가 네 묶음에 24줄은 받았고(검색 2371) 36줄은 너무 복잡하다고 거절했다(01-01)
+STORED_H = 24               # 훑어보는 찾기는 창고에서 이 안에 본 매물을 다시 받지 않는다(사용자 01-01)
+COLLECT = 50                # 모아 받는 수의 기본. 검색 한 번이 주는 만큼이다
+WIDE = 200                  # 맞는 것이 이보다 많으면 앞쪽은 싼 쓰레기일 수 있다고 말한다
+NEAR = 0.97                 # 값을 옮겨 다시 물을 때 겹치게 묻는 만큼
+ENOUGH = 0.9                # 이만큼 모았으면 나머지를 채우려고 검색을 더 쓰지 않는다
+OFF = 1.2                   # 거래소의 차례와 값이 이만큼 넘게 어긋나면 값이 바뀐 것으로 본다
 
 
 # ---- 검색 기록 ----
@@ -60,47 +68,145 @@ def _ex(x):
     return x.price.ex if x.price and x.price.ex is not None else math.inf
 
 
-def _find(q: FindQuery, again: int) -> FindResult:
-    body = query.body(q)
-    whole = query.url(body['query'])
-    a = site.search(body, q.count, q.patient)
-    got, gone, sure, cut = store.read_all(a.raws, a.at, whole, query.capped(q)), store.gone_of(a.raws), not (a.cut or a.missed), a.cut
-    low = min(map(_ex, got), default=math.inf)
-    while cut and again and low < math.inf and q.price_div is None and (site.saved() or limit.room('search' if a.via == '카카오' else 'search_pob', q.patient)):
-        cap = round(low * 0.97, 3)                  # 우리 시세와 거래소의 환율이 조금 달라 넉넉히 내린다
+def off(xs: list[Listing]) -> set[str]:
+    """거래소의 차례(싼 순)와 값이 어긋나는 매물의 번호. 차례가 맞는 가장 긴 줄에 못 드는 것이다. 환율이 거래소와 조금 달라 OFF배까지는 봐준다. 값을 모르는 것은 말하지 않는다"""
+    xs, runs = [x for x in xs if _ex(x) < math.inf], []
+    for x in xs:
+        runs.append(max((r for r in runs if _ex(r[-1]) <= _ex(x) * OFF), key=len, default=[]) + [x])
+    return {x.id for x in xs} - {x.id for x in max(runs, key=len, default=[])}
+
+
+def _rows(a, have, whole, capped):
+    """답 하나 -> ([(매물, 차례를 정하는 값)], 이어 물을 값 | None). have = 다시 받지 않은 저장된 매물. 차례가 어긋난 저장된 값은 앞의 것의 값으로 줄을 세운다.
+    이어 물을 값은 거래소가 줄 수 있는 만큼 꽉 채워 준 줄의 마지막 값이다. 줄이 여럿이면(영어 이름마다 하나) 가장 싼 쪽"""
+    new = store.read_all(a.raws, a.at, whole, capped)
+    fresh, out, ends = {x.id: x for x in new}, [], []
+    for run in a.runs:
+        xs = [fresh.get(i) or replace(have[i], alive=True, capped=capped, url=have[i].url or whole) for i in run if i in fresh or i in have and i not in a.raws]
+        wrong = off(xs) - fresh.keys()
+        at = next((_ex(x) for x in xs if x.id not in wrong and _ex(x) < math.inf), math.inf)
+        for x in xs:
+            key = at if x.id in wrong else _ex(x)
+            at = key if key < math.inf else at
+            out.append((x, key))
+        ends += [at] if len(run) >= query.PAGE else []
+    return out if a.runs else [(x, _ex(x)) for x in new], min(ends, default=None)
+
+
+def find(q: FindQuery, again: int = AGAIN, done=None, stored: bool = False) -> FindResult:
+    """늘 거래소에 새로 묻는다. 값을 매기는 것은 이것만 쓴다. again = 일부만 온 답이면 상한을 낮춰 몇 번까지 다시 찾나. done(받은 매물들, 찾은 때)이 참이면 일부만 왔어도 더 찾지 않는다.
+    stored는 browse만 켠다: 거래소가 준 번호 가운데 창고에서 STORED_H 안에 본 것은 다시 받지 않는다(그 매물의 seen_at은 그때 그대로다).
+    count가 거래소가 한 번에 주는 수를 넘으면 마지막 값부터 이어 묻는다"""
+    if no := query.impossible(q):                   # 한도를 잡기 전에
+        raise no
+    whole = query.url(query.body(q)['query'])
+    rows = {}                                       # 매물 번호 → (매물, 차례를 정하는 값). 이어 받을 때만 쓴다
+
+    def ask(part):
+        have = {i: x for i, (x, _) in rows.items()}      # 이번에 이미 받은 것
+
+        def pick(ids):
+            have.update(store.recent([i for i in ids if i not in have], STORED_H) if stored else {})
+            new = [i for i in ids if i not in have]
+            odd = off([have[i] for i in ids if i in have])
+            return new + [i for i in ids if i in odd][:-len(new) % 10]      # 어차피 보내는 받기(10개씩)의 빈자리에만
+        a = site.search(query.body(part), min(part.count, query.PAGE), part.patient, *([pick] if stored or rows else []))
+        return a, *_rows(a, have, whole, query.capped(part))
+    a, got, end = ask(q)
+    gone, sure, cut, note = store.gone_of(a.raws), not (a.cut or a.missed), a.cut, a.note
+    low = min((k for _, k in got), default=math.inf)
+    while cut and again and low < math.inf and q.price_div is None and not (done and done([x for x, _ in got], a.at)) and (site.saved() or limit.room('search' if a.via == '카카오' else 'search_pob', q.patient)):
+        cap = round(low * NEAR, 3)                  # 우리 시세와 거래소의 환율이 조금 달라 넉넉히 내린다
         if cap <= (q.price_ex[0] or 0):
             sure = not a.missed
             break
-        part = replace(q, price_ex=(q.price_ex[0], cap))
         try:
-            b = site.search(query.body(part), q.count, q.patient)
+            b, more, last = ask(replace(q, price_ex=(q.price_ex[0], cap)))
         except ToolError as e:                      # 앞에서 받은 것은 살린다
             base.log('market', 'again_fail', code=e.code, error=e.say[:200])
             break
-        more = store.read_all(b.raws, b.at, whole, True)
-        got, gone, cut, again = more + got, gone + store.gone_of(b.raws), b.cut, again - 1
-        sure, low = not (b.cut or b.missed), min([cap, *map(_ex, more)])      # 이 값 아래를 다 봤으면 0건이어도 앞에서 본 것이 최저가다
-    got = sorted({x.id: x for x in got}.values(), key=_ex)[:q.count]      # 영어 이름마다 나눠 찾거나 상한을 낮춰 다시 찾아 합친 것일 수 있다
-    r = _keep(FindResult(v=1, no=0, at=a.at, query=q, total=a.total, cut=a.cut, first_is_cheapest=sure, via=a.via, via_why=a.why, url=whole, listings=tuple(got), note=a.note), True)
-    store.put(r.listings, gone)
+        got, gone, cut, again, end = more + got, gone + store.gone_of(b.raws), b.cut, again - 1, cap if last is None else last
+        sure, low = not (b.cut or b.missed), min([cap, *(k for _, k in more)])      # 이 값 아래를 다 봤으면 0건이어도 앞에서 본 것이 최저가다
+    rows.update({x.id: (x, k) for x, k in got})
+    unit = 1 if q.price_div is None else (d := store.money(1, 'divine')) and d.ex
+    while q.count > query.PAGE and len(rows) < q.count * ENOUGH and unit and end is not None and end < math.inf:
+        low, high = q.price_ex if q.price_div is None else q.price_div
+        span = (max(low or 0, round(end / unit * NEAR, 3)), high)
+        try:
+            b, more, end = ask(replace(q, **{'price_ex' if q.price_div is None else 'price_div': span}))
+        except ToolError as e:
+            base.log('market', 'more_fail', code=e.code, error=e.say[:200])
+            note = f'{len(rows)}개까지만 모음: {e.say}'
+            break
+        gone, note = gone + store.gone_of(b.raws), note or b.note
+        if not (new := {x.id: (x, k) for x, k in more if x.id not in rows}):
+            note = note or f'{len(rows)}개까지만 모음: 값이 비슷한 매물이 한 번에 받는 {query.PAGE}개보다 많아 그 뒤를 이어 묻지 못했다. 조건을 좁히거나 값의 아래 한도를 올린다'
+            break
+        rows.update(new)
+    got = [x for x, _ in sorted(rows.values(), key=lambda r: r[1])[:q.count]]      # 영어 이름마다 나눠 찾거나 값을 옮겨 다시 찾아 합친 것일 수 있다
+    r = _keep(FindResult(v=1, no=0, at=a.at, query=q, total=a.total, cut=a.cut, first_is_cheapest=sure, via=a.via, via_why=a.why, url=whole, listings=tuple(got), note=note), True)
+    store.put([x for x in r.listings if x.seen_at >= r.at], gone)      # 저장된 것은 다시 적지 않는다. 본 때가 그대로여야 STORED_H가 지나면 새로 받는다
     return r
 
 
-def find(q: FindQuery) -> FindResult:
-    return _find(q, AGAIN)
+def _before(q: FindQuery) -> FindResult | None:
+    """SAME_MIN 안에 같은 조건으로 끝까지 받은 답. 덜 받은 답(note가 있다)과 더 적게 받은 답은 아니다"""
+    want, at = query.same(q), query.url({}).rsplit('/', 1)[0]
+    for no in reversed(_numbers()):
+        r = result(no)
+        if r.at < store.ago(SAME_MIN / 30):         # 오래 걸린 검색은 번호가 늦다. 두 배까지만 본다
+            return None
+        if r.query and not r.note and r.at >= store.ago(SAME_MIN / 60) and r.query.count >= q.count and (r.first_is_cheapest or not r.cut) and r.url.rsplit('/', 1)[0] == at and query.same(r.query) == want:
+            return r
+    return None
 
 
-def _find_each(qs: list[FindQuery]) -> list[FindResult]:
-    """차례로 찾는다. 도중에 한도에 걸리면 찾은 데까지 주고, 마지막 것의 note에 까닭을 적는다"""
-    out = []
+def _told(r: FindResult, rest: str = '') -> FindResult:
+    """모은 수, 값의 폭, 저장된 것을 쓴 수를 note의 둘째 줄부터 적는다. rest = 덜 봤을 때 못 본 것을 보는 길. 기록에는 남기지 않는다"""
+    xs, old, said = r.listings, [x.seen_at for x in r.listings if x.seen_at < r.at], []
+    if r.query.count > 10 and xs:
+        odd, div = off(list(xs)), store.money(1, 'divine')
+        ex = [v for x in xs if x.id not in odd and (v := _ex(x)) < math.inf]
+        unit, name = (div.ex, 'div') if div and div.ex and ex and max(ex) >= div.ex else (1, 'ex')
+        show = lambda v: f'{v / unit:.1f}'.removesuffix('.0')
+        said.append(f'조건에 맞는 매물 {r.total}개 가운데 싼 {len(xs)}개를 모음' + (f'({show(min(ex))}~{show(max(ex))} {name})' if ex else ''))
+    if r.total > len(xs) and (rest or r.query.count > 10 and r.total > WIDE):
+        said.append(f'싼 {len(xs)}개만 봤다. ' + (rest or '앞쪽은 싼 쓰레기일 수 있다 → 조건을 더 좁히거나 값의 아래 한도를 건다(poe find는 --min-ex, poe find goal은 --min)'))
+    if old:
+        when = lambda t: t[5:16].replace('T', ' ')
+        said.append(f'새로 받은 것 {len(xs) - len(old)}개, 저장된 것 {len(old)}개({when(min(old))}~{when(max(old))}에 본 값)')
+    return replace(r, note='\n'.join([r.note or '', *said])) if said else r
+
+
+def browse(q: FindQuery, fresh: bool = False, rest: str = '') -> FindResult:
+    """사람이 훑어보는 찾기. 묵은 것(SAME_MIN 안의 앞의 답, STORED_H 안에 본 매물)을 다시 쓰는 길은 이 함수 하나이고, 부르는 곳은 poe find(commands._fresh가 가린다)와 find_goal뿐이다.
+    find, find_tiers, fill, refresh는 늘 새로 묻는다: 값 매기기, 인게임 판정, 장부, 제작 재료, share, watch, --check. fresh면 이것도 그렇다"""
+    if no := query.impossible(q):
+        raise no
+    if old := None if fresh else _before(q):
+        age = datetime.datetime.fromisoformat(site.now()) - datetime.datetime.fromisoformat(old.at)
+        return _told(replace(old, query=q, listings=old.listings[:q.count], note=f'{max(0, int(age.total_seconds() // 60))}분 전 답(새로 물으려면 --fresh)'), rest)
+    return _told(find(q, stored=not fresh), rest)
+
+
+def _find_each(qs: list[FindQuery], ask=None) -> list[FindResult]:
+    """ask(안 주면 find)로 차례로 찾는다. 도중에 한도에 걸리면 찾은 데까지 준다. 게임에 없는 조건은 그 검색만 건너뛴다(모두 그러면 오류다). 까닭은 마지막 것의 note에 적는다"""
+    out, said, asked = [], [], [(q, query.impossible(q)) for q in qs]
+    qs, never = [q for q, e in asked if not e], [e for _, e in asked if e]
+    if never and not qs:
+        raise never[0]
+    if never:
+        said.append(f'건너뛴 검색 {len(never)}번(게임에 없는 조건이라 0건이다): ' + ' / '.join(dict.fromkeys(e.say for e in never)))
     for q in qs:
         try:
-            out.append(find(q))
+            out.append((ask or find)(q))
         except ToolError as e:
             if e.code != 'blocked' or not out:
                 raise
-            out[-1] = replace(out[-1], note=' · '.join(filter(None, [out[-1].note, f'뒤의 검색 {len(qs) - len(out)}번은 못 함: {e.say}'])))
+            said.append(f'뒤의 검색 {len(qs) - len(out)}번은 못 함: {e.say}')
             break
+    if said:
+        out[-1] = replace(out[-1], note=' · '.join(filter(None, [out[-1].note, *said])))
     return out
 
 
@@ -119,39 +225,88 @@ def _slots(goal: GearGoal):
     return [(text, gamedata.needs(text, goal.bases)) for text in goal.prefix + goal.suffix if text != '*']
 
 
-def _short(item, slots):
-    """아이템에서 못 채운 칸 수. 같은 글이 두 칸이면 서로 다른 옵션으로 채워야 한다"""
-    have = [(s, abs(v or 0)) for x in item.lines for s, v in x.stats]
-    used, bad = collections.defaultdict(set), 0
+def _lacks(item, slots):
+    """아이템이 못 채운 칸의 글들. 같은 글이 두 칸이면 서로 다른 옵션으로 채워야 한다. 고정 옵션, 룬, 인챈트는 칸을 채우지 않는다"""
+    have = [(s, abs(v or 0)) for x in item.lines if x.kind not in ('implicit', 'rune', 'enchant') for s, v in x.stats]
+    used, bad = collections.defaultdict(set), []
     for text, needs in slots:
         hit = next((s for s, v in have if s not in used[text] and any(s == n.stat.split('.', 1)[1] and (n.min or 0) <= v <= (math.inf if n.max is None else n.max) for n in needs)), None)
         used[text].add(hit) if hit else None
-        bad += not hit
+        bad += [] if hit else [text]
     return bad
 
 
-def find_goal(goal: GearGoal, miss: int = 0, count: int = 10, max_ex: float | None = None, patient: bool = False) -> list[FindResult]:
-    """확정 목표의 완성품. miss = 모자라도 되는 칸 수. 그만큼의 칸을 하나씩 빼고 찾아 검색이 여러 번이다. 뺀 칸은 note에 있다"""
-    if not 0 <= miss <= 2:
-        raise ToolError('bad_input', '모자라도 되는 칸은 0~2개다')
-    slots, qs, asked = _slots(goal), [], set()
-    if not slots:
-        raise ToolError('bad_input', f'{goal.name}: 목표의 옵션이 아직 정해지지 않았다')
-    fixed = gamedata.needs(goal.implicit, goal.bases) if goal.implicit else ()
-    one = goal.bases[0] if len(goal.bases) == 1 else None
-    category = None if one else gamedata.read_lines(goal.bases[0], []).category
+def _merged(slots, miss):
+    """miss칸까지 모자란 것을 하나도 안 빠뜨리는 검색 하나의 묶음들(FindQuery.some). 칸마다 서로 다른 옵션이 채우므로, 칸을 어떻게 골라도 고른 칸의 옵션 가운데 (고른 칸 수 − miss)개 이상이 있다.
+    모든 칸의 묶음 하나로는 한 칸의 옵션을 여럿 가진 싼 것이 1만 건 넘게 맞는다(01-01 장갑). 그래서 옵션이 여럿인 칸을 빼거나 하나만 넣은 묶음을 먼저 걸고 MANY줄이 차면 그친다.
+    옵션이 하나뿐인 칸이 적으면 그것으로는 못 거르므로 모든 칸의 묶음을 먼저 건다.
+    한 옵션이 글이 다른 두 칸을 채울 수 있으면 그 셈이 안 맞고, 남는 칸이 없으면 걸 조건이 없다: ()"""
+    each, times = dict(slots), collections.Counter(text for text, _ in slots)
+    stats = [s for ns in each.values() for s in {n.stat for n in ns}]
+    if len(stats) != len(set(stats)):
+        return ()
+    alone, many = [t for t in each if len(each[t]) == 1], [t for t in each if len(each[t]) > 1]
+    out, lines = [], 0
+    small, every = [(), *((t,) for t in many)], [tuple(many)]
+    for more in dict.fromkeys(small + every if sum(times[t] for t in alone) - miss > 1 else every + small):
+        on = alone + list(more)
+        needs, least = tuple(n for t in on for n in each[t]), sum(times[t] for t in on) - miss
+        if least > 0 and lines + len(needs) <= MANY:
+            out.append((least, needs))
+            lines += len(needs)
+    return tuple(out)
+
+
+def _split(slots, miss):
+    """뺄 칸을 고르는 조합마다 (need, some, 뺀 칸의 글들)"""
+    out = {}
     for drop in itertools.combinations(range(len(slots)), miss):
         use = [s for i, s in enumerate(slots) if i not in drop]
-        need = fixed + tuple(n for _, ns in use if len(ns) == 1 for n in ns)
         texts = [t for t, ns in use if len(ns) > 1]
-        some = tuple((texts.count(t), dict(use)[t]) for t in dict.fromkeys(texts))
-        if (need, some) in asked:
-            continue
-        asked.add((need, some))
-        note = f'목표 {goal.name}' + (' · 뺀 칸: ' + ', '.join(slots[i][0] for i in drop) if drop else '')
-        qs.append(query.new(base=one, category=category, rarity='rare', need=need, some=some, corrupted=False, price_ex=(None, max_ex), count=count, patient=patient, note=note))
-    # 거래소의 조건은 지났는데 옵션으로 읽으면 모자란 것(두 줄이 더해져 보인 값)과 다른 베이스는 뺀다. 번호는 그대로다
-    return [replace(r, listings=tuple(x for x in r.listings if (one or x.item.base in goal.bases) and _short(x.item, slots) <= miss)) for r in _find_each(qs)]
+        out.setdefault((tuple(n for _, ns in use if len(ns) == 1 for n in ns), tuple((texts.count(t), dict(use)[t]) for t in dict.fromkeys(texts))), [slots[i][0] for i in drop])
+    return [(need, some, drop) for (need, some), drop in out.items()]
+
+
+def _goal_queries(goal: GearGoal, miss: int, **kw) -> tuple[list[FindQuery], list[FindQuery]]:
+    """-> (합친 검색 하나 | 합칠 수 없으면 빈 것, 나눈 검색들)"""
+    slots = _slots(goal)
+    fixed = gamedata.needs(goal.implicit, goal.bases) if goal.implicit else ()
+    one = goal.bases[0] if len(goal.bases) == 1 else None
+    new = lambda need, some, note: query.new(base=one, category=None if one else gamedata.read_lines(goal.bases[0], []).category, rarity='rare', need=fixed + need, some=some, corrupted=False, note=f'목표 {goal.name}{note}', **kw)
+    some = _merged(slots, miss) if miss else None
+    return [new((), some, f' · {miss}칸까지 모자란 것')] if some else [], [new(need, x, ' · 뺀 칸: ' + ', '.join(drop) if drop else '') for need, x, drop in _split(slots, miss)]
+
+
+def _fits(r, goal, miss):
+    """목표의 베이스이고 miss칸까지 모자란 것만 남기고 무엇이 모자란지 적는다. 합친 검색에는 한 칸의 옵션을 둘 가진 헛것이 섞이고, 거래소는 두 줄을 더해 본다. 번호는 그대로다"""
+    slots, kinds, out = _slots(goal), collections.defaultdict(list), []
+    for x in r.listings:
+        bad = _lacks(x.item, slots)
+        if (len(goal.bases) == 1 or x.item.base in goal.bases) and len(bad) <= miss:
+            out.append(x)
+            kinds[', '.join(bad) or '없음'].append(x.no.split('.')[1])
+    said = f'받은 {len(r.listings)}개 가운데 목표에 맞는 것 {len(out)}개' + (' · 모자란 칸: ' + ' / '.join(f"{k}({' '.join(v)})" for k, v in kinds.items()) if miss and out else '')
+    return replace(r, listings=tuple(out), note=f"{r.note or ''}\n{said}")
+
+
+def find_goal(goal: GearGoal, miss: int = 0, count: int = COLLECT, max_ex: float | None = None, patient: bool = False, fresh: bool = False, min_ex: float | None = None, each: bool = False) -> list[FindResult]:
+    """확정 목표의 완성품. miss = 모자라도 되는 칸 수. 합친 검색 하나로 찾고, each이거나 합칠 수 없거나 거래소가 거절하면 그만큼의 칸을 빼는 조합마다 찾는다(뺀 칸은 query.note).
+    note의 첫 줄은 FindResult의 덧말이고 그 뒤는 사람이 읽는 줄이다. fresh = 앞의 답과 저장된 매물을 쓰지 않는다"""
+    if not 0 <= miss <= 2:
+        raise ToolError('bad_input', '모자라도 되는 칸은 0~2개다')
+    if not _slots(goal):
+        raise ToolError('bad_input', f'{goal.name}: 목표의 옵션이 아직 정해지지 않았다')
+    whole, parts = _goal_queries(goal, miss, price_ex=(min_ex, max_ex), count=count, patient=patient)
+    rest = f"비싼 칸이 빠진 것은 안 보일 수 있다 → --each(검색 {sum(not query.impossible(p) for p in parts) * math.ceil(count / query.PAGE)}번) 또는 --min(값의 아래 한도, ex)"
+    ask = lambda q: browse(q, fresh, rest if q in whole else '')
+    try:
+        rs = _find_each(parts if each or not whole else whole, ask)
+    except ToolError as e:
+        if each or not whole or e.code != 'bad_input':
+            raise
+        base.log('market', 'goal_split', goal=goal.name, error=e.say[:200])
+        rs = _find_each(parts, ask)
+    return [_fits(r, goal, miss) for r in rs]
 
 
 # ---- 창고 채우기 ----
@@ -176,7 +331,7 @@ def fill(q: FindQuery) -> tuple[bool, str]:
     if marks(lambda m: m.setdefault(key, time.time())):      # 먼저 적고 찾는다. 두 프로세스가 같은 조건을 함께 찾지 않는다
         return False, f'{FILL_EVERY // 3600}시간 안에 찾음'
     try:
-        r = _find(q, 0)
+        r = find(q, 0)
     except ToolError as e:
         marks(lambda m: m.pop(key, None))
         return False, str(e)

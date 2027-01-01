@@ -24,6 +24,7 @@ class Answer:
     why: str | None             # 카카오로 간 까닭
     note: str | None            # 덜 받은 까닭
     missed: bool = False        # 영어 이름 가운데 못 물은 것이 있다. 더 싼 것이 거기 있을 수 있다
+    runs: tuple[tuple[str, ...], ...] = ()     # 거래소가 준 번호의 차례(싼 순). 나눠 물은 영어 이름마다 한 줄. 받지 않기로 한 것도 들어 있다
 
 
 def saved():
@@ -80,8 +81,8 @@ def _http(url, body=None):
     return {'status': status, 'headers': headers, 'body': got}
 
 
-def _fetch(ask, ids, policies, patient, ready):
-    """매물을 10개씩 받는다. ready면 첫 묶음의 자리는 이미 잡았다. 도중에 한도에 걸리면 받은 데까지 준다 -> (번호마다 원문, 덜 받은 까닭)"""
+def _fetch(ask, ids, policies, patient, ready, have=0):
+    """매물을 10개씩 받는다. ready면 첫 묶음의 자리는 이미 잡았다. have = 이미 가진 것의 수. 도중에 한도에 걸리면 받은 데까지(가진 것이 있으면 0개여도) 준다 -> (번호마다 원문, 덜 받은 까닭)"""
     raws = {}
     for i in range(0, len(ids), 10):
         ten = ids[i:i + 10]
@@ -90,9 +91,9 @@ def _fetch(ask, ids, policies, patient, ready):
                 limit.reserve(policies, patient)
             got = _body(ask(ten), policies[0]).get('result') or []
         except ToolError as e:
-            if e.code != 'blocked' or not raws:
+            if e.code != 'blocked' or not (raws or have):
                 raise
-            return raws, f'{e.say}. 매물은 {len(raws)}개까지만 받았다'
+            return raws, f'{e.say}. 매물은 {len(raws)}개까지만 {"새로 " if have else ""}받았다'
         here = {e['id']: e for e in got if e and e.get('id')}
         raws.update({k: here.get(k) for k in ten if k in here or len(got) == len(ten)})
     return raws, None
@@ -156,21 +157,26 @@ def _partial(s):
 
 # ---- 밖에서 부르는 것 ----
 
-def search(body: dict, count: int, patient: bool) -> Answer:
-    """검색 하나와 앞쪽 매물 count개. 영어 이름이 여럿이라 나눠 물었으면 합친 답이고, 매물은 물은 차례대로다"""
+def search(body: dict, count: int, patient: bool, pick=None) -> Answer:
+    """검색 하나와 앞쪽 매물 count개. 영어 이름이 여럿이라 나눠 물었으면 합친 답이고, 매물은 물은 차례대로다. pick(번호들)이 그 가운데 받을 것을 고른다(안 주면 모두)"""
     if saved():
         x = next((x for x in _answers() if x['body'] == body), None)
         if not x:
             raise ToolError('outside', 'POE_MARKET=saved인데 저장한 답에 없는 검색이다: ' + json.dumps(body['query'], ensure_ascii=False)[:300])
         ids = (x['search'].get('result') or [])[:count]
         have = {e['id']: e for e in x['entries'] if e}
-        return Answer(x['at'], x['search'].get('total') or 0, _partial(x['search']), {i: have[i] for i in ids if i in have}, 'PoB', None, None)
+        return Answer(x['at'], x['search'].get('total') or 0, _partial(x['search']), {i: have[i] for i in (pick(ids) if pick else ids) if i in have}, 'PoB', None, None, runs=(tuple(ids),))
+    keep = os.environ.get('POE_MARKET_KEEP')      # 시험에 쓸 답을 이 폴더에 남긴다. 저장된 답과 같은 모양이라 매물을 다 받는다
 
     def run(s, ask, policies, via, why=None):
-        raws, stop = _fetch(ask, (s.get('result') or [])[:count], policies, patient, True)
-        if keep := os.environ.get('POE_MARKET_KEEP'):      # 시험에 쓸 답을 이 폴더에 남긴다. 저장된 답과 같은 모양이다
+        ids = (s.get('result') or [])[:count]
+        want = pick(ids) if pick and not keep else ids
+        if ids and not want:
+            limit.back(policies[0])
+        raws, stop = _fetch(ask, want, policies, patient, True, len(ids) - len(want))
+        if keep:
             base.write(os.path.join(keep, s['id'][-24:] + '.json'), json.dumps({'at': base.now(), 'body': body, 'search': s, 'entries': list(raws.values())}, ensure_ascii=False))
-        return Answer(base.now(), s.get('total') or 0, _partial(s), raws, via, why, stop)
+        return Answer(base.now(), s.get('total') or 0, _partial(s), raws, via, why, stop, runs=(tuple(ids),))
 
     def pob(p, en):
         s = _body(p.search(en), 'search_pob')
@@ -190,7 +196,7 @@ def search(body: dict, count: int, patient: bool) -> Answer:
             return run(s, lambda ten: _kakao(f"fetch/{','.join(ten)}?query={s['id']}"), ('fetch',), '카카오', e.say)
     if len(out) == 1:
         return out[0]
-    return replace(out[0], missed=out[-1].missed, total=sum(a.total for a in out), cut=any(a.cut for a in out), raws={k: v for a in out for k, v in a.raws.items()}, note=' · '.join(a.note for a in out if a.note) or None)
+    return replace(out[0], missed=out[-1].missed, total=sum(a.total for a in out), cut=any(a.cut for a in out), raws={k: v for a in out for k, v in a.raws.items()}, runs=tuple(r for a in out for r in a.runs), note=' · '.join(a.note for a in out if a.note) or None)
 
 
 def fetch(ids: list[str], patient: bool) -> dict[str, dict | None]:

@@ -40,7 +40,7 @@ def main(what: str) -> int:
             if again != text:
                 write(have[n], again) if what == "write" else bad.append(f"견본 {n}: 다시 쓰면 글자가 다르다")
     e2e = os.path.join(APP, "samples", "e2e")
-    for where, tp in {"var/characters/*.json": contracts.CharacterFile, "var/finds/*.json": contracts.FindResult, "var/ninja/prices.json": contracts.PriceTable, "settings/setting-*.json": contracts.UserSetting}.items():
+    for where, tp in {"var/characters/*.json": contracts.CharacterFile, "var/finds/*.json": contracts.FindResult, "var/ninja/prices.json": contracts.PriceTable, "var/ninja/uniques.json": contracts.UniqueTable, "settings/setting-*.json": contracts.UserSetting}.items():
         for p in glob.glob(os.path.join(e2e, where)):
             try:
                 with open(p, encoding="utf-8") as f:
