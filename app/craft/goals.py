@@ -214,7 +214,7 @@ class Targets:
         if not label.startswith('explicit.'):
             return label
         ko = o.ko if o else next((r.ko for r in gamedata.stats('explicit.' + stat)), label)
-        return re.sub(r' *#%?', '', ko) + ' ' + label.partition(':')[2]
+        return re.sub(r' *#(?:%|개|회|마리)?', '', ko) + ' ' + label.partition(':')[2]
 
     def word(self, slot):
         """칸 하나를 부르는 말"""

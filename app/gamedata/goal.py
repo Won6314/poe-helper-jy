@@ -38,7 +38,11 @@ def _index():
     for sid, (ko, en) in option.table().items():
         for t in {naming.flat(en or ''), naming.flat(ko or '')} - {''} if en else ():
             out.setdefault(t, []).append(sid)
-    return out
+    more = {}
+    for sid in filter(option.counted, option.table()):      # 세는 옵션은 수를 뺀 문구로도 찾는다("볼트2개추가장전"). 본디 #으로 적힌 같은 문구의 옵션이 있으면 그것의 말이다
+        for t in {*map(naming.flat, option.counted(sid))} - set(out):
+            more.setdefault(t, []).append(sid)
+    return {**out, **more}
 
 
 def _flips(k):

@@ -189,6 +189,63 @@ def twins():
     return bad + ([] if len(set(tags)) == 4 else [f'영어도 같은 노드를 못 가름: {tags}'])
 
 
+def tablets():
+    """서판의 판정이 틀린 것 [글]. 값은 지어낸 것이다. 네 옵션: 마법 몬스터(a), 희귀 몬스터 수(b), 공물 감소(c), 징조일 확률(d)"""
+    line = '{{ {}어 속성 부여 "시험" (등급: 1) }}\n{}\n'
+    a, b, c, d = 'stat_3873704640', 'stat_3793155082', 'stat_2282052746', 'stat_4219853180'
+    head = '아이템 종류: 서판\n아이템 희귀도: {}\n{}의식 서판\n--------\n아이템 레벨: 80\n--------\n{{ 고정 속성 부여 }}\n지도에 의식 제단 추가\n잔여 사용 횟수 7회\n--------\n'
+    body = ''.join(line.format(k, t) for k, t in (('접두', '지도에 마법 몬스터 36(30-40)% 증가'), ('접두', '지도에 희귀 몬스터 수 25(20-30)% 증가'),
+                   ('접미', '지도 내 의식 제단에서 헌정품을 무작위 변경하는 데 소모되는 공물 점수 30(30-20)% 감소'), ('접미', '지도 내 의식 헌정품이 징조일 확률 35(30-70)% 증가')))
+    odd = line.format('접미', '지도에 없는 시험 옵션 2회 허용')
+    four = frozenset((a, b, c, d))
+    cases = [       # (무엇, 글, {옵션들: (값, 매물 수)}, 검색 수, 판정, 값)
+        ('옵션 모두로 충분', body, {four: (40, 3), d: (90, 3)}, 1, 'sell', 40), ('옵션 하나가 비쌈', body, {four: (None, 0), d: (90, 3)}, 5, 'sell', 90),
+        ('둘이 함께면 더 비쌈', body, {four: (None, 0), c: (5, 3), d: (9, 3), frozenset((c, d)): (70, 3)}, 6, 'sell', 70),
+        ('한 옵션은 매물이 없음', body, {four: (None, 0), d: (9, 3), b: (None, 0)}, 5, 'unknown', 9), ('못 읽은 줄', body + odd, {four: (40, 3)}, 1, 'unknown', 40)]
+    bad = []
+    for what, text, prices, n, verdict, ex in cases:
+        sent = []
+
+        def ask(q, label):
+            sent.append(q)
+            key = frozenset(x.stat.split('.')[1] for x in q.need if not x.stat.startswith('pseudo.'))
+            v, k = prices.get(key) or prices.get(next(iter(key)) if len(key) == 1 else None) or (1, 3)
+            return sale.Seen(dataclasses.replace(sale.nothing('시험'), kind='none' if v is None else 'search', ex=v, enough=k > 2, n=k), None, k, False, False)
+        item = gamedata.read_clip(head.format('희귀', '시험\n') + text)
+        with mock.patch.object(sale, '_ask', ask):
+            p = sale._price(item, what)[0]
+        got = len(sent), p.verdict, p.best.ex
+        if got != (n, verdict, ex) or any(q.base != '의식 서판' or [x.min for x in q.need if x.stat.startswith('pseudo.')] != [7] for q in sent) or ('못 읽은 옵션' in p.best.why) != (odd in text):
+            bad.append(f'{what}: {got} · {p.best.why}')
+    item = gamedata.read_clip(head.format('마법', '') + body.split('{ 접미')[0])
+    key, q = sale._class(item)
+    if '남은 횟수>=7' not in key or len(q.need) != 3:
+        bad.append(f'마법 서판의 분류에 남은 횟수나 옵션이 없음: {key}')
+    count = rare.need(a, 2.0, rare.FIRST, '헌정품 무작위 변경 추가 2회 허용'), rare.need(a, 30.0, rare.FIRST, '마법 몬스터 30% 증가')
+    return bad + ([] if [x.min for x in count] == [2, 25.5] else [f'개수의 하한이 틀림: {count}'])
+
+
+def links():
+    """거래소가 한도로 안 답할 때와 찾지 않고 정할 때에도 조건과 주소가 나오나 [(무엇, 나온 줄들, 빠진 것 | None)]"""
+    blocked = ToolError('blocked', '한도', until='2026-12-27T17:20:00+09:00')
+    plain = dataclasses.replace(gamedata.read_lines('루비 반지', ['마나 최대치 +12']), identified=True)
+    belt = dataclasses.replace(plain, rarity='Normal', base='특수 허리띠', base_en='Utility Belt', category='accessory.belt', lines=(), ilvl=70)
+    junk = {sale._class(belt)[0]: {'by': '시험', 'at': '2026-12-27', 'label': '시험'}}
+    cases = [(r['name'], gamedata.read_clip(r['text']), {}, True) for r in _read('rares.json')] + [(r['what'], gamedata.read_clip(r['text']), {}, True) for r in _read('others.json')]
+    cases += [('찾을 옵션이 없는 레어', plain, {}, False), ('쓰레기로 정한 분류', belt, junk, False), ('부수는 값', dataclasses.replace(belt, sockets=200), junk, False), ('미감정 레어', dataclasses.replace(plain, lines=(), identified=False), {}, False)]
+    out, site = [], base.config().kakao['site'] + '/'
+    for what, item, classes, asks in cases:
+        with mock.patch.object(market, 'find', side_effect=blocked) as find, mock.patch.object(sale, '_saved', lambda *a: None), mock.patch.object(sale, '_keep', lambda *a: None), mock.patch.object(sale, '_read_classes', lambda: classes):
+            p = sale.price(item)
+        if p.best.kind == 'table':           # 시세표로 값을 본 것에는 거래소 주소가 없다
+            continue
+        found = [e.search for e in (p.best, *p.tried) if e.search]
+        tag = '못 찾음' if asks else '값을 본 검색 아님'
+        out.append((what, [f'{s.label} | {line}' for s in found for line in s.query.note.split('\n')],
+                    None if found and all(s.url.startswith(site) and s.url.isascii() and s.query.note.startswith(f'넣은 조건({tag})') and s.label.endswith(tag) for s in found) and find.called == asks else f'{what}: 조건이나 주소가 안 나옴'))
+    return out
+
+
 def _same(old, r, p):
     return p is not None and (p.best.ex == old or old is None and p.best.kind != 'search') and p.verdict == _said(r['says'])
 
@@ -200,9 +257,9 @@ def check() -> ToolStatus:
     thrown = sum(v == 'junk' for *_, v in empty())
     rest = others()
     bad = sum(sorted(map(sorted_text, new)) != sorted(map(sorted_text, old)) for _, new, old, _ in rest)
-    (band, p), twin = low(), twins()
-    return ToolStatus('value', both == comparable >= 10 and not thrown and not bad and not twin and (band, p.verdict) == ('low', 'unknown'),      # 값 모델을 날마다 다시 재므로 넓히는 단은 옛것과 점점 달라진다(12-27 37개, 12-28 34개). 수는 보이기만 한다
-                      f'레어 {len(rows)}개 가운데 {same}개의 검색 조건이 옛 코드와 모든 단에서 같다. 그때의 답을 준 {comparable}개 가운데 {both}개의 값과 판정이 같다. 매물이 없을 때 버리기라고 한 것 {thrown}개. 다른 종류 {len(rest)}개 가운데 조건이 다른 것 {bad}개. 이름이 같은 노드의 판정이 틀린 것 {len(twin)}개' + ''.join(f'. {x}' for x in twin), None)
+    (band, p), twin, slab, lost = low(), twins(), tablets(), [x for *_, x in links() if x]
+    return ToolStatus('value', both == comparable >= 10 and not thrown and not bad and not twin and not slab and not lost and (band, p.verdict) == ('low', 'unknown'),      # 값 모델을 날마다 다시 재므로 넓히는 단은 옛것과 점점 달라진다(12-27 37개, 12-28 34개). 수는 보이기만 한다
+                      f'레어 {len(rows)}개 가운데 {same}개의 검색 조건이 옛 코드와 모든 단에서 같다. 그때의 답을 준 {comparable}개 가운데 {both}개의 값과 판정이 같다. 매물이 없을 때 버리기라고 한 것 {thrown}개. 다른 종류 {len(rest)}개 가운데 조건이 다른 것 {bad}개. 이름이 같은 노드의 판정이 틀린 것 {len(twin)}개. 서판의 판정이 틀린 것 {len(slab)}개. 못 찾았을 때 조건과 주소가 빠진 것 {len(lost)}개' + ''.join(f'. {x}' for x in twin + slab + lost), None)
 
 
 def _say(x):
@@ -232,6 +289,8 @@ def _show():
         print(f"{'같음' if a == b and len(new) == len(old) else '다름'} {r['what']} {r['at'][5:16]} 새 {len(new)}번 옛 {len(old)}번 · 새 판정 {p.verdict} {p.best.kind} {p.best.ex} · 옛 {r['says'][0][:50]}")
         for t in sorted(a ^ b):
             print('   ' + ('새것에만 ' if t in a else '옛것에만 ') + t)
+    for what, lines, lost in links():
+        print(f"{lost or '주소 있음'} {what}", *lines, sep='\n   ')
     band, p = low()
     print(f'점수 {band}, 매물 없음 → {p.verdict} · {p.best.why}')
 

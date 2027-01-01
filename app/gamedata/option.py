@@ -49,11 +49,61 @@ def table():
 
 
 def ko(sid):
-    return (table().get(sid) or (None, None))[0]
+    """거래소의 한국어 문구. 세는 옵션은 수의 자리가 #이다"""
+    return counted(sid)[0] if counted(sid) else (table().get(sid) or (None, None))[0]
 
 
 def en(sid):
     return (table().get(sid) or (None, None))[1]
+
+
+# ---------- 세는 옵션: "몇 개 더"의 수를 거래소가 #이 아니라 1로 적은 것("볼트 1개 추가 장전", "Loads an additional bolt")
+
+_ONE = re.compile(r'(?<![\d.])1(?=(?:개|회|마리)(?!당))')
+_MORE = re.compile(r'\b(?:an|1)(?= additional\b)|(?<=\bcontain )1\b|(?<=\bcontains )1\b', re.I)
+_THINGS = re.compile(r'(# (?:additional )?(?:(?!(?:of|is|on|in|when|encased)\b)[\w\']+ )*?[\w\']+)(?= (?:of|is|on|in|when|encased)\b|,|$)( is\b)?', re.I)
+
+
+@functools.lru_cache(None)
+def counted(sid):
+    """세는 옵션이면 (한국어 글, 영어 복수 글), 수의 자리는 #. 아니면 None"""
+    k, e = table().get(sid) or (None, None)
+    if not k or not e or '#' in k + e or re.findall(r'\d+(?:\.\d+)?', k) != ['1'] or not _ONE.search(k) or not _MORE.search(e):
+        return None
+    return _ONE.sub('#', k), _plurals().get((key(sid), e)) or _THINGS.sub(lambda m: _plural(m[1]) + (' are' if m[2] else ''), _MORE.sub('#', e, count=1), count=1)
+
+
+def _plural(s):
+    return s[:-1] + 'ies' if re.search('[^aeiou]y$', s) else s + 'es' if re.search('(?:s|x|ch|sh)$', s) else s + 's'
+
+
+@functools.lru_cache(None)
+def _plurals():
+    """{(옵션, 하나일 때의 글): 여럿일 때의 글}. PoB가 읽는 문구 자료에서. 거기 없는 것은 counted가 짓는다"""
+    one, many = [], {}
+    for rows in store.load('phrases.json').values() if store.have('phrases.json') else ():
+        for f, h, _ in rows:
+            if h and '{' not in f:
+                one.append((f'stat_{h}', f))
+            elif h and f.count('{') == 1 and '{0} ' in f:
+                many.setdefault(f'stat_{h}', f.replace('{0}', '#'))
+    return {(s, f): many[s] for s, f in one if s in many}
+
+
+@functools.lru_cache(None)
+def _same_ko():
+    """{(종류, 한국어 글): 번호들}. 수의 자리를 #으로 본 글이 같으면 복사한 글로는 못 가른다. 표에서 앞선 것을 쓴다"""
+    out = {}
+    for sid in table():
+        if ko(sid):
+            out.setdefault((sid.split('.')[0], _bare(ko(sid))), []).append(sid)
+    return out
+
+
+def _texts(sid, lang):
+    """그 말로 적히는 글들. 세는 옵션은 수가 든 글이 먼저고, 영어는 하나일 때의 글도 있다"""
+    row, c = table().get(sid) or (None, None), counted(sid)
+    return [_bare(t) for t in ((c[0],) if c and not lang else (c[1], row[1]) if c else (row[lang],)) if t]
 
 
 def plain(line):
@@ -63,7 +113,8 @@ def plain(line):
 
 
 def _bare(text):
-    return text.replace('(특정)', '').replace(' (Local)', '').strip()
+    """거래소가 가르려고 덧붙인 말을 뗀다. 게임의 글에는 없다"""
+    return re.sub(r' ?\((?:특정|Local|골드 더미)\)', '', text).strip()
 
 
 @functools.lru_cache(None)
@@ -77,8 +128,8 @@ def _index(lang):
     groups = {}
     for sid, row in table().items():
         kind = sid.split('.')[0]
-        if row[lang] and kind in KINDS:
-            groups.setdefault((kind, _bare(row[lang])), []).append(sid)
+        for t in _texts(sid, lang) if kind in KINDS else ():
+            groups.setdefault((kind, t), {}).update(dict.fromkeys(_same_ko()[kind, _bare(ko(sid))] if counted(sid) else [sid]))
     out = {}
     for (kind, text), ids in groups.items():
         out.setdefault((kind, _KEY.sub('#', text)), []).append((text, tuple(ids), False))
@@ -105,6 +156,11 @@ def choose(ids, category):
     return (first, *(i for i in ids if i != first)) if first in ids else tuple(ids)
 
 
+def _read(m, ids):
+    """줄에 적힌 수. 세는 옵션의 하나일 때의 글("an additional bolt")은 1이다"""
+    return m.groups() or (('1',) if any(map(counted, ids)) else ())
+
+
 def match(line, category=None, kinds=KINDS):
     """옵션 한 줄 -> Hit | None. 종류는 kinds의 차례로 찾는다"""
     lang = 0 if re.search('[가-힣]', line) else 1
@@ -113,24 +169,25 @@ def match(line, category=None, kinds=KINDS):
         for text, ids, neg in _index(lang).get((kind, k), ()):
             m = _rx(text).match(line)
             if m:
-                return Hit(choose(ids, category), kind, m.groups(), neg)
+                return Hit(choose(ids, category), kind, _read(m, ids), neg)
     if lang:                    # PoB는 수에 맞춰 복수로 적기도 한다("2 Charm Slots")
         for kind in kinds:
             for text, ids, neg in _loose().get((kind, _PLURAL.sub('', k)), ()):
                 m = _rx(_PLURAL.sub('', text)).match(_PLURAL.sub('', line))
                 if m:
-                    return Hit(choose(ids, category), kind, m.groups(), neg)
+                    return Hit(choose(ids, category), kind, _read(m, ids), neg)
     return None
 
 
 def known(sid, line):
     """번호를 아는 줄(거래소 매물) -> Hit. 문구의 어느 수가 값인지는 표의 문구로 안다"""
     lang = 0 if re.search('[가-힣]', line) else 1
-    text = _bare((table().get(sid) or (None, None))[lang] or '')
-    for t, neg in [(text, False)] + [(text.replace(a, b), True) for a, b in FLIPS if a in text][:1]:
+    texts = _texts(sid, lang) or ['']
+    text = texts[0]
+    for t, neg in [(t, False) for t in texts] + [(text.replace(a, b), True) for a, b in FLIPS if a in text][:1]:
         m = _rx(t).match(line)
         if m:
-            return Hit((sid,), sid.split('.')[0], m.groups(), neg)
+            return Hit((sid,), sid.split('.')[0], _read(m, (sid,)), neg)
     a = {w for p in FLIPS for w in p if w in line} - {w for p in FLIPS for w in p if w in text}
     return Hit((sid,), sid.split('.')[0], tuple(re.findall(NUM, line)), bool(a & {'감소', '감폭', 'reduced', 'less'}))
 
@@ -146,7 +203,10 @@ def write(hit, lang):
     text = (table().get(hit.id) or (None, None))[lang]
     if not text:
         return None
-    text, toks = _bare(text), hit.tokens
+    toks = hit.tokens
+    if counted(hit.id) and toks and float(toks[0]) != 1:
+        text = counted(hit.id)[lang]
+    text = _bare(text)
     if hit.neg:
         toks = [t.lstrip('+-') for t in toks]
         text = next((text.replace(a, b) for a, b in FLIPS if a in text), text)
@@ -230,6 +290,8 @@ def korean(line, found):
     if not any(ko(i) for i in ids):
         ids = [i for hit in [match(line)] if hit for i in hit.ids]
     for sid in ids:
+        if counted(sid) and len(values) < 2 and any(re.fullmatch(_rx(t).pattern, line, re.I) for t in _texts(sid, 1)):
+            return _bare(ko(sid)).replace('#', '{0}' if values else '1')
         text, said = ko(sid), _bare(en(sid) or '')
         for a, b in (('', ''), *(x for x in FLIPS if x[0] in said)) if text else ():
             m = re.fullmatch(NUM.join(map(re.escape, said.replace(a, b, 1).split('#') if a else said.split('#'))), line, re.I)

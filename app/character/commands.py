@@ -132,7 +132,7 @@ def _do_swap(a):
     if a.check and (refs := list(dict.fromkeys(m[1] for w in a.what if (m := re.fullmatch(r'(?:[^=]*=)?(\d+\.\d+)', w))))):
         from app import market
         if left := [r for r, x in zip(refs, market.recheck(refs)) if x.alive is None]:
-            until = max((x.blocked_until for x in market.limits() if x.blocked_until), default=None)
+            until = max((x.blocked_until for x in market.limits() if x.policy == 'fetch_pob' and x.blocked_until), default=None)
             raise ToolError('blocked' if until else 'outside', f"거래소에 못 물은 매물: {', '.join(left)}. 한도는 poe limit으로 본다", fix='--check를 빼면 저장된 매물로 잰다', until=until)
     groups = _groups(a.what, a.base)
     if a.as_is:

@@ -1,6 +1,6 @@
 # The files the server and this PC give each other, checked against dto.ps1 (made from app/pc/shapes.py). Dot-sourced by helper.ps1.
 # Type words: str int float bool, a name in $Dto, 'a,b' one of these, '[T]' list, '(A, B)' pair, '{K: V}' map; '|null' may be null.
-$DtoV = @{ OverlayFile = 3; WindowView = 2; WealthView = 1; ContentFile = 1; IsleFile = 1; TempleFile = 1; DeathcapConfig = 2 }
+$DtoV = @{ OverlayFile = 3; WindowView = 2; WealthView = 1; StashSearches = 1; ContentFile = 1; IsleFile = 1; TempleFile = 1; DeathcapConfig = 2 }
 $DtoOld = '서버와 창의 판이 다릅니다. 새로 깔아 주세요 (poe pc install)'
 
 function Dto-Wrong([string]$t, $x, [string]$at) {

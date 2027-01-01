@@ -92,6 +92,45 @@ def health() -> ToolStatus:
     return ToolStatus('gamedata', ok, line, None if ok else 'poe data refresh 전부' if empty or old else 'poe data list')
 
 
+COUNTED = (('의식 서판', 'Ritual Tablet', 'stat_120737942', '지도 내 의식 제단이 헌정품 무작위 변경 추가 {}회 허용', 'Ritual Altars in Map allow rerolling Favours an additional time', 'Ritual Altars in Map allow rerolling Favours 2 additional times'),
+           ('황량한 석궁', 'Desolate Crossbow', 'stat_1967051901', '볼트 {}개 추가 장전', 'Loads an additional bolt', 'Loads 2 additional bolts'),
+           ('의식 서판', 'Ritual Tablet', 'stat_1183698646', '지도 내 탐험에 얼음에 뒤덮인 보스 {}마리 추가 등장', 'Expeditions contain 1 Additional Boss encased in ice in Map', 'Expeditions contain 2 Additional Bosses encased in ice in Map'))
+# (적는 말, 번호, 최소)
+COUNT_WORDS = (('헌정품무작위변경추가1회허용', 'stat_120737942', None), ('헌정품무작위변경추가2회허용', 'stat_120737942', 2), ('헌정품무작위변경추가1회허용2', 'stat_120737942', 2), ('볼트2개추가장전', 'stat_1967051901', 2), ('연쇄공격2회추가', 'stat_3868118796', 2),
+               ('지도에금고개추가등장2', 'stat_3240183538', 2), ('지도에금고2개추가등장', 'stat_3240183538', 2))
+
+
+def counts():
+    """거래소가 수를 1로 적은 옵션이 복사 글, 매물, PoB 글에서 같은 값이고, 다른 말로도 맞게 적히나. -> 다른 것들"""
+    bad = []
+    for base_ko, base_en, stat, ko, one, two in COUNTED:
+        for n, en in ((1, one), (2, two)):
+            said = ko.format(n)
+            clip = lambda b, x: gamedata.read_clip(f'아이템 종류: 서판\n아이템 희귀도: 희귀\n시험\n{b}\n--------\n아이템 레벨: 80\n--------\n{{ 접미어 속성 부여 "시험" (등급: 1) }}\n{x}')
+            sold = lambda b, x: gamedata.read_listing({'item': {'rarity': 'Rare', 'baseType': b, 'explicitMods': [{'description': x, 'hash': f'stat.explicit.{stat}'}]}})
+            got = [clip(base_ko, said), clip(base_en, en), sold(base_ko, said), sold(base_en, en), gamedata.read_pob(f'Rarity: RARE\nTest\n{base_en}\nItem Level: 80\nImplicits: 0\n{en}')]
+            rows = {(x.lines[0].stats, x.lines[0].text, x.lines[0].en) if x.lines else None for x in got}
+            if rows != {(((stat, float(n)),), said, en)}:
+                bad.append(f'{said}: {rows}')
+    for word, stat, low in COUNT_WORDS:
+        need = gamedata.needs(word)[0]
+        if (need.stat, need.min) != ('explicit.' + stat, low):
+            bad.append(f'{word}: {need}')
+    for line in ('볼트 2개 추가 장전', '연쇄 공격 2회 추가', '유탄 스킬이 투사체 2개 추가 발사', '함성이 공격 2회 추가로 강화'):      # PoB가 계산하는 것은 PoB의 문구 그대로여야 한다
+        en = option.write(option.match(line), 1)
+        if not any('{0}' in f and vs == (2.0,) for f, vs, *_ in option.phrases(en)):
+            bad.append(f'{line}: PoB의 문구에 없는 글 {en}')
+    tiers = {o.mod_id: o.ranges for o in gamedata.craft_options('황량한 석궁') if o.mod_id.startswith('AdditionalAmmo')}
+    if sorted(tiers.values()) != [(('stat_1967051901', n, n),) for n in (1.0, 2.0)]:
+        bad.append(f'볼트의 등급마다의 수: {tiers}')
+    if (hit := option.match('지도에서 발견하는 골드 25% 증가')) is None or (hit.stat, hit.value) != ('stat_1276056105', 25.0):      # 거래소의 글에는 끝에 (골드 더미)가 붙는다
+        bad.append(f'서판의 골드 옵션을 못 읽음: {hit}')
+    for line in ('1.2미터 이동할 때마다 부패 발동', '카오스 저항 0'):
+        if (hit := option.match(line)) is None or hit.value is not None:
+            bad.append(f'{line}: 세는 옵션이 아닌데 값이 있음 {hit}')
+    return bad
+
+
 def check() -> ToolStatus:
     bad = []
     for text, bases, want in GOALS:
@@ -124,6 +163,7 @@ def check() -> ToolStatus:
     maul = lambda n: gamedata.read_listing({'item': {'rarity': 'Unique', 'name': 'Tidebreaker', 'baseType': 'Pointed Maul', 'socketedItems': [{'typeLine': 'Anchor Drop', 'support': False, 'sockets': [{'group': i, 'type': 'gem'} for i in range(n)]}]}}).props.get('보조 젬 칸')      # 부여 스킬은 박힌 젬으로 온다
     if (got := (maul(3), maul(0))) != (3.0, None):
         bad.append(f'부여 스킬의 보조 젬 칸을 잘못 읽음: {got} (3칸과 없음이어야 함)')
+    bad += counts()
     n, lines, off = listings()
     if off:
         bad.append(f"매물 {n}개 줄 {lines}개 가운데 다름 " + ', '.join(f'{k} {len(v)}' for k, v in off.items()))

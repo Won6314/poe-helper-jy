@@ -1,7 +1,8 @@
 """daemon: 게임이 켜진 동안 때가 되면 모듈을 부르고 답을 다음 모듈에 넘긴다. 셈, 저장, 글 만들기는 하지 않는다."""
+from .searches import stash_searches
 from .service import health, install, restart, start, stop
 
-__all__ = ["run", "start", "stop", "restart", "install", "health", "check"]
+__all__ = ["run", "start", "stop", "restart", "install", "stash_searches", "health", "check"]
 
 
 def run() -> None:

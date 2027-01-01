@@ -12,8 +12,8 @@ SAVED = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'saved')
 
 def health() -> ToolStatus:
     blocked = {x.policy: x.blocked_until for x in limit.limits() if x.blocked_until}
-    used = next(x for x in limit.limits() if x.policy == 'search' and x.window_sec == 21600)
-    line = f'쌓인 매물 {store.rows_count()}개, 6시간 검색 {used.used}/{used.limit}' + ''.join(f', {k} 막힘({t[11:16]}까지)' for k, t in blocked.items())
+    used = max((x for x in limit.limits() if x.policy == 'search_pob'), key=lambda x: x.window_sec)
+    line = f'쌓인 매물 {store.rows_count()}개, {limit.span(used.window_sec)} 검색 {used.used}/{used.limit}' + ''.join(f', {limit.NAMES[k]} 막힘({t[11:16]}까지)' for k, t in blocked.items())
     return ToolStatus('market', not blocked, line, 'poe limit' if blocked else None)
 
 
@@ -58,10 +58,13 @@ def judge_query():
 # ---- 한도 셈: 기대값은 옛 kakao.py의 시험에 있던 것 ----
 
 def limits():
-    R, now, bad = limit.RULES['search'], 1000.0, []
+    now, bad = 1000.0, []
     hits = [now - 250 + i * 10 for i in range(15)]
-    for got, want in ((limit.parse('5:10:60,15:60:300'), [[5, 10, 60], [15, 60, 300]]), ([limit.cap(c, 0.5) for c, _, _ in R], [2, 7, 15, 300]), ([limit.cap(c, 0.8) for c, _, _ in R], [4, 12, 24, 480]),
-                      (limit.wait_for([], R, 0.5, now), 0), (round(limit.wait_for([995.0, 999.0], R, 0.5, now), 6), 5.0), (round(limit.wait_for(hits, R, 0.5, now), 6), 50.0), (limit.wait_for(hits, R, 0.8, now), 0),
+    lines = lambda policy, lane: [limit.line(n, s, policy, lane) for n, s, _ in limit.RULES[policy]]
+    low, high = ([(limit.cap(n, k), s) for n, s, _ in limit.RULES['search']] for k in (0.5, 0.8))
+    for got, want in ((limit.parse('5:10:60,15:60:300'), [[5, 10, 60], [15, 60, 300]]), ([lines('search_pob', k) for k in limit.LANES], [[2, 5, 10, 42, n] for n in (300, 450, 600)]),
+                      ([lines('fetch_pob', k)[-1] for k in limit.LANES], [500, 750, 1000]), ([lines('search', k) for k in limit.LANES], [[2, 7, 15, 300], [4, 12, 24, 450], [4, 12, 24, 600]]),
+                      (limit.wait_for([], low, now), 0), (round(limit.wait_for([995.0, 999.0], low, now), 6), 5.0), (round(limit.wait_for(hits, low, now), 6), 50.0), (limit.wait_for(hits, high, now), 0),
                       ([sum(t > now - s for t in limit.merge([999.0], [[1, 10, 0], [1, 60, 0], [3, 300, 0], [9, 21600, 0]], now)) for s in (10, 300, 21600)], [1, 3, 9])):
         if got != want:
             bad.append(f'한도 셈 {got} ≠ {want}')
@@ -69,32 +72,41 @@ def limits():
 
 
 def stops():
-    """몫을 다 쓴 기록을 빈 폴더에 만들어, 오래 걸릴 것은 바로 멈추고 곧 풀릴 것만 기다리나. 진짜 기록은 안 건드린다"""
+    """세 몫이 저마다의 선에서 멈추고(사용자 01-01: 6시간 600번 가운데 300, 450, 600), 오래 걸릴 것은 바로 멈추고 곧 풀릴 것만 기다리나. 빈 폴더의 기록으로 보고 진짜 기록은 안 건드린다"""
     bad, dir_ = [], tempfile.mkdtemp(prefix='market-check-')
 
-    def ask(hits, patient):
-        """-> (오류 | None, 걸린 초, 잔 횟수). 잠은 자지 않고 시계만 옮긴다"""
+    def ask(hits, lane, of='search_pob'):
+        """-> (오류 | None, 잔 초). 잠은 자지 않고 시계만 옮긴다. 카카오의 기록은 꽉 찬 채로 두어 PoB를 막지 않는지도 본다"""
         clock, slept = [time.time()], []
 
         def sleep(s):
             slept.append(s)
             clock[0] += s
-        rules = {k: {'rules': limit.RULES[k], 'hits': [clock[0] - t for t in hits] if k == 'search' else []} for k in ('search', 'fetch')}
+        full = {k: [clock[0] - t for t in far(600)] for k in ('search', 'fetch')}
+        rules = {k: {'rules': r, 'hits': [clock[0] - t for t in hits] if k == of else full.get(k, [])} for k, r in limit.RULES.items()}
         base.write(os.path.join(dir_, 'ratelimit.json'), json.dumps({'policies': rules}))
-        with mock.patch.object(limit.time, 'time', lambda: clock[0]), mock.patch.object(limit.time, 'sleep', sleep):
+        with mock.patch.object(limit.time, 'time', lambda: clock[0]), mock.patch.object(limit.time, 'sleep', sleep), limit.urgent(lane == 'user'):
             try:
-                limit.reserve(('search', 'fetch'), patient)
+                room.append(limit.room('search_pob', lane == 'batch'))
+                limit.reserve(('search_pob', 'fetch_pob'), lane == 'batch')
             except ToolError as e:
                 return e, sum(slept)
         return None, sum(slept)
+    far = lambda n, gap=35: [400 + i * gap for i in range(n)]     # 긴 구간에만 n번. 5분 안은 비어 있다
+    room = []                                                     # 물을 때마다 다시 찾을 자리가 남았다고 봤나
     with mock.patch.object(limit, 'limit_folder', lambda: dir_):
-        long = [400 + i * 50 for i in range(303)]                 # 6시간에 303번. 짧은 구간은 비어 있다
-        e, slept = ask(long, True)
-        if not e or e.code != 'blocked' or slept or '300번을 다 씀(6시간에 303번)' not in e.say or '177번' not in (e.fix or '') or not e.until:
-            bad.append(f'급하지 않은 몫을 다 썼는데 바로 안 멈춘다: {e}, {slept:.0f}초')
-        if (got := ask(long, False)) != (None, 0):
-            bad.append(f'급한 검색까지 막는다: {got}')
-        e, slept = ask([5 + i for i in range(7)], True)           # 1분에 7번. 49초 뒤에 풀린다
+        for lane, n, more in (('batch', 300, '급한 것(--wait 없이)은 150번'), ('realtime', 450, '--urgent를 붙여 150번'), ('user', 600, None)):
+            if (got := ask(far(n - 1), lane)) != (None, 0):
+                bad.append(f'{limit.LANES[lane]} 몫이 {n - 1}번에서 막힌다: {got}')
+            e, slept = ask(far(n), lane)
+            if not e or e.code != 'blocked' or slept or not e.until or f'{limit.LANES[lane]} 검색의 몫 {n}번을 다 씀(6시간에 {n}번)' not in e.say or (more not in (e.fix or '') if more else e.fix):
+                bad.append(f'{limit.LANES[lane]} 몫이 {n}번에서 안 멈추거나 말이 다르다: {e}, {e and e.fix}, {slept:.0f}초')
+            if room[-2:] != [True, False]:
+                bad.append(f'{limit.LANES[lane]} 몫의 선 {n}번 앞뒤에서 다시 찾을 자리를 잘못 본다: {room[-2:]}')
+        for lane, n in (('batch', 500), ('realtime', 750), ('user', 1000)):      # 받기는 3시간에 1000번
+            if ask(far(n - 1, 10), lane, 'fetch_pob')[0] or not ask(far(n, 10), lane, 'fetch_pob')[0]:
+                bad.append(f'{limit.LANES[lane]} 몫의 받기가 {n}번에서 안 멈춘다')
+        e, slept = ask([5 + i for i in range(10)], 'batch')       # 1분에 10번. 46초 뒤에 풀린다
         if e or not 0 < slept <= limit.PATIENT_SEC:
             bad.append(f'곧 풀릴 것을 안 기다린다: {e}, {slept:.0f}초')
     shutil.rmtree(dir_)
@@ -197,7 +209,7 @@ def roads():
     """검색은 PoB로만 간다. 안 되면 까닭을 내고 멈춘다. 웹 화면(POE_MARKET=kakao)만 카카오에 묻고, 한도(429)면 거기서도 안 간다. 영어 이름이 여럿이면 나눠 물어 합친다. 아무것도 보내지 않는다"""
     with open(os.path.join(SAVED, '루비.json'), encoding='utf-8') as f:
         x = json.load(f)
-    sent, bad, ok = [], [], lambda b: {'status': 200, 'headers': {}, 'body': b}
+    sent, counted, bad, ok = [], [], [], lambda b: {'status': 200, 'headers': {}, 'body': b}
 
     def kakao(path, body=None):
         sent.append(path)
@@ -229,7 +241,12 @@ def roads():
                 return e.code
     n, total = len(x['entries']), x['search'].get('total') or 0
     named = lambda t, k='term': {**x['body'], 'query': {k: t, 'stats': [], 'filters': {}}}
-    with mock.patch.object(site, '_kakao', kakao), mock.patch.object(limit, 'reserve', lambda *a: None), mock.patch.object(limit, 'after', lambda *a: None), mock.patch.object(base, 'log', lambda *a, **k: None):
+    with mock.patch.object(site, '_kakao', kakao), mock.patch.object(limit, 'reserve', lambda *a: counted.append(a[0])), mock.patch.object(limit, 'after', lambda *a: None), mock.patch.object(base, 'log', lambda *a, **k: None):
+        for what, code, mode, want in (('PoB', None, '', [('search_pob', 'fetch_pob')]), ('카카오', 'not_set', 'kakao', [('search_pob', 'fetch_pob'), ('search', 'fetch')])):
+            counted.clear()
+            ask(code, mode)
+            if counted != want:
+                bad.append(f'{what}로 찾을 때 세는 한도: {counted}, 바라는 것 {want}')
         for what, got, want, went in (('PoB', ask(None, ''), ('PoB', None, n, total), 1), ('PoB가 안 될 때', ask('outside', ''), 'outside', 0), ('로그인이 풀렸을 때', ask('not_set', ''), 'not_set', 0),
                                       ('한도', ask('blocked', 'kakao'), 'blocked', 0), ('웹 화면', ask('not_set', 'kakao'), ('카카오', '시험', n, total), 2)):
             if got != want:

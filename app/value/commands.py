@@ -20,10 +20,18 @@ def _item(text):
 
 def _price(a):
     if a.what is None:
+        if a.urgent:
+            raise base.ToolError('bad_input', '--urgent는 하나의 값을 물을 때만 쓴다. 시세표는 거래소에 묻지 않는다')
         return ninja.prices()
-    if a.what == '-':
-        return value.price(gamedata.read_clip(base.stdin()))
-    return value.price(_item(a.what))
+    item = gamedata.read_clip(base.stdin()) if a.what == '-' else _item(a.what)
+    if a.urgent:
+        base.log('value', 'urgent', item=item.name or item.base)
+    return value.price(item, a.urgent)
+
+
+def _price_args(p):
+    p.add_argument('what', nargs='?', help='이름, 또는 -(복사한 글을 표준 입력으로). 없으면 화폐와 재료의 시세표')
+    p.add_argument('--urgent', action='store_true', help='사용자가 직접 시킨 한 건에만. 공용 한도가 다 찼을 때 사용자 몫으로 찾는다')
 
 
 def _num(x):
@@ -41,11 +49,9 @@ def _price_text(r):
     out = [f"{ {'sell': '팔기', 'junk': '버리기', 'unknown': '모름'}[r.verdict]} · {r.label}" + (f' · {_num(b.ex)} ex' if b.ex is not None else '') + ('' if b.enough else ' (근거 약함)'), b.why]
     if r.raw:
         out.append(f'가장 싼 매물 {r.raw.amount:g} {r.raw.currency}')
-    if r.left_out:
-        out.append('빼고 찾은 옵션: ' + ', '.join(r.left_out))
     out += [f'- {KIND[e.kind]} {_num(e.ex)} ex' + (f' ({_num(e.lo)}~{_num(e.hi)})' if e.lo is not None else '') + f' · {e.why}' for e in r.tried]
-    if b.search:
-        out.append(b.search.url)
+    for s in {e.search.url: e.search for e in (b, *r.tried) if e.search}.values():
+        out += [s.query.note, s.url]
     if r.class_key:
         out.append(f'분류 {r.class_key}')
     return '\n'.join(out)
@@ -101,7 +107,7 @@ def _unjunk(a):
 
 
 COMMANDS = {
-    'price': Cmd(lambda p: p.add_argument('what', nargs='?', help='이름, 또는 -(복사한 글을 표준 입력으로). 없으면 화폐와 재료의 시세표'), _price, _price_text),
+    'price': Cmd(_price_args, _price, _price_text),
     'price unjunk': Cmd(lambda p: p.add_argument('key', help='분류의 글. poe price - 가 끝줄에 보인다'), _unjunk, lambda k: f'쓰레기에서 뺌: {k}'),
     'price model': Cmd(_model_args, _model, _model_text),
     'price look': Cmd(_look_args, lambda a: value.look(a.category, a.words), _table_text),

@@ -33,7 +33,7 @@ NEED = {
     "장비": {"character"}, "다음에 찍을 것": {"character", "tree"}, "트리 표시": {"character", "tree"}, "칸 카드": {"character", "craft"},
     "사망": {"live"}, "사망 화면": {"live"}, "사망 캡처 설정": {"live"}, "룬 값": {"ninja", "content"}, "작은 창": {"content"}, "막힌 창": set(),
     "다시 재기": {"value"}, "판 것": {"ledger"}, "필터 새 판": {"filter"}, "지우기 pc": set(), "다시 보내기": set(),
-    "창고 재산": {"wealth"}, "막힌 창고": set(), "새 시세의 재산": {"ninja", "wealth"},
+    "창고 재산": {"wealth"}, "막힌 창고": set(), "새 시세의 재산": {"ninja", "wealth"}, "창고 검색식": {"wiki"},
     "사원 표시": {"content"}, "막힌 사원": set(),
     "제작 데우기": {"character", "value", "craft"}, "폭약 자리": {"content"}, "막힌 폭약 자리": set(),
 }
@@ -75,7 +75,7 @@ def got(f: Fakes) -> set[str]:
             "다시 재기": "value.retrain" in f.did, "판 것": "ledger.sync_sales" in f.did and f.broken != "ledger", "필터 새 판": "NeverSink 새 판" in text or "filter" in f.real and "filter.news" in f.did,
             "지우기 pc": "pc.clean" in f.did, "다시 보내기": "pc.resend" in f.did, "제작 데우기": "craft.solve" in f.did,
             "창고 재산": "오브 12 div" in text and any(isinstance(x, C.Wealth) and x.div == 12 for x in f.sent), "막힌 창고": ("재산 못 셈" if f.broken == "wealth" else "모르는 탭이거나") in text,
-            "새 시세의 재산": any(isinstance(x, C.Wealth) and x.div != 12 for x in f.sent),
+            "새 시세의 재산": any(isinstance(x, C.Wealth) and x.div != 12 for x in f.sent), "창고 검색식": "WikiTopic" in kinds,
             "사원 표시": f.temples.get(TEMPLES[0], (None,))[0] is not None and len(f.temples) == len(TEMPLES),
             "막힌 사원": f.broken != "content" or len(f.temples) == len(TEMPLES) and all(view is None and say for view, say in f.temples.values()),
             "폭약 자리": any(isinstance(x, C.IslePlans) and x.done == 100 and x.plans for x in f.sent),
@@ -222,6 +222,49 @@ def wealth(real: bool = False) -> list[str]:
     told = [base64.b64decode(x.split()[-1]).decode("utf-16-le") for x in f.told]
     bad += [] if all(any("Remove-Item" in x and n in x for x in told) for n in (orbs, other)) else ["게임 PC의 그림을 안 지움"]
     return [f"창고 재산: {x}" for x in bad]
+
+
+def searches(tell: bool = False) -> list[str]:
+    """위키의 검색식이 창의 파일까지 글자 그대로 가나. 그대로면 안 보내고, 고치면 보내고, 주제나 위키가 없으면 조용히 비나. 위키는 베낀 것이고, tell이면 간 것을 찍는다"""
+    from . import core
+    from .searches import TOPIC
+    from app.pc.shapes import StashSearches
+    from app.wiki import book
+    from app.wiki import core as wiki
+    bad, real = [], book.folder()
+    fact = lambda name, value: C.WikiFact(name, value, None, "미확인", "확인용", None, None)
+    with tempfile.TemporaryDirectory(prefix="poe-daemon-", ignore_cleanup_errors=base.host.WINDOWS) as var, Fakes([], real=("wiki",), wire=True) as f:
+        path, home = pathlib.Path(var, "pc", "searches.json"), pathlib.Path(var, "wiki")
+        home.mkdir()
+        for name in ("wiki.json", "my-build.json"):
+            if os.path.exists(os.path.join(real, name)):
+                shutil.copy(os.path.join(real, name), home)
+        with mock.patch.dict(os.environ, {"POE_VAR": var, "POE_MARKET": "saved", "POE_PC_DIR": str(path.parent), "POE_WIKI": str(home)}):
+            f._put(base, "is_copy", lambda: False)
+            job = next(c for c in core.Daemon().chores.clock if c.what == "창고 검색식")
+
+            def sent() -> dict[str, str] | None:
+                path.unlink(missing_ok=True)
+                job.fn()
+                return {r.name: r.text for r in base.dto.load(StashSearches, path.read_text("utf-8")).rows} if path.exists() else None
+            if TOPIC not in [t.title for t in wiki.tree()]:
+                wiki.add(TOPIC, None, "확인용", game=True)
+            wiki.put_fact(TOPIC, fact("확인용 설명", '확인용 "가|나"'))
+            wiki.put_fact(TOPIC, fact("확인용 식", '"가|나" "다 [67]"'))
+            hope = {x.name: x.value for x in wiki.show(TOPIC).facts if x.value.startswith('"') and x.value.endswith('"')}
+            steps = [("처음", sent(), hope), ("그대로", sent(), None)]
+            if tell:
+                print(*(f"{k}: {v}" for k, v in (steps[0][1] or {}).items()), sep="\n")
+            wiki.put_fact(TOPIC, fact("확인용 식", '"라"'))
+            steps.append(("고침", sent(), {**hope, "확인용 식": '"라"'}))
+            (home / "my-build.json").unlink(missing_ok=True)
+            base.write(str(home / "wiki.json"), '{"nodes": []}')
+            steps += [("주제가 없음", sent(), {}), ("주제가 없는 그대로", sent(), None)]
+            (home / "wiki.json").unlink()
+            steps.append(("위키가 없음", sent(), None))
+            bad += [f"{k}: {got}, 바란 것 {want}" for k, got, want in steps if got != want]
+            bad += [f"기록에 남은 오류: {r}" for r in base.logs(10) if r["what"] in ("실패", "send_failed")]
+    return [f"창고 검색식: {x}" for x in bad]
 
 
 def behind(times: int = 20) -> list[str]:
@@ -400,7 +443,7 @@ def cut() -> list[str]:
 
 
 def check() -> C.ToolStatus:
-    bad = play()[1] + silent() + wealth() + behind()
+    bad = play()[1] + silent() + wealth() + searches() + behind()
     broken = sorted({m for need in NEED.values() for m in need})
     lost = CALLS - set(play(broken="pc", wait_s=5)[0].did)       # 보내기가 다 실패해도 부르는 일은 이어진다
     bad += [f"pc 고장: {x}를 안 부름" for x in sorted(lost)]
@@ -516,6 +559,8 @@ if __name__ == "__main__":
         print("안 된 것:", behind(int(sys.argv[2])) or "없음")
     elif sys.argv[1:] == ["wealth"]:
         print("안 된 것:", wealth(real=True) or "없음")
+    elif sys.argv[1:] == ["searches"]:
+        print("안 된 것:", searches(tell=True) or "없음")
     elif sys.argv[1:] == ["hide"]:
         hiding()
     elif sys.argv[1:] in (["craft"], ["craft", "cold"]):

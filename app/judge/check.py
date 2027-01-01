@@ -103,8 +103,10 @@ def _nodes_said() -> list[str]:
     seen = lambda ex, *ns: replace(est, kind="search", ex=ex, enough=True, search=replace(ready, expect=9, query=replace(query, need=ns)))
     tried = (seen(1.0, need[0]), seen(30.0, need[1]), seen(None, *need))
     report = replace(dto.sample("PriceReport"), verdict="sell", best=tried[1], tried=tried)
-    with mock.patch.object(core.value, "price", return_value=report):
-        v = core.look(Clip(id="nodecheck", at="2026-12-27T00:00:00+09:00", text=text, by="game"), WHO)
+    with mock.patch.object(core.value, "price", return_value=report) as price:
+        v, _ = (core.look(Clip(id="nodecheck", at="2026-12-27T00:00:00+09:00", text=text, by=by), WHO) for by in ("game", "llm"))
+    if (asked := [c.kwargs for c in price.call_args_list]) != [{"urgent": True}, {"urgent": False}]:
+        return [f"게임에서 복사한 것만 거래소 한도의 사용자 몫을 써야 한다: {asked}"]
     line = v.extra[0] if v.extra else ""
     if "할당 지속되는 독소 매물 9" not in v.lines[0] or not line.startswith("노드마다: 복수 ") or "복수 + 지속되는 독소 시세 모름" not in line:
         return [f"할당 노드의 값이 판정에 안 보임: {v.lines[0]} · {v.extra}"]

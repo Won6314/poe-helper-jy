@@ -27,11 +27,12 @@ if (__SLOT__ -eq "content") {
 # the switches as they are now: their defaults and reading from helper.ps1, the timer's from pstimer.ps1
 $tk = $null; $er = $null
 foreach ($x in [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $Dir 'helper.ps1'), [ref]$tk, [ref]$er).EndBlock.Statements) {
-  if ($x.Extent.Text -match '^(\$SW = @|function (Settings-Read|SW-Load|SW-On)\b)') { . ([scriptblock]::Create($x.Extent.Text)) }
+  if ($x.Extent.Text -match '^(\$SW = @|function (Settings-Read|SW-Load|SW-On|Wire-Read)\b)') { . ([scriptblock]::Create($x.Extent.Text)) }
 }
 SW-Load (Settings-Read)
 . (Join-Path $Dir 'pstimer.ps1'); PsTimer-LoadCfg
 $slot = __SLOT__
+if (Get-Command MW-SearchTick -ErrorAction SilentlyContinue) { MW-SearchTick }      # the stash searches: from the file the window itself reads. An installed window of an earlier version has none
 $page = MW-Build; if ($slot -eq 'wealth') { MW-RenderWealth $d } else { $MW.data = $d; $MW.detail = New-Object System.Windows.Controls.StackPanel; MW-Render $d }
 if (@('home', 'market', 'judge', 'wealth') -contains $slot) {      # the whole window with that tab
   MW-SetTab $slot

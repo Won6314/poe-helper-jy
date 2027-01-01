@@ -11,7 +11,7 @@
   "pc.task": "게임 PC의 작업 스케줄러에 올릴 이름",
   "pc.game_process": "게임 프로세스의 이름(.exe 없이). 카카오판은 PathOfExile_KG",
   "chrome": "로그인한 Chrome을 부르는 MCP 부르개 파일과 주소. 빌드 통계(poe usage), 판매 이력(poe ledger sales), poe.ninja 주소로 캐릭터 열기에 쓴다. 비워도 매물 찾기와 시세는 된다",
-  "kakao": "거래소 주소와 한도. ratio는 거래소가 허락한 수 가운데 쓸 몫: realtime 보통, batch --wait을 붙인 것, pob PoB로 갈 때",
+  "kakao": "거래소 주소와 한도. ratio는 3시간보다 짧은 구간에서 거래소가 허락한 수 가운데 쓸 몫: pob PoB로 갈 때, realtime 카카오로 갈 때, batch 카카오로 가는 --wait",
   "overlay_ttl.rare": "복사한 아이템의 판정이 게임 화면에 떠 있는 초",
   "deathcap": "사망 화면. before_ms 죽기 전 몇 ms부터(0이면 안 찍음), before_every_ms 그 간격, after [사망 뒤 몇 ms까지, 몇 ms마다], keep_deaths 게임 PC에 둘 수, foreground_only 게임이 맨 앞일 때만"
  },

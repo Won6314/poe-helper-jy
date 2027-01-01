@@ -1,12 +1,12 @@
 """poe find, share, watch, stock, limit"""
 import re
-from app import gamedata
+from app import base, gamedata
 from app.base import ToolError
 from app.base.cmd import Cmd
 from app.contracts import FindResult, LimitState, Listing, ReadySearch, TextTable, WatchReport
 from . import cards, query, store
 from .finds import find, find_tiers, history, saved
-from .limit import NAMES, limits, span
+from .limit import LANES, NAMES, limits, line, span, urgent
 from .watch import flow, save_watch, watch
 
 BRIEF = (1, 5, 10, 20, 40)
@@ -69,7 +69,11 @@ def _limits(xs):
     out = {}
     for x in xs:
         out.setdefault(x.policy, []).append(x)
-    return '\n'.join(f"{NAMES[k]}: " + ' · '.join(f'{span(x.window_sec)} {x.used}/{x.limit}' for x in v) + (f' · 막힘, {v[0].blocked_until[11:19]}에 풀림' if v[0].blocked_until else '') for k, v in out.items())
+    x = max(out['search_pob'], key=lambda x: x.window_sec)
+    wait, common, user = (line(x.limit, x.window_sec, x.policy, k) for k in LANES)
+    left = lambda n: f'{max(0, n - x.used)}번 남음({n}까지)'
+    head = f'{span(x.window_sec)} 검색 {x.used}/{x.limit} · 공용 {left(common)} · 급하지 않은 것 {left(wait)} · 사용자 몫 {max(0, user - max(common, x.used))}번'
+    return head + '\n' + '\n'.join(f"{NAMES[k]}: "+ ' · '.join(f'{span(x.window_sec)} {x.used}/{x.limit}' for x in v) + (f' · 막힘, {v[0].blocked_until[11:19]}에 풀림' if v[0].blocked_until else '') for k, v in out.items())
 
 
 def text(x) -> str:
@@ -171,6 +175,7 @@ def _find_args(p):
     p.add_argument('--div', help='디바인으로 올린 것만 이 값대로 "5~20"')
     p.add_argument('--n', type=int, default=10, help='받을 매물 수(50까지)')
     p.add_argument('--wait', action='store_true', help='급하지 않은 검색: 한도의 절반까지만 쓴다. 1분 안에 자리가 안 나면 멈추고 풀리는 시각을 알린다')
+    p.add_argument('--urgent', action='store_true', help='사용자가 직접 시킨 한 건에만. 공용 한도가 다 찼을 때 사용자 몫으로 찾는다. --wait, --tiers와 함께 못 쓴다')
     p.add_argument('--tiers', nargs='?', const='~4.9 5~19.9 20~', help='디바인 값대마다 따로 찾는다')
     p.add_argument('--save', help='찾은 것을 이 이름의 목록으로 저장')
     p.add_argument('--pool', help='이 이름의 목록에 새 매물만 더하기')
@@ -179,10 +184,16 @@ def _find_args(p):
 
 
 def _find(a):
+    if a.urgent and (a.wait or a.tiers or a.list):
+        raise ToolError('bad_input', '--urgent는 사용자가 직접 시킨 검색 한 건에만 쓴다. --wait, --tiers, --list와 함께 못 쓴다')
     if a.list:
         return _History(history(a.list))
     q = to_query(a)
-    if a.tiers:
+    if a.urgent:
+        base.log('market', 'urgent', query=q.note)
+        with urgent():
+            got = [find(q)]
+    elif a.tiers:
         got = find_tiers(q, tuple(_span(b, '--tiers') if '~' in b else _span(b + '~', '--tiers') for b in a.tiers.split()))
     else:
         got = [find(q)]

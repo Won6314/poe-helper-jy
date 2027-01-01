@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import threading
 import time
 from dataclasses import dataclass, replace
@@ -12,9 +13,9 @@ from datetime import timedelta, timezone
 
 from app import base
 from app.base import ToolError, dto
-from app.contracts import (SLOT_KO, CharacterSummary, Death, DeathcapConfig, IslePlans, NextSteps, OverlayCard, Panel, RunePrices, SlotCard, TempleView, Tile, TreeMarks, Verdict, Wealth)
+from app.contracts import (SLOT_KO, CharacterSummary, Death, DeathcapConfig, IslePlans, NextSteps, OverlayCard, Panel, RunePrices, SlotCard, TempleView, Tile, TreeMarks, Verdict, Wealth, WikiTopic)
 from app.pc import link
-from app.pc.shapes import (OUT, ContentFile, IsleFile, JudgeLink, JudgeView, OverlayFile, OverlaySlot, PaperSlot, RequestDone, TempleFile, WealthRow, WealthView, WindowHeader, WindowView)
+from app.pc.shapes import (OUT, ContentFile, IsleFile, JudgeLink, JudgeView, OverlayFile, OverlaySlot, PaperSlot, RequestDone, StashSearch, StashSearches, TempleFile, WealthRow, WealthView, WindowHeader, WindowView)
 
 KST = timezone(timedelta(hours=9))
 SLOTS = ("weapon1", "helmet", "amulet", "weapon2", "ring1", "body", "ring2", "gloves", "belt", "boots", "flask1", "flask2", "charm1", "charm2", "charm3")
@@ -25,7 +26,7 @@ DONE_KEEP = 20
 WINDOW_WAIT = 2.0       # 창은 잦아서 이만큼 모아 한 번에 보낸다
 DOWN_SEC = 60           # 끊긴 것을 안 지 이만큼이 안 됐으면 보내 보지 않는다
 IMAGE_MAX, IMAGE_SIDE = 300 * 1024, 2400
-SAVED = {"tree_overlay.json": TreeMarks, "wealth.json": WealthView, "deathcap.json": DeathcapConfig, "isle.json": IsleFile, "temple.json": TempleFile}      # 통째로 받은 것. screen/에 그대로 둔다
+SAVED = {"tree_overlay.json": TreeMarks, "wealth.json": WealthView, "searches.json": StashSearches,"deathcap.json": DeathcapConfig, "isle.json": IsleFile, "temple.json": TempleFile}      # 통째로 받은 것. screen/에 그대로 둔다
 KEY_SKIP = ("id", "ts")
 
 
@@ -244,9 +245,10 @@ def _summary(c: CharacterSummary) -> bool:
 
 
 def _judge_view(v: Verdict) -> JudgeView:
-    found = [e.search for e in ((v.price.best, *v.price.tried) if v.price else ()) if e.search]
-    links = {r.url: JudgeLink(r.label, r.url, r.expect) for r in reversed(found)}
-    return JudgeView(v.title, v.at, v.lines, v.tiles, v.extra, tuple(reversed(list(links.values()))), v.card)
+    """검색 조건의 줄(query.note)은 여기에만 보인다. 게임 위의 작은 판정 창은 v.extra만 그린다"""
+    found = {e.search.url: e.search for e in ((v.price.best, *v.price.tried) if v.price else ()) if e.search}.values()
+    said = tuple(line for r in found for line in r.query.note.splitlines())
+    return JudgeView(v.title, v.at, v.lines, v.tiles, v.extra + said, tuple(JudgeLink(r.label, r.url, r.expect) for r in found), v.card)
 
 
 # ---- 재산 ----
@@ -283,7 +285,16 @@ def wealth_view(w: Wealth) -> WealthView:
                       tuple(f"{d.day[5:]}: {_div(d.div)} ({', '.join(d.tabs)}" + (f", 모름 {d.unknown}칸)" if d.unknown else ")") for d in reversed(w.days[-DAYS_MAX:])))
 
 
-def show(what: OverlayCard | CharacterSummary | Verdict | NextSteps | TreeMarks | SlotCard | RunePrices | Death | DeathcapConfig | Wealth) -> bool:
+# ---- 창고 검색식 ----
+
+SEARCH = re.compile(r'"[^"\r\n]+"(?: +"[^"\r\n]+")*')      # 따옴표로 묶은 글들로만 된 값. 설명이 섞인 항목은 단추가 아니다
+
+
+def search_view(t: WikiTopic) -> StashSearches:
+    return StashSearches(1, str(int(time.time() * 1000)), base.now(), tuple(StashSearch(f.name, f.value) for f in t.facts if SEARCH.fullmatch(f.value)))
+
+
+def show(what: OverlayCard | CharacterSummary | Verdict | NextSteps | TreeMarks | SlotCard | RunePrices | Death | DeathcapConfig | Wealth | WikiTopic) -> bool:
     if isinstance(what, OverlayCard):
         return _put_slot(what.slot, what.title, what.lines, what.tiles, what.ttl_sec)
     if isinstance(what, NextSteps):
@@ -296,6 +307,8 @@ def show(what: OverlayCard | CharacterSummary | Verdict | NextSteps | TreeMarks 
         return _send_window() or seen
     if isinstance(what, Wealth):
         what = wealth_view(what)
+    if isinstance(what, WikiTopic):
+        what = search_view(what)
     if isinstance(what, CharacterSummary):
         return _summary(what)
     if isinstance(what, SlotCard):

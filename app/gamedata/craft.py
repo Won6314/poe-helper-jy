@@ -54,7 +54,7 @@ def corrupted_options(base: str) -> list[CraftOption]:
         if any(pool.spawn(p['w'][w], t) for t in sets):
             name = ' / '.join(option.ko('enchant.' + s) or option.ko('explicit.' + s) or s for s in stats) or group
             spans = p['spans'].get(mid) or [span] * len(stats)
-            out.append(CraftOption(mid, name.replace('(특정)', '').strip(), None, group, group, level, None, tuple((s, *sorted(map(abs, x))) for s, x in zip(stats, spans))))
+            out.append(CraftOption(mid, name.replace('(특정)', '').strip(), None, group, group, level, None, tuple((s, *pool.bounds(s, x)) for s, x in zip(stats, spans))))
     return out
 
 

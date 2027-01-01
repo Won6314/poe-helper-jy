@@ -229,6 +229,9 @@ class Fakes:
     def ninja_prices(self):
         return blank(C.PriceTable, at="2026-12-27T00:00:00+09:00")
 
+    def wiki_show(self, title):
+        return blank(C.WikiTopic, title=title)
+
     def wealth_take(self, path, at):
         if not pathlib.Path(path).stat().st_size:
             raise ToolError("bad_input", "모르는 탭")

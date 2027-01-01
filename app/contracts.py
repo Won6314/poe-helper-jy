@@ -928,7 +928,7 @@ class PriceEstimate:              # 값 하나와 그 근거
     n: int                        # 근거 매물 수
     at: str                       # 근거가 언제 것인가
     why: str                      # 사람이 읽는 까닭
-    search: ReadySearch | None    # search일 때 그 검색
+    search: ReadySearch | None    # 값을 본 검색. 못 찾았거나(none, 그 검색의 expect는 None) 검색 없이 정한 값이면 사용자가 직접 열어 볼 검색. 조건의 글은 query.note에 있다
 
 # value → judge, cli · price-cache.json(1시간), 분류는 classes.json
 @dataclass(frozen=True)
@@ -1546,7 +1546,7 @@ class WikiFact:
     note: str | None
     expr: str | None              # 다른 값에서 셈하는 식
 
-# wiki ↔ cli · wiki/wiki.json, wiki/my-build.json
+# wiki ↔ cli, wiki → daemon → pc(창고 검색식 한 주제) · wiki/wiki.json, wiki/my-build.json
 @dataclass(frozen=True)
 class WikiTopic:
     title: str

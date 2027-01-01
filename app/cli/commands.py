@@ -184,6 +184,12 @@ def _install(_a):
     return need('pc').install(need('gamedata').expedition().icons)
 
 
+def _resend(_a):
+    """적어 둔 것을 먼저 다 보낸다. 위키를 못 읽어도 나머지는 가 있다"""
+    ok = need('pc').resend()
+    return need('pc').show(need('daemon').stash_searches()) or ok
+
+
 OWN = ('base', 'doc', '값')
 SAMPLED = {'engine', 'gamedata', 'pc', 'live', 'ninja', 'market', 'character', 'value', 'content', 'craft', 'judge', 'daemon'}      # 견본과 견주는 확인
 
@@ -241,6 +247,7 @@ COMMANDS = {
     'price junk': Cmd(none, _junk, lambda k: f'쓰레기로 정함: {k}\n되돌리기: poe price unjunk "{k}"'),
     'setting draft': Cmd(_draft_args, _draft, lambda s: f'세팅 {s.name}을 만들었다. 상대 {s.boss.name} {s.boss.level}레벨\n이 캐릭터에 붙이기: poe use <캐릭터> {s.name}'),
     'pc install': Cmd(none, _install, lambda s: need('pc', 'commands').status_text(s)),
+    'pc resend': Cmd(none, _resend, lambda ok: need('pc', 'commands').sent(ok)),
     'status':Cmd(_status_args, _status, _lines),
     'check': Cmd(_check_args, _check, _lines),
     'doc': Cmd(doc.args, doc.run, str),

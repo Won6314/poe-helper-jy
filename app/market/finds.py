@@ -66,7 +66,7 @@ def _find(q: FindQuery, again: int) -> FindResult:
     a = site.search(body, q.count, q.patient)
     got, gone, sure, cut = store.read_all(a.raws, a.at, whole, query.capped(q)), store.gone_of(a.raws), not (a.cut or a.missed), a.cut
     low = min(map(_ex, got), default=math.inf)
-    while cut and again and low < math.inf and q.price_div is None and (site.saved() or limit.room()):
+    while cut and again and low < math.inf and q.price_div is None and (site.saved() or limit.room('search' if a.via == '카카오' else 'search_pob', q.patient)):
         cap = round(low * 0.97, 3)                  # 우리 시세와 거래소의 환율이 조금 달라 넉넉히 내린다
         if cap <= (q.price_ex[0] or 0):
             sure = not a.missed

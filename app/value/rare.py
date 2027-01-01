@@ -5,7 +5,7 @@
 점수표가 없는 부위: 굴림이 70% 이상인 줄 넷까지.
 어느 쪽이든 값 모델이 '빼면 절반 아래로 떨어진다'고 본 줄은 중요도나 굴림이 낮아도 넣고, 넓힐 때도 빼지 않는다(사용자 12-25).
 """
-import dataclasses, functools, json, os
+import dataclasses, functools, json, math, os, re
 
 from app import gamedata
 from app.base import ToolError
@@ -65,9 +65,15 @@ def short(text):
     return ' '.join(text.split())[:40]
 
 
+def least(v, mult, text):
+    """굴림을 mult만큼 낮춘 하한. 개수로 세는 옵션은 올린 정수: 2회의 85%는 1.7회가 아니라 2회"""
+    x = v if mult == 1 else round(v * mult, 1)
+    return float(math.ceil(x)) if x > 0 and re.search(rf'(?<![\d.]){v:g}(개|회|번|마리|명)', text) else x
+
+
 def need(stat, v, mult, label, kind='explicit'):
     """값이 음수인 옵션은 위 끝을 건다. 값이 없는 옵션은 있기만 하면 된다."""
-    x = None if v is None else v if mult == 1 else round(v * mult, 1)
+    x = None if v is None else least(v, mult, label)
     return StatNeed(stat=f'{kind}.{stat}', min=x if x is not None and x >= 0 else None, max=x if x is not None and x < 0 else None, label=label)
 
 

@@ -1,6 +1,6 @@
 ﻿# poe2-helper window (Ctrl+`). Dot-sourced by helper.ps1: same process, same STA thread and dispatcher.
 # - First tab [컨텐츠] (HW-): start a content (its small window is CT-), the last copied item, and the switches of everything shown over the game ($SW, helper.ps1).
-#   The other tabs show market.json written by the server, [재산] wealth.json.
+#   The other tabs show market.json written by the server, [재산] wealth.json. The buttons of the first tab that copy a stash search come from searches.json.
 # - A non-activating, topmost-while-shown tool window.
 # - Never activates itself: toggling uses Show() with ShowActivated=false (SW_SHOWNA) and SetWindowPos(TOPMOST, NOACTIVATE) only.
 #   New data only redraws the content; it never shows, raises or focuses the window.
@@ -8,12 +8,13 @@
 # - Recent judgement: one "full list" button per search query, opened in the default browser (URL prefix checked).
 # - No login, cookies, purchases or chat sending. Names are prefixed mw* because PowerShell names are
 #   case-insensitive and helper.ps1 already uses $P, $S, $G, $win, ...
-$MwPath = @{ market = Join-Path $Dir 'market.json'; wealth = Join-Path $Dir 'wealth.json'; req = Join-Path $Dir 'req.jsonl'; req1 = Join-Path $Dir 'req.1.jsonl' }
+$MwPath = @{ market = Join-Path $Dir 'market.json'; wealth = Join-Path $Dir 'wealth.json'; searches = Join-Path $Dir 'searches.json';req = Join-Path $Dir 'req.jsonl'; req1 = Join-Path $Dir 'req.1.jsonl' }
 $MW = @{ visible = $false; hotkey = 'Ctrl+`'; hotkeyOk = $false; tray = $false; shownId = $null; lastOpenAt = $null
          mtime = [DateTime]::MinValue; wealthAt = [DateTime]::MinValue; data = $null; flash = (New-Object System.Collections.ArrayList)
          dirtyPos = $false; posAt = [DateTime]::MinValue
          urlPrefix = 'https://poe.kakaogames.com/trade2/search/poe2/'; pos = @{ x = 40; y = 120; w = 1380; h = 840 }
          tabs = @{}; tab = 'home'; homeSig = ''; lookAgain = [DateTime]::MinValue; prices = $null
+         searches = $null; searchesAt = [DateTime]::MinValue; copy = $null      # copy: the search button pressed last (HW-Copy)
          selected = $null; tiles = @{}
          paperBox = $null; detail = $null }
 $MwDefaultPos = @{ x = 40; y = 120; w = 1380; h = 840 }
@@ -222,6 +223,7 @@ function MW-FastTick {
   $now = [DateTime]::UtcNow
   if ($hits -ne $G.hotkeySeen) { $G.hotkeySeen = $hits; MW-Toggle }
   elseif ($mwWin.IsVisible -and $now -lt $MW.lookAgain) { [void](MW-Prices) }      # the list was still opening when the key was pressed
+  HW-CopyTick
   if ($mwWin.IsVisible -and $MW.tab -eq 'home' -and (HW-Sig) -ne $MW.homeSig) { HW-Render }
   # flash messages expire
   for ($i = $MW.flash.Count - 1; $i -ge 0; $i--) {
@@ -254,6 +256,16 @@ function MW-WealthTick {
   $d = Wire-Read 'WealthView' $MwPath.wealth; if ($null -eq $d) { return }
   $MW.wealthAt = $mt
   if ($d -isnot [bool]) { MW-RenderWealth $d }
+}
+
+function MW-SearchTick {
+  # only keeps what came: HW-Sig has the first tab drawn again
+  if (-not (Test-Path -LiteralPath $MwPath.searches)) { return }
+  $mt = [IO.File]::GetLastWriteTimeUtc($MwPath.searches)
+  if ($mt -eq $MW.searchesAt) { return }
+  $d = Wire-Read 'StashSearches' $MwPath.searches; if ($null -eq $d) { return }
+  $MW.searchesAt = $mt
+  if ($d -isnot [bool]) { $MW.searches = $d }
 }
 
 # ---- drawing helpers ----
@@ -622,7 +634,7 @@ function HW-Copied {
   return (@($sl.title, (MW-Ago ([string]$sl.at)), $(if (@($sl.tiles).Count) { $sl.tiles[0].v } elseif (@($sl.lines).Count) { $sl.lines[0] })) | Where-Object { $_ }) -join ' · '
 }
 
-function HW-Sig { return (@($HwSwitch | ForEach-Object { SW-On $_.id }) + @($CT.run, $G.ovHidden, $G.moving, $G.stale.Count, (HW-Copied))) -join '|' }      # drawn again when this changes
+function HW-Sig { return (@($HwSwitch | ForEach-Object { SW-On $_.id }) + @($CT.run, $G.ovHidden, $G.moving, $G.stale.Count, $MW.searches.id, $MW.copy.name, $MW.copy.say, (HW-Copied))) -join '|' }      # drawn again when this changes
 
 function HW-Render {
   # $grid and not $g: that name is $G to PowerShell, and the buttons below ask $G
@@ -638,6 +650,7 @@ function HW-Render {
   [void]$box.Children.Add($grid)
 
   foreach ($c in $CtList) { [void]$left.Children.Add((HW-Content $c)) }
+  if ($MW.searches -and @($MW.searches.rows).Count) { [void]$left.Children.Add((HW-Searches @($MW.searches.rows))) }
   $n = MW-Tb '룬형태 조합 시세는 판이 열려 있을 때 같은 키(Ctrl+백틱)로 켜고 끕니다.' $MwC.dim 13
   $n.Margin = New-Object System.Windows.Thickness 4, 8, 0, 18; [void]$left.Children.Add($n)
   $row = New-Object System.Windows.Controls.DockPanel
@@ -690,6 +703,50 @@ function HW-Content($c) {
   $t = MW-Tb $c.text $MwC.dim 14; $t.Margin = New-Object System.Windows.Thickness 0, 4, 0, 0; [void]$sp.Children.Add($t)
   [void]$row.Children.Add($sp)
   return (HW-Card $row)
+}
+
+function HW-Searches($rows) {
+  $sp = New-Object System.Windows.Controls.StackPanel
+  [void]$sp.Children.Add((MW-Tb '창고 검색식 · 누르면 복사' $MwC.dim 12))
+  $wrap = New-Object System.Windows.Controls.WrapPanel
+  foreach ($one in $rows) {
+    $say = $(if ($MW.copy -and $MW.copy.name -eq $one.name) { $MW.copy.say })
+    $b = HW-Button $(if ($say) { $say } else { [string]$one.name }) $CtC.btn 14 { param($s, $e) CT-Guard { HW-Copy $s.Tag } }
+    if ($say) { $b.Child.Foreground = $(if ($say -eq $HwCopied) { $MwC.good } else { $MwC.bad }) }
+    $b.Tag = $one; $b.MinWidth = 88      # wide enough for both answers: the buttons beside it stay where they are
+    $b.Padding = New-Object System.Windows.Thickness 10, 6, 10, 7; $b.Margin = New-Object System.Windows.Thickness 0, 6, 6, 0
+    [void]$wrap.Children.Add($b)
+  }
+  [void]$sp.Children.Add($wrap)
+  $bd = HW-Card $sp; $bd.Padding = New-Object System.Windows.Thickness 14, 8, 8, 10
+  return $bd
+}
+
+# ---- copying a stash search ----
+# One try at a time: another program may hold the clipboard, and a call that waits for it would stop the window. MW-FastTick makes the next try 0.2 s later.
+# $MW.copy.say is what the button shows instead of its name: nothing while still trying, then how it ended, for 2 s.
+$HwCopied = '복사됨'
+
+function HW-Copy($one) {
+  $MW.copy = @{ name = [string]$one.name; text = [string]$one.text; say = $null; left = 5; until = $null }
+  HW-CopyTick
+  HW-Render
+}
+
+function HW-CopyTick {
+  $cp = $MW.copy
+  if (-not $cp) { return }
+  if ($cp.say) { if ([DateTime]::UtcNow -ge $cp.until) { $MW.copy = $null }; return }
+  try {
+    $put = New-Object System.Windows.Forms.DataObject; $put.SetText($cp.text)
+    [System.Windows.Forms.Clipboard]::SetDataObject($put, $true, 0, 0)      # $true: stays when this program ends. 0, 0: no waiting tries of its own
+    $cp.say = $HwCopied
+  } catch {
+    $cp.left--
+    if ($cp.left -gt 0) { return }
+    $cp.say = '복사 못 함'; $G.lastError = 'mw-copy: ' + $_.Exception.Message
+  }
+  $cp.until = [DateTime]::UtcNow.AddSeconds(2)
 }
 
 function HW-Switch($o, [bool]$on) {

@@ -21,35 +21,41 @@ from dataclasses import replace
 
 from app import base, gamedata
 from app.base import ToolError, dto
-from app.contracts import IslePlans, PanelPress, RuneReward, ToolStatus, Wealth, WealthDay, WealthLine, WealthTab
+from app.contracts import IslePlans, PanelPress, RuneReward, ToolStatus, Wealth, WealthDay, WealthLine, WealthTab, WikiFact, WikiTopic
 from app.pc import demo, device, feed, link, screen
 from app.pc.link import q
 from app.pc.shapes import OUT, PcStateFile, StashLine
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DTO_PS1 = os.path.join(link.WIN, "dto.ps1")
-FIRST = ("CharacterSummary", "OverlayCard", "Verdict", "Wealth", "TreeMarks", "DeathcapConfig")      # 두 프로세스가 나눠 부르는 것. OverlayCard와 Verdict는 같은 칸이라 한쪽에서 차례로
+FIRST = ("CharacterSummary", "OverlayCard", "Verdict", "Wealth", "WikiTopic", "TreeMarks","DeathcapConfig")      # 두 프로세스가 나눠 부르는 것. OverlayCard와 Verdict는 같은 칸이라 한쪽에서 차례로
 SECOND = ("NextSteps", "SlotCard", "RunePrices")
 RUN = "1798356717114"
 TEMPLE_PIC = "20261231-010000-000-temple.png"
 EXTRA = "내가 낄 제작: " + " → ".join(["완벽한 제왕의 오브 + 갑충석의 징조"] * 4) + " · 잘 풀리면 지금 낀 것보다 +12.3%"      # 90자를 넘어도 끝까지 보여야 한다
+ASKED = "넣은 조건: 연마한 단검 · 일반 · 아이템 레벨 81 이상"      # 창에만 보이고 게임 위의 작은 판정 창에는 안 보인다
 
 
 WEALTH = Wealth(1, "2026-12-29T23:16:05+09:00", "2026-12-29T18:00:00+09:00", 300.0, 123.44, (WealthTab("오브", "2026-12-29T23:16:00+09:00", 123.44, 2, 1, 3),),
                 (WealthLine("divine", "신성한 오브", 51, 51.0), WealthLine("exalted", "엑잘티드 오브", 1450, 4.83), WealthLine("x", "시세 모르는 것", 3, None)), 45.0, 12, "2026-12-29T12:00:00+09:00",
                 (WealthDay("2026-12-28", 120.2, ("오브",), 3), WealthDay("2026-12-29", 123.44, ("오브",), 2)))
+SEARCHES = {"하나": '"가 나|다 [67]|라"', "둘": '"1[56]등급" "희귀도: 일반|16등급"', "셋": '"%+\\d|\'$x"'}      # 단추가 될 것. 뒤의 넷은 아니다
+TOPIC = WikiTopic("검색식", None, "게임", "", tuple(WikiFact(k, v, None, "미확인", "", None, None) for k, v in {**SEARCHES, "설명이 섞임": '하나 "가|나", 둘 "다"', "글": "그냥 글", "빈 묶음": '""', "뒤에 글": '"가" 나'}.items()))
 
 
 def sample(name: str):
     """견본. 창의 모든 자리가 차게 조금 더한다"""
     if name == "Wealth":
         return WEALTH
+    if name == "WikiTopic":
+        return TOPIC
     x = dto.sample(name)
     if name == "CharacterSummary":
         glove = replace(x.gear["gloves_jewel"], name="Glyph Paw", base="거대한 미트", need_level=80)
         return replace(x, gear={**x.gear, "gloves": glove, "helmet": glove})
     if name == "Verdict":
-        return replace(x, extra=(EXTRA,))
+        best = replace(x.price.best, search=replace(x.price.best.search, query=replace(x.price.best.search.query, note=ASKED)))
+        return replace(x, extra=(EXTRA,), price=replace(x.price, best=best, tried=(best,)))
     if name == "RunePrices":
         return replace(x, rows=x.rows + (RuneReward("신성한 오브", (1, 3), x.divine_ex, None), RuneReward("고유 허리띠", (1,), None, "도박(최대 404d)"), RuneReward("올로스의 은혜", (1,), None, "보스 은혜(10룬)")))
     return x
@@ -327,6 +333,7 @@ def run(real: list[str] | None = None) -> tuple[list[str], dict]:
         return bad, texts.get("real", texts)
     want(texts["tabs"] == ["home", "judge", "market", "wealth"], f"탭: {texts['tabs']}")
     want(all(EXTRA in texts[k] and not set(s.window.judge.lines) & set(texts[k]) for k in ("overlay", "judge")), f"타일 아래의 줄: {texts['overlay']}, {texts['judge']}")
+    want(ASKED in texts["judge"] and ASKED not in texts["overlay"], f"검색 조건의 줄: {texts['overlay']}, {texts['judge']}")
     want(texts["full"] == ["안내1", "안내2", "안내3", "판정1", "판정2", "판정3", "판정4"], f"두 칸이 다 찼을 때: {texts['full']}")
     want("새로 깔아" in texts["old"], "판이 다를 때 말하지 않는다")
     want(texts["ring"] == [True, False, True, False, True, False, True] and texts["free"] == [True] * 3, f"점 찍기에서 빠져나오기: 고리 {texts['ring']}, 풀림 {texts['free']}")
@@ -340,6 +347,12 @@ def run(real: list[str] | None = None) -> tuple[list[str], dict]:
     want(texts["marks"] == 8, f"지도 위 표시: {texts['marks']}")
     say = [x.split(" | ")[1].split(" (12-")[0] for x in texts["prices"]]
     want(say == ["270 ex (18.0카)", "값 모름", "3.0 div", "도박(최대 404d)", "보스 은혜(10룬) · 값 모름"], f"룬 값: {say}")
+    # 창고 검색식: 위키의 글 그대로 복사되고, 된 것만 됐다고 한다
+    find, r = list(SEARCHES.values()), texts["searches"]
+    want([(x["name"], x["text"]) for x in json.loads(sent["searches.json"])["rows"]] == list(SEARCHES.items()), f"보낸 검색식: {sent['searches.json']}")
+    want({"창고 검색식 · 누르면 복사", *SEARCHES} <= set(texts["home"]), f"[컨텐츠]의 검색식: {texts['home']}")
+    want("busy" in r.pop("why") and r == {"put": find, "done": ["복사됨"], "again": ["복사됨"], "swapped": True, "back": [0, True], "busy": [0, ""], "late": ["복사됨", find[0]], "trying": 0, "failed": ["복사 못 함", "", 5],
+                                          "open": True, "fresh": '"새 식"', "judged": [len(find), False], "none": 0}, f"검색식 단추: {r}")
     # 판정 창 옮기기: 화면 1920x1080, 창 520x200. 32 = 클릭이 게임으로 지나간다
     want(texts["move"] == {"home": "18,560", "locked": "18,560", "on": [0, True, True, True], "high": ["900,100", "900,100"], "low": ["600,700", "600,-180"], "out": "1400,879", "small": ["760,500", "1400,-20"],
                            "back": "1400,860", "off": [32, False, False], "closed": 32, "reset": ["18,560", "18,-320"], "keep": 1, "hide": True, "old": "1376,160"}, f"판정 창 옮기기: {texts.get('move')}")

@@ -23,7 +23,7 @@ namespace System.Windows {
   public class Point { public double X, Y; public Point(double x, double y) { X = x; Y = y; } }
   public class El {
     public object Margin, Padding, Background, Foreground, BorderBrush, BorderThickness, CornerRadius, FontSize, FontWeight, FontFamily, TextWrapping, MaxWidth, TextTrimming, TextAlignment, HorizontalAlignment, VerticalAlignment,
-      Tag, Cursor, ToolTip, Focusable, IsEnabled = true, Width, Height, Opacity, Orientation, Visibility, Fill, Stroke, StrokeThickness, StrokeLineJoin, StrokeStartLineCap, StrokeEndLineCap, Stretch, Source, IsHitTestVisible, LayoutTransform, RenderTransform, Left, Top;
+      Tag, Cursor, ToolTip, Focusable, IsEnabled = true, Width, Height, Opacity, Orientation, Visibility, Fill, Stroke, StrokeThickness, StrokeLineJoin, StrokeStartLineCap, StrokeEndLineCap, Stretch, Source, IsHitTestVisible, LayoutTransform, RenderTransform, Left, Top, MinWidth;
     public Dictionary<string, object> Resources = new Dictionary<string, object>(); public Size DesiredSize = new Size(20, 20); public double ActualWidth = 272, ActualHeight = 200;
     public event EventHandler Click, MouseLeftButtonUp, MouseLeftButtonDown; public void Press() { if (Click != null) Click(this, null); if (MouseLeftButtonDown != null) MouseLeftButtonDown(this, null); if (MouseLeftButtonUp != null) MouseLeftButtonUp(this, null); }
     public void Measure(object s) { } public void UpdateLayout() { } public void ReleaseMouseCapture() { }
@@ -53,7 +53,7 @@ namespace System.Windows.Media {
   public class FontFamily { public FontFamily(string s) { } } public class BrushConverter { public object ConvertFromString(string s) { return s; } } public class PointCollection : List<System.Windows.Point> { }
   public class ScaleTransform { public double ScaleX, ScaleY; public ScaleTransform() { } public ScaleTransform(double x, double y) { ScaleX = x; ScaleY = y; } }
 }
-public class FakeClip { public System.Collections.Concurrent.ConcurrentQueue<uint> Q = new System.Collections.Concurrent.ConcurrentQueue<uint>(); public bool Listening = true; public int EditHits, EscHits; public List<int> Keys = new List<int>();
+public class FakeClip { public System.Collections.Concurrent.ConcurrentQueue<uint> Q = new System.Collections.Concurrent.ConcurrentQueue<uint>(); public bool Listening = true; public int HotkeyHits, EditHits, EscHits; public List<int> Keys = new List<int>();
   public bool RegKey(int id, uint mods, uint vk) { if (!Keys.Contains(id)) Keys.Add(id); return true; } public void UnregKey(int id) { Keys.Remove(id); } }
 public class FakeTimer { public bool On; public void Start() { On = true; } public void Stop() { On = false; } }
 namespace System.Windows.Media.Imaging { public class BitmapImage { public object CacheOption, StreamSource; public void BeginInit() { } public void EndInit() { } } }
@@ -72,6 +72,8 @@ public class FakeIsle : P2Isle { public int Drawn; protected override void Draw(
 namespace System.Windows.Forms {
   public class CreateParams { public string Caption; public int X, Y, Width, Height, Style, ExStyle; } public class NativeWindow { public IntPtr Handle; public void CreateHandle(CreateParams p) { } }
   public static class Application { public static void DoEvents() { } }
+  public class DataObject { public string Text; public void SetText(string t) { Text = t; } }
+  public static class Clipboard { public static int Locked; public static string Text; public static void SetDataObject(object d, bool copy, int times, int ms) { if (Locked > 0) { Locked--; throw new System.Runtime.InteropServices.ExternalException("busy"); } Text = ((DataObject)d).Text; } }
 }
 '@)
 
@@ -137,7 +139,7 @@ if ($rows.Count) { Try-It 'stash' {      # 클립보드에 들어온 그림: 스
 } }
 
 # 읽기: 파일 모두
-foreach ($x in @(@('isle.json', 'IsleFile'), @('temple.json', 'TempleFile'),@('overlay.json', 'OverlayFile'), @('market.json', 'WindowView'), @('wealth.json', 'WealthView'), @('content.json', 'ContentFile'), @('tree_overlay.json', 'TreeMarks'), @('deathcap.json', 'DeathcapConfig'))) {
+foreach ($x in @(@('isle.json', 'IsleFile'), @('temple.json', 'TempleFile'),@('overlay.json', 'OverlayFile'), @('market.json', 'WindowView'), @('wealth.json', 'WealthView'), @('searches.json', 'StashSearches'), @('content.json', 'ContentFile'), @('tree_overlay.json', 'TreeMarks'), @('deathcap.json', 'DeathcapConfig'))) {
   Try-It $x[0] { if (-not (Wire-Read $x[1] "$Dir/$($x[0])")) { throw $G.lastError } }
 }
 Try-It 'overlay' { $G.treeOpen = $true; Overlay-Tick; $texts.overlay = @(Words $stack)
@@ -145,7 +147,7 @@ Try-It 'overlay' { $G.treeOpen = $true; Overlay-Tick; $texts.overlay = @(Words $
   $s.guide.lines = @(1..4 | ForEach-Object { "안내$_" }); $s.rare.lines = @(1..4 | ForEach-Object { "판정$_" }); $s.rare.tiles = @(); Render
   $texts.full = @(Words $stack); $G.v2 = $keep | ConvertFrom-Json; Render }
 Try-It 'window' {
-  $page = MW-Build; MW-FileTick; MW-WealthTick
+  $page = MW-Build; MW-FileTick; MW-WealthTick; MW-SearchTick
   foreach ($k in 'home', 'market', 'judge', 'wealth') { MW-SetTab $k; $texts[$k] = @(Words $MW.tabs[$k].body) }
   MW-Select 'gloves'; $texts.detail = @(Words $MW.detail); $texts.title = $mwTitle.Text; $texts.tabs = @($MW.tabs.Keys | Sort-Object)
 }
@@ -188,6 +190,25 @@ Try-It 'content' {
   $clip.EscHits++; CT-Aim; $CT.sent = $null; $texts.free = @(& $free)
   CT-PickStart $ask; CT-Draw; CT-Aim; (Find-Button $CT.win.Content '취소 (Esc)').Press(); $CT.sent = $null; $texts.free += (& $free)
   CT-PickStart $ask; CT-Draw; CT-Aim; (Find-Button $CT.win.Content '끝내기').Press(); $texts.free += ((& $free) -and -not $CT.run -and -not $CT.win.IsVisible)
+}
+Try-It 'searches' {      # 창고 검색식: 누르기, 보이는 사이에 다시 그리기, 잠긴 클립보드, 새 파일, 판정이 안 집는지, 빈 파일
+  $board = [System.Windows.Forms.Clipboard]; $r = $texts.searches = [ordered]@{ put = @() }; $MW.dirtyPos = $false; $mwWin.Show(); MW-SetTab 'home'
+  $press = { param($name) (Find-Button $MW.tabs.home.body $name).Press() }; $says = { @(Words $MW.tabs.home.body | Where-Object { $_ -in '복사됨', '복사 못 함' }) }
+  $rows = @($MW.searches.rows); $last = $rows[-1].name; foreach ($one in $rows) { & $press $one.name; $r.put += $board::Text }
+  $r.done = @(& $says); HW-Render; $r.again = @(& $says); $r.swapped = -not (Find-Button $MW.tabs.home.body $last)
+  $MW.copy.until = [DateTime]::UtcNow; MW-FastTick; $r.back = @(@(& $says).Count, [bool](Find-Button $MW.tabs.home.body $last))
+  $board::Locked = 2; $board::Text = ''; & $press $rows[0].name; $r.busy = @(@(& $says).Count, $board::Text); MW-FastTick; MW-FastTick; $r.late = @(@(& $says)[0], $board::Text)
+  $board::Locked = 99; $board::Text = ''; & $press $rows[1].name; for ($i = 0; $i -lt 3; $i++) { MW-FastTick }; $r.trying = @(& $says).Count; MW-FastTick
+  $r.failed = @(@(& $says)[0], $board::Text, (99 - $board::Locked)); $r.why = $G.lastError; $board::Locked = 0; $G.lastError = $null; $r.open = $mwWin.IsVisible
+  $put = { param($list) [IO.File]::WriteAllText($MwPath.searches, ([ordered]@{ v = 1; id = "$(Get-Random)"; ts = 'x'; rows = @($list) } | ConvertTo-Json -Compress -Depth 4)); $MW.searchesAt = [DateTime]::MinValue; MW-SearchTick; MW-FastTick }
+  $keep = [IO.File]::ReadAllText($MwPath.searches); & $put @(@{ name = '새 이름'; text = '"새 식"' }); & $press '새 이름'; $r.fresh = $board::Text
+  # 게임이 앞에 있을 때 클립보드에 들어온 것으로 보고, 감시가 버리는지
+  function Get-ClipText { return $script:said }
+  $was = $SW.stash, $SW.temple, $P.clip; $SW.stash = $SW.temple = $false; $P.clip = "$Dir/clip-search.jsonl"; $GameProcess = (Get-Process -Id $PID).ProcessName; $n = $G.clipDropped
+  foreach ($one in $r.put) { $script:said = $one; $clip.Q.Enqueue([uint32]$PID); Clip-Tick }; $r.judged = @(($G.clipDropped - $n), (Test-Path -LiteralPath $P.clip))
+  $SW.stash, $SW.temple, $P.clip = $was
+  & $put @(); $r.none = @(Words $MW.tabs.home.body | Where-Object { $_ -match '검색식' }).Count
+  [IO.File]::WriteAllText($MwPath.searches, $keep); $MW.copy = $null; $mwWin.Hide()
 }
 function Wait-Isle([string]$why, [scriptblock]$ok, [int]$turns = 160) { for ($i = 0; $i -lt $turns; $i++) { Isle-Tick; if (& $ok) { return }; Start-Sleep -Milliseconds 50 }; throw ('{0}: {1}' -f $why, (Isle-State | ConvertTo-Json -Compress)) }
 if ($Recording) {

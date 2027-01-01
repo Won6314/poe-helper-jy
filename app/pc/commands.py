@@ -45,7 +45,6 @@ COMMANDS = {
     "pc status": Cmd(none, lambda a: pc.status(), status_text),
     "pc say": Cmd(say_args, say, sent),
     "pc shot": Cmd(lambda p: p.add_argument("tab", nargs="?", default="컨텐츠", help="컨텐츠, 장비, 최근 판정, 재산, 장비 칸(helmet …), 작은 창의 견본 단계(확인 …)"), lambda a: pc.preview(a.tab), str),
-    "pc resend": Cmd(none, lambda a: pc.resend(), sent),
     "pc demo": Cmd(lambda p: p.add_argument("stage", choices=list(demo.stages())), lambda a: demo.start(a.stage), sent),
     "pc off": Cmd(none, off, sent),
     "pc treelog": Cmd(lambda p: p.add_argument("--since", type=int, default=30, metavar="분"), lambda a: pc.tree_log(a.since), "\n".join),

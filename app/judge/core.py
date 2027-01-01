@@ -40,7 +40,7 @@ def look(clip: Clip, on: str = NOW, slot: Slot | None = None) -> Verdict:
         character.get(on)         # 잘못 적은 이름은 여기서 not_found. '지금'이 없는 것은 끼울지만 못 구한 것이다
     missing: dict[str, str] = {}
     with ThreadPoolExecutor(3) as pool:
-        price = pool.submit(_try, missing, "price", lambda: value.price(item))
+        price = pool.submit(_try, missing, "price", lambda: value.price(item, urgent=clip.by == "game"))      # 사용자가 게임에서 복사한 것만 사용자 몫을 쓴다
         fitted = pool.submit(_try, missing, "wear", lambda: _fit(item, clip, on, slots, missing)) if slots else None
         card = pool.submit(_try, missing, "card", lambda: crafting.card(item, None)) if _craftable(item) else None
     fit = fitted.result() if fitted else None

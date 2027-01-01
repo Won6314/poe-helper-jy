@@ -98,6 +98,19 @@ class WealthView:
     rows: tuple[WealthRow, ...]   # 값이 큰 것부터
     days: tuple[str, ...]         # 새것부터
 
+# → searches.json. [컨텐츠] 탭의 창고 검색식 단추. market.json에 넣지 않는 까닭은 wealth.json과 같다
+@dataclass(frozen=True)
+class StashSearch:
+    name: str                     # 단추의 글
+    text: str                     # 복사할 글
+
+@dataclass(frozen=True)
+class StashSearches:
+    v: int                        # 1
+    id: str
+    ts: str
+    rows: tuple[StashSearch, ...] # 비었으면 창은 묶음을 안 그린다
+
 # → content.json. 컨텐츠의 작은 창
 @dataclass(frozen=True)
 class ContentFile:
@@ -154,5 +167,5 @@ class PcStateFile:
     last_error: str | None
 
 
-OUT = {"overlay.json": OverlayFile, "market.json": WindowView, "wealth.json": WealthView, "content.json": ContentFile, "isle.json": IsleFile, "temple.json": TempleFile, "tree_overlay.json": TreeMarks, "deathcap.json": DeathcapConfig}
+OUT = {"overlay.json": OverlayFile, "market.json": WindowView, "wealth.json": WealthView, "searches.json": StashSearches,"content.json": ContentFile, "isle.json": IsleFile, "temple.json": TempleFile, "tree_overlay.json": TreeMarks, "deathcap.json": DeathcapConfig}
 IN = {"clip.jsonl": ClipLine, "stash.jsonl": StashLine, "req.jsonl": PcRequest, "overlay.state.json": PcStateFile}

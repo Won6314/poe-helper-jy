@@ -174,11 +174,11 @@ def search(body: dict, count: int, patient: bool) -> Answer:
 
     def pob(p, en):
         s = _body(p.search(en), 'search_pob')
-        return run(s, lambda ten: p.fetch(ten, s['id']), ('fetch_pob', 'fetch'), 'PoB')
+        return run(s, lambda ten: p.fetch(ten, s['id']), ('fetch_pob',), 'PoB')
     out, ways = [], _english(body)
     for en in ways:
         try:
-            out.append(_by_pob(lambda p: pob(p, en), ('search_pob', 'search', 'fetch_pob', 'fetch'), patient))
+            out.append(_by_pob(lambda p: pob(p, en), ('search_pob', 'fetch_pob'), patient))
         except ToolError as e:
             if out and e.code == 'blocked':      # 앞에서 받은 것은 살린다
                 out[-1] = replace(out[-1], missed=True, note=f'영어 이름 {len(ways)}개 가운데 {len(out)}개까지만 찾았다: {e.say}')
@@ -201,7 +201,7 @@ def fetch(ids: list[str], patient: bool) -> dict[str, dict | None]:
         have = {e['id']: e for x in _answers() for e in x['entries'] if e}
         return {i: have[i] for i in ids if i in have}
     try:
-        return _by_pob(lambda p: _fetch(lambda ten: p.fetch(ten, ''), ids, ('fetch_pob', 'fetch'), patient, True), ('fetch_pob', 'fetch'), patient)[0]
+        return _by_pob(lambda p: _fetch(lambda ten: p.fetch(ten, ''), ids, ('fetch_pob',), patient, True), ('fetch_pob',), patient)[0]
     except ToolError as e:
         if not _to_kakao(e):
             raise

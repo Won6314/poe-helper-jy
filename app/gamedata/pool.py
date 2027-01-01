@@ -68,7 +68,13 @@ def tier(mod_id, sets):
 def span(mod_id, stat):
     """그 행에서 그 스탯의 (최소, 최대). 절댓값, 줄 안의 수의 평균"""
     r, sp = row(mod_id), pools().get('spans', {}).get(mod_id)
-    return tuple(sorted(abs(x) for x in (sp[r[4].index(stat)] if sp and stat in r[4] else r[5])))
+    return bounds(stat, sp[r[4].index(stat)] if sp and stat in r[4] else r[5])
+
+
+def bounds(stat, x):
+    """표에 적힌 범위 -> (최소, 최대)의 절댓값. 세는 옵션의 하나짜리 등급은 PoB의 글("an additional")에 수가 없어 표에 0으로 적혀 있다"""
+    lo, hi = sorted(map(abs, x))
+    return (1.0, 1.0) if not hi and any(option.counted(f'{k}.{stat}') for k in option.KINDS) else (lo, hi)
 
 
 def _off(mod_id, stat, v):

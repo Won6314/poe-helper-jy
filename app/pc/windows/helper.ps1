@@ -2040,6 +2040,7 @@ $t1.Add_Tick({
   try { Ocr-PinTick } catch { $G.lastError = 'ocr-tick: ' + $_.Exception.Message }
   if ($G.mw) { try { MW-FileTick } catch { $G.lastError = 'mw-file: ' + $_.Exception.Message } }
   if ($G.mw) { try { MW-WealthTick } catch { $G.lastError = 'mw-wealth: ' + $_.Exception.Message } }
+  if ($G.mw) { try { MW-SearchTick } catch { $G.lastError = 'mw-search: ' + $_.Exception.Message } }
 })
 $t2 = New-Object System.Windows.Threading.DispatcherTimer
 $t2.Interval = [TimeSpan]::FromMilliseconds(200)

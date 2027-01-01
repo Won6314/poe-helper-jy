@@ -68,8 +68,8 @@ def with_craft(v: Verdict) -> Verdict:
 
 
 def _node_names(b: PriceEstimate) -> str:
-    """할당 노드로 찾은 값이면 그 노드들. 뒤틀린 목걸이와 고유 주얼이 그렇다"""
-    need = b.search.query.need if b.search and b.search.query else ()
+    """할당 노드로 찾은 값이면 그 노드들. 뒤틀린 목걸이와 고유 주얼이 그렇다. 거래소가 답하지 않은 검색(expect가 None)은 값을 본 것이 아니다"""
+    need = b.search.query.need if b.search and b.search.expect is not None else ()
     return " + ".join(n.label.removeprefix("할당 ") for n in need) if need and all(NODE in n.stat for n in need) else ""
 
 

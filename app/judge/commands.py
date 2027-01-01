@@ -85,8 +85,8 @@ def text(v: Verdict) -> str:
         out += [f"- {n}" for n in v.wear.notes]
     if "craft_worn" in v.missing:
         out.append(f"내가 낄 제작 못 잼: {v.missing['craft_worn']}")
-    if v.price and v.price.best.search:
-        out.append(f"매물: {v.price.best.search.url}")
+    if v.price and (found := next((e.search for e in (v.price.best, *v.price.tried) if e.search), None)):
+        out.append(f"{'매물' if found.expect is not None else found.label}: {found.url}")
     out += [_card_line(c) for c in v.card]
     return "\n".join(out)
 

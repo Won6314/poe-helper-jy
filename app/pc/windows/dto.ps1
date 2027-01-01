@@ -15,6 +15,8 @@ $Dto.RuneReward = [ordered]@{ 'text' = 'str'; 'qty' = '[int]'; 'each_ex' = 'floa
 $Dto.RequestDone = [ordered]@{ 'ok' = 'bool'; 'msg' = 'str'; 'at' = 'str' }
 $Dto.WealthView = [ordered]@{ 'v' = 'int'; 'id' = 'str'; 'ts' = 'str'; 'tiles' = '[Tile]'; 'tabs' = '[str]'; 'rows' = '[WealthRow]'; 'days' = '[str]' }
 $Dto.WealthRow = [ordered]@{ 'name' = 'str'; 'n' = 'str'; 'value' = 'str' }
+$Dto.StashSearches = [ordered]@{ 'v' = 'int'; 'id' = 'str'; 'ts' = 'str'; 'rows' = '[StashSearch]' }
+$Dto.StashSearch = [ordered]@{ 'name' = 'str'; 'text' = 'str' }
 $Dto.ContentFile = [ordered]@{ 'v' = 'int'; 'run' = 'str|null'; 'ack' = 'str|null'; 'panel' = 'Panel|null' }
 $Dto.Panel = [ordered]@{ 'title' = 'str'; 'lines' = '[PanelLine]'; 'progress' = 'float|null'; 'busy' = 'bool'; 'buttons' = '[PanelButton]'; 'choices' = '[PanelChoice]'; 'marks' = '[PanelMark]'; 'anchors' = '[PanelAnchor]'; 'pick' = 'PanelPick|null' }
 $Dto.PanelLine = [ordered]@{ 'text' = 'str'; 'tone' = 'good,bad,dim,strong|null' }

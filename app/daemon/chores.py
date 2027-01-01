@@ -12,6 +12,7 @@ from app.contracts import CharacterFile, CharacterSummary, GameEvent
 
 from .judging import say
 from .lines import Line
+from .searches import stash_searches
 
 NODE_QUIET_SEC = 20          # 마지막 노드에서 이만큼 잠잠하면 받는다
 REFRESH_GAP_SEC = 60         # character.refresh가 앞의 것을 그대로 주는 동안
@@ -47,6 +48,7 @@ class Chores:
         self.refit: list[str] = []
         self.clock = [
             Every("시세", 600, "always", self._prices),                 # ninja가 6시간이 지났을 때만 새로 받는다. 손으로 받은 것도 여기서 안다
+            Every("창고 검색식", 600, "always", lambda: self.show(stash_searches())),      # 앞과 같으면 pc가 안 보낸다
             Every("지우기", 86400, "always", self._clean),
             Every("다시 잴 부위", 600, "connected", self._due),
             Every("캐릭터 보기", 60, "game", self._look),               # 명령으로 받은 캐릭터와 바꾼 순서표
