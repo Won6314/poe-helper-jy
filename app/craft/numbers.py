@@ -32,6 +32,8 @@ class Line:
     weights: list           # 뽑는 통마다의 비중
     members: list = field(default_factory=list)       # 합친 묶음이면 묶음마다의 비중
     levels: list = field(default_factory=list)        # 표의 요구 레벨마다 이 줄이 그 레벨일 몫. 가장 낮은 줄을 지우는 제작이 있을 때만
+    same: int = 0           # 0이 아니면, 그 줄(표의 자리 + 1)의 요구 레벨을 더 잘게 아는 것이다. 분열되거나 held인 줄이 다 없어지면 그 줄로 되돌아간다
+    held: int = 0           # 가진 아이템에 처음부터 붙어 있는 줄인가. 새로 붙지 않는다
 
 
 @dataclass(frozen=True)
@@ -101,7 +103,7 @@ class Table:
         for x in self.lines:
             assert len(x.weights) == width and all(math.isfinite(w) and w >= 0 for w in x.weights) and len(x.members) in (0, x.copies)
             assert x.side == 2 or len(x.levels) == levels and (not levels or abs(sum(x.levels) - 1) < 1e-9)
-            out.append(_row(x.side, x.group, x.copies, x.marks, int(bool(x.members)), *x.weights, *(x.levels or [0] * levels)))
+            out.append(_row(x.side, x.group, x.copies, x.marks, x.same, x.held, int(bool(x.members)), *x.weights, *(x.levels or [0] * levels)))
             out += [_row(*w) for w in x.members]
         for a in self.actions:
             assert math.isfinite(a.cost) and a.cost > 0 and a.steps
@@ -163,7 +165,7 @@ def library():
     for name, back, *given in (
             ('solve', S, S, S, I), ('mirror_check', L, S), ('raise_open', P, S, S, D, I, L, I), ('raise_close', None, P), ('raise_size', L, P), ('raise_expanded', I, P), ('raise_guessed', I, P),
             ('raise_keys', None, P, P), ('raise_solve', L, P, P, D), ('raise_values', None, P, I, P, P), ('raise_first', L, P, I, P, P, P, L),
-            ('walk_open', P, S, S, P, L, I, L, I), ('walk_close', None, P), ('walk_size', None, P, P), ('walk_read', None, P, P, P, P, P, P),
+            ('walk_open', P, S, S, P, P, I, I, L, I), ('walk_close', None, P), ('walk_size', None, P, P), ('walk_read', None, P, P, P, P, P, P), ('exact_open', P, S, P, P, P, I, D, I), ('exact_close', None, P), ('exact_size', L, P), ('exact_read', None, P, P),
             ('raise_flow', L, P, I, I, P, P, P, L), ('raise_outcomes', L, P, I, I, I, P, P, L), ('set_threads', None, I)):
         f = getattr(lib, name)
         f.restype, f.argtypes = back, given
@@ -187,10 +189,16 @@ class Walked:
     done: np.ndarray        # 한 번마다 완성했나
 
 
-def walk(table, root, rows, goal, most=200000, runs=20000) -> Walked:
-    """rows = 그 목표의 푼 줄(번호 차례). 지나갈 상태가 most를 넘으면 ValueError"""
-    lib, rows, size = library(), np.ascontiguousarray(rows), np.empty(2, np.int64)
-    h = lib.walk_open(table.data(), str(root).encode(), rows.ctypes.data, len(rows), goal, most, runs)
+def _given(tables):
+    """푼 줄들을 넘기는 꼴 (붙들고 있을 것, 자리들, 수들)"""
+    rows = [np.ascontiguousarray(t) for t in tables]
+    return rows, (ctypes.c_void_p * len(rows))(*(t.ctypes.data for t in rows)), (ctypes.c_longlong * len(rows))(*map(len, rows))
+
+
+def walk(table, root, tables, goal, most=200000, runs=20000) -> Walked:
+    """tables = 그 목표의 푼 줄(번호 차례)들. 앞의 것부터 찾는다. 지나갈 상태가 most를 넘으면 ValueError"""
+    lib, (_rows, at, n), size = library(), _given(tables), np.empty(2, np.int64)
+    h = lib.walk_open(table.data(), str(root).encode(), at, n, len(tables), goal, most, runs)
     if not h:
         raise ValueError('따라가 볼 상태가 너무 많다')
     try:
@@ -201,6 +209,22 @@ def walk(table, root, rows, goal, most=200000, runs=20000) -> Walked:
     finally:
         lib.walk_close(h)
     return Walked([int(lo) | int(hi) << 64 for lo, hi in raw], actions, edges, spent, done)
+
+
+def exact(table, tables, roots, seldom, most=20000) -> np.ndarray:
+    """가진 아이템(roots)마다 가장 나은 길. tables = 줄의 요구 레벨을 잘게 나누지 않고(Line.same) 푼 답, 목표마다 하나(번호 차례).
+    -> 처음의 줄(Line.held)이 남은 채로 지나는 상태들의 푼 줄. 값이 0이면 버리는 것이다. 처음의 줄이 다 없어진 뒤와,
+    한 번 만들 때 seldom번도 안 지나는 곳은 tables의 답이 그대로 이어진다"""
+    lib, (_rows, at, n) = library(), _given(tables)
+    h = lib.exact_open(table.data(), at, n, b''.join(k.to_bytes(16, 'little') for k in roots), len(roots), seldom, most)
+    if not h:
+        raise RuntimeError('풀이가 멈췄다(까닭은 표준 오류에)')
+    try:
+        out = np.empty(lib.exact_size(h), tables[0].dtype)
+        lib.exact_read(h, out.ctypes.data)
+    finally:
+        lib.exact_close(h)
+    return out
 
 
 class Raiser:

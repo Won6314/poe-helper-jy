@@ -4,7 +4,8 @@
 2. 남는 돈: 저장된 복사 글마다 첫 제작의 남는 돈이 옛 식(craftcard._scaled)과 같고, 아무것도 안 하면 0이다.
 3. 같은 물음이면 기다린 시간과 상관없이, 새로 풀어도 답이 글자까지 같다.
 4. 예상을 거래소에서 확인하는 차례: 남으면 멈추고, 안 맞으면 다음 것, 둘까지.
-5. 장갑 목표: saved/gloves.json은 만들면 남는 매물 60개에 옛 revcraft가 같은 시세로 낸 답이다. 목표와 상관없는 옵션은 두 쪽 다 뭉쳐서 평균 비중으로 보는데 뭉치는 폭이 달라 값이 조금씩 다르다. 값이 같은 두 길이 있으면 확률은 크게 다를 수 있어 값으로 견준다. 이 매물들을 요약표로 거르고 골라도 살 만한 것이 1등부터 그대로인지도 본다.
+5. 절사의 징조: 아이템의 줄 가운데 실제 요구 레벨이 가장 낮은 것이 지워진다. 첫 단계도, 새 줄이 붙은 뒤도 그렇다.
+6. 장갑 목표: saved/gloves.json은 만들면 남는 매물 60개에 옛 revcraft가 같은 시세로 낸 답이다. 목표와 상관없는 옵션은 두 쪽 다 뭉쳐서 평균 비중으로 보는데 뭉치는 폭이 달라 값이 조금씩 다르다. 값이 같은 두 길이 있으면 확률은 크게 다를 수 있어 값으로 견준다. 이 매물들을 요약표로 거르고 골라도 살 만한 것이 1등부터 그대로인지도 본다.
 처음에는 장갑 표를 푸느라 오래 걸리고, 다음부터는 저장한 표를 쓴다. 표를 보려면 python -m app.craft.check"""
 import contextlib, json, math, os, shutil, sys, tempfile, time
 from dataclasses import replace
@@ -128,7 +129,7 @@ def walking(g, items):
             key, b, i, row = g.worth(item, column)
             if row is None or row['action'] < 0:
                 continue
-            w, n = numbers.walk(b.table, key, g.solved(i).column(column), column), n + 1
+            w, n = numbers.walk(b.table, key, g.solved(i).columns(column), column), n + 1
             for got, want in ((w.spent, row['cost']), (w.done, row['p'])):
                 if abs(got.mean() - want) > 5 * got.std() / len(got) ** 0.5 + 0.01 * want:
                     bad.append(f'{item.name} 만들어 본 평균 {got.mean():.4f}, 푼 답 {want:.4f}')
@@ -188,6 +189,62 @@ def quality():
     return n, bad + ([] if len(seen) >= 4 else ['품질로 채우는 줄이 너무 적다'])
 
 
+BOOTS = dict(name='절사 확인', slot='boots', bases=('타살리오의 각반',), ilvls=(82,), implicit='', prefix=('이속35', '방어구방어도증가80 방어구방어도160', '생명120'),
+             suffix=('원소적용36', '화카저13 냉카저13 번카저13', '화저40 냉저40 번저40'), worth_div=328, allow=(), ban=())
+WORN = (('IncreasedLife9', ('MovementVelocity6', 'LocalArmourAndStunThreshold6', 'IncreasedLife9', 'ColdResist8', 'ArmourAppliesToElementalDamage5', 'AbyssModArmourJewelleryAmanamuSuffixFireChaosResistance')),
+        ('ReducedFreezeDuration3', ('MovementVelocity6', 'LocalIncreasedPhysicalDamageReductionRatingPercent6', 'IncreasedLife9', 'FireResist7', 'ArmourAppliesToElementalDamage5', 'ReducedFreezeDuration3')),
+        ('IncreasedMana6', ('MovementVelocity6', 'LocalIncreasedPhysicalDamageReductionRatingPercent7', 'IncreasedMana6', 'ColdResist8', 'ArmourAppliesToElementalDamage5', 'AbyssModArmourJewelleryAmanamuSuffixFireChaosResistance')))     # 지워질 줄과 아이템의 줄. 마지막 것은 한 번에 완성될 수 있다
+
+
+def whittling():
+    """절사의 징조가 아이템의 실제 요구 레벨로 가장 낮은 줄을 지우나: 첫 단계와, 새 줄이 하나 붙은 다음 단계. 목표와 가진 아이템 올리기(held) 둘 다 본다. 표를 풀지는 않는다 -> 다른 것"""
+    bad, t, rules, options = [], ninja.prices(), gamedata.craft_rules(), gamedata.craft_options(BOOTS['bases'][0])
+    g = goals.Goal(base.dto.load(GearGoal, json.dumps(BOOTS)), t.ex, t.ex_per_div)
+    ends = g.groups[0][0].table.ends
+    g._solved[0] = goals.Solved(goals.ordered(np.array([(k & 2**64 - 1, k >> 64, c, -2, v[c], 1.0, 0.0, (0, 0), (0, 0)) for k, v in ends.items() for c in (0, 1)], goals.ROW)))      # 완성품만 아는 표. 처음의 줄이 남아 있는 동안에 완성하는 길만 값이 있다
+    by, items = {o.mod_id: o for o in options}, []
+
+    def outcomes(b, key, act):
+        run = numbers.Raiser(replace(b.table, actions=[act], ends={}, strict=(0,), root=0), key, 1e9, 1, 10**6, whole=True)
+        run.solve([0.0] * run.n)
+        return [(run.keys[i], p) for i, p in zip(*run.outcomes(0, 0, 0))]
+
+    def erased(b, key, act, mine):
+        """{아이템의 줄: 지워질 확률}"""
+        out = dict.fromkeys(mine.values(), 0.0)
+        for k, p in outcomes(b, key, replace(act, steps=act.steps[:1])):
+            for c in numbers.codes(key):
+                if c in mine and c not in numbers.codes(k):
+                    out[mine[c]] += p
+        return out
+    for lowest, mods in WORN:
+        line = lambda m: ItemLine(by[m].ko, None, tuple((s, hi) for s, _, hi in by[m].ranges), 'desecrated' if m.startswith('Abyss') else 'explicit', by[m].side, None, m, False)
+        item = Item('Rare', lowest, BOOTS['bases'][0], None, 'armour.boots', 82, None, 0, 0, (), False, False, True, tuple(map(line, mods)), {}, 1, {}, (), None)
+        key, b, *_ = g.worth(item, 1)
+        h = held.Held(item, options, rules, t.ex, value.guess, ask.budget_ex(), states=1)
+        items.append(item)
+        for what, b, key, code in (('목표', b, key, lambda x: b.decode(replace(item, lines=(x,)))), ('가진 아이템', h.book, h.run.keys[0], lambda x: h.book.own[item.lines.index(x)])):
+            mine = {code(x): x.mod_id for x in item.lines}
+            act = next(a for a, _, r, omens, _ in b.actions if r.id == 'perfect-chaos-orb' and [o.id for o in omens] == ['omen-of-whittling'] and not a.guess)
+            first = erased(b, key, act, mine)
+            if abs(first[lowest] - 1) > 1e-9:
+                bad.append(f'{what}: 절사의 징조로 {lowest}({by[lowest].level})가 아닌 줄이 지워진다: {({m: round(p, 2) for m, p in first.items() if p})}')
+            later = sorted(by[m].level for m in mods)[1]
+            for k, _ in outcomes(b, key, act):
+                wrong = {m: round(p, 2) for m, p in erased(b, k, act, mine).items() if p > 1e-9 and by[m].level > later}
+                if wrong:
+                    bad.append(f'{what}: 새 줄이 붙은 뒤 {later}보다 높은 줄이 지워진다: {wrong}')
+                    break
+    n, wrong = walking(g, items)
+    # 길만 남겨 둔 작은 표로 답해도 같다. 절사를 켤 길에 그 뒤에 붙은 줄이 있으면 실제 레벨을 모르므로 그 표로 답하지 않는다
+    head, _, rows = g.way(items[-1], '').partition(b'\n')
+    head, later = json.loads(head), replace(items[-1], lines=tuple(line('IncreasedMana8') if x.mod_id == 'IncreasedMana6' else x for x in items[-1].lines))
+    few = [goals.Goal(g.goal, t.ex, t.ex_per_div) for _ in range(2)]
+    if [x.follow(head['base'], head['level'], head['kept'], rows, item) for x, item in zip(few, (items[-1], later))] != [True, False] or few[0].path(items[-1], 1, '', 0.0) != g.path(items[-1], 1, '', 0.0):
+        bad.append('길만 남긴 표의 답이 다르다')
+    return bad + wrong + ([] if n else ['절사의 징조로 만들어 본 것이 없다'])
+
+
 def gloves():
     """-> ([(이름, 옛 확률, 새 확률, 옛 값, 새 값)], 만들어 본 수, 다른 것)"""
     with open(os.path.join(HERE, 'saved', 'gloves.json'), encoding='utf-8') as f:
@@ -225,6 +282,7 @@ def check() -> ToolStatus:
         n, bad = profits(items)
         bad += repeat(items)
         ends, wrong = quality()
+        bad += whittling()
     bad += proving()
     bad += wrong
     rows, walked, wrong = gloves()
@@ -234,7 +292,7 @@ def check() -> ToolStatus:
         bad.append(f'남는 돈을 견준 것이 {n}번뿐')
     if off[-1] > MOST_OFF or off[len(off) // 2] > USUAL_OFF:
         bad.append('장갑 답이 저장된 것과 다르다')
-    line = f'작은 문제 {said}. 글 {len(items)}개로 남는 돈 {n}번이 옛 식과 같다. 품질까지 본 목걸이 완성품 {ends}개가 목표를 넘는다. 만들어 본 {walked}번의 평균이 푼 답과 같다. 장갑 매물 {len(rows)}개의 값이 옛 답과 가운데 {off[len(off) // 2]:.2%}, 가장 크게 {off[-1]:.1%} 다르다'
+    line = f'작은 문제 {said}. 글 {len(items)}개로 남는 돈 {n}번이 옛 식과 같다. 품질까지 본 목걸이 완성품 {ends}개가 목표를 넘는다. 절사의 징조가 실제 요구 레벨이 가장 낮은 줄을 지운다. 만들어 본 {walked}번의 평균이 푼 답과 같다. 장갑 매물 {len(rows)}개의 값이 옛 답과 가운데 {off[len(off) // 2]:.2%}, 가장 크게 {off[-1]:.1%} 다르다'
     return ToolStatus('craft', not bad, line + ''.join(f' · {b}' for b in bad), None)
 
 
@@ -291,10 +349,16 @@ if __name__ == '__main__' and len(sys.argv) > 1:      # python3 -m app.craft.che
     if sys.argv[1] == '작은':
         small.by_hand()
         print(small.both_ways(), small.newer(), sep='\n')
+    elif sys.argv[1] == '절사':
+        with frozen():
+            print(whittling())
     elif sys.argv[1] == '거르기':                          # python3 -m app.craft.check 거르기 장갑. poe craft goal 장갑으로 푼 표와 지금 창고로 본다
-        goal = setting.get('내빌드').goals[sys.argv[2]]
+        goal = setting.get(sys.argv[sys.argv.index('--setting') + 1] if '--setting' in sys.argv else '내빌드').goals[sys.argv[2]]
         need = plan._prepared(goal)
-        print(sifted(g := plan._priced(goal, need), need['tables'], plan._stock(g.category)))
+        g = plan._priced(goal, need)
+        rows = plan._stock(g.category)
+        few = shopping.Shopping(g, need['tables'], 0.0, rows)
+        print(sifted(g, need['tables'], rows), walking(g, [x.listing.item for x in few.samples if x.likely][:40]))
     elif len(sys.argv) == 3 and sys.argv[2].endswith('.zst'):
         differ(*sys.argv[1:])
     else:

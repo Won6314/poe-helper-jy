@@ -8,7 +8,8 @@ from app.base.cmd import Cmd
 from app.contracts import SLOT_KO, CardLine, CraftAsk, CraftPlan, Item, OptionOdds, SlotCard
 
 from .ask import budget_ex, item_ask
-from .card import card, gain, mats, money, odds as odds_text, slot_card, tried
+from .card import gain, mats, money, odds as odds_text, options, slot_card, tried
+from .diagnose import diagnose
 from .odds import odds
 from . import plan as planning
 from .plan import find_query, note, solve, steps_text, worn
@@ -95,14 +96,17 @@ def _next(a):
 def _item_args(p):
     p.add_argument('source', help='-(복사한 글), 칸 이름(장갑), 매물 번호(1329.4)')
     p.add_argument('--fill', action='store_true', help='값 모델의 근거가 모자라면 매물을 검색해 채운다')
-    p.add_argument('--card', action='store_true', help='옵션 표와 함께 카드로. 칸이면 확정 강화가 든 게임 PC의 카드')
+    p.add_argument('--card', action='store_true', help='진단만 바로 보인다: 줄마다의 옵션 레벨, 절사가 지울 줄, 지금 되는 제작. 칸이면 확정 강화까지')
     _limits(p, 20, 3)
 
 
 def _raise(a):
     item, slot = _item(a.source)
-    if a.card and slot:
-        return slot_card(slot, item)
+    if a.card and not slot:
+        return diagnose(item)
+    if a.card:
+        made = slot_card(slot, item)        # 앞의 옵션 표 자리에 진단을 넣고, 뒤의 확정 강화는 그대로 둔다
+        return replace(made, lines=(*diagnose(item, named=False), *made.lines[len(options(item)):]))
     ask = item_ask(item, _worth(item))
     plan = solve(replace(ask, budget_ex=ask.budget_ex if a.budget is None else _div(a.budget), min_chance=a.min_p), a.wait, fill=a.fill)
     if plan.state == '다 풂':
@@ -111,7 +115,7 @@ def _raise(a):
         except ToolError as e:      # 팔 때의 길은 그대로 보인다
             print(f'내가 낄 때는 못 쟀다: {e.say}', file=sys.stderr)
     plan = planning.prove(plan)
-    return list(card(item, plan)) if a.card else _shown(plan, a)
+    return _shown(plan, a)
 
 
 def _scan_args(p):

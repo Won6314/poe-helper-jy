@@ -249,13 +249,27 @@ long long raise_flow(void* h,int g,int id,int* node,double* p,double* spent,long
 long long raise_outcomes(void* h,int g,int from,int id,int* node,double* p,long long room) {
     return guard([&]{auto& x=*(Raise*)h;return put(x.outcomes(x.option(from,id),g),node,p,(double*)nullptr,room,[](auto& w){return pair{w,0.};});});
 }
-void* walk_open(const char* data,const char* root,const void* rows,long long n,int g,long long most,int runs) {
+// rows, n: one table after another, each in the order of its keys.
+void* walk_open(const char* data,const char* root,const void** rows,const long long* n,int tables,int g,long long most,int runs) {
     try{
         istringstream in(data),key(root);
         in.exceptions(ios::badbit|ios::failbit);
-        return new Walk(in,readKey(key),(const Walk::Row*)rows,n,g,most,runs);
+        vector<Rows> all;
+        for(int i=0;i<tables;i++)all.push_back({(const Row*)rows[i],n[i]});
+        return new Walk(in,readKey(key),all,g,most,runs);
     } catch(const exception& e){fprintf(stderr,"%s\n",e.what());return nullptr;}
 }
+// rows, n: the table of each goal. roots: the items asked for.
+void* exact_open(const char* data,const void** rows,const long long* n,const void* roots,int count,double seldom,int most) {
+    try{
+        istringstream in(data);
+        in.exceptions(ios::badbit|ios::failbit);
+        return new Exact(in,rows,n,roots,count,seldom,most);
+    } catch(const exception& e){fprintf(stderr,"%s\n",e.what());return nullptr;}
+}
+void exact_close(void* h){delete (Exact*)h;}
+long long exact_size(void* h){return ((Exact*)h)->found.size();}
+void exact_read(void* h,void* out){auto& x=((Exact*)h)->found;copy(x.begin(),x.end(),(Row*)out);}
 void walk_close(void* h){delete (Walk*)h;}
 void walk_size(void* h,long long* n){auto& x=*(Walk*)h;n[0]=x.action.size();n[1]=x.edges.size();}
 void walk_read(void* h,void* keys,int* action,long long* edges,double* spent,char* done) {

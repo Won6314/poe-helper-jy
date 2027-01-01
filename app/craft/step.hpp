@@ -57,6 +57,7 @@ int sizeOf(Key k) {int n=0;for(;k;k>>=16)n++;return n;}
 enum Rarity {Normal,Magic,Rare};                     // a rare item has no marker; the others have one, a line on side 2 whose group is the rarity
 struct Line {
     int side,group,n,marks;
+    int same,held;                                   // same: the row of the table that this row is a case of, or 0. held: it is on an item and never added
     vector<double> weight;
     vector<vector<double>> members;
     vector<double> level,above;                      // the chance of each required level, and of a higher one
@@ -130,7 +131,38 @@ struct Rules {
     vector<Line> lines;
     vector<Action> actions;
     vector<int> restore;
+    bool exact=false;                                // are there rows with an exact level
 
+    // The item with its exact levels forgotten: of every line, or only of the fractured ones.
+    Key common(Key k,bool every=true) const {
+        if(!exact)return k;
+        Key out=0;
+        for(;k;k>>=16) {
+            int x=first(k),same=lines[row(x)].same;
+            out=add(out,same&&(every||x&Locked)?8*same|mark(x):x);
+        }
+        return out;
+    }
+    // Levels matter no more once a line is fractured, and are followed no longer once all the held lines are gone.
+    Key settled(Key k) const {
+        if(!exact)return k;
+        bool held=false;
+        for(Key z=k;z;z>>=16)held|=lines[row(first(z))].held&&!(first(z)&Locked);
+        return common(k,!held);
+    }
+    // The lines of k that are not in what was kept of it. That may have been settled; a held line is then among the missing.
+    Key missing(Key k,Key kept) const {
+        for(;kept;kept>>=16) {
+            int x=first(kept),y=0;
+            for(Key z=k;z;z>>=16) {
+                int c=first(z);
+                if(c==x){y=c;break;}
+                if(first(common(c))==x&&!(y&&lines[row(c)].held))y=c;
+            }
+            k=drop(k,y);
+        }
+        return k;
+    }
     bool may(int g,int id) const {return !strict[g]||!actions[id].guess;}
     Shape shape(Key k) const {
         Shape a;
@@ -321,7 +353,8 @@ struct Rules {
         lines.resize(nl+1);
         for(int i=1;i<=nl;i++){
             auto& l=lines[i];int has;
-            in>>l.side>>l.group>>l.n>>l.marks>>has;
+            in>>l.side>>l.group>>l.n>>l.marks>>l.same>>l.held>>has;
+            exact|=l.same>0;
             if(l.group<0||l.group>=256)throw runtime_error("group");
             if(l.side==2)marker[l.group]=8*i;
             else for(int j=0;j<8;j++)if(l.admits(j)&&!(j&Locked))restore.push_back(8*i+j);
@@ -757,7 +790,8 @@ struct Module {
         } else for(auto t=e.terms;t;t=terms[t-1].next)visit(terms[t-1].source,terms[t-1].w);
     }
     Key keyOf(uint32_t source){return source&1?exprs[source/2-1].key:nodes.key(source/2-1);}
-    Trail trace(uint32_t source,int g){
+    Trail trace(uint32_t source,int g,unordered_map<uint32_t,Trail>* met=nullptr){
+        if(met)if(auto it=met->find(source);it!=met->end())return it->second;
         uint32_t i=source/2-1;
         if(!(source&1)){
             auto s=nodes.scores(i);
@@ -766,14 +800,14 @@ struct Module {
         calculate(i);
         Trail best;
         each(i,g,[&](uint32_t s,double){
-            auto t=trace(s,g);
+            auto t=trace(s,g,met);
             if(t.high<=best.high)return;
             best=t;
             if(exprs[i].choose){
-                best.cut=exprs[i].key;                // what is missing from the kept item was removed
-                for(Key k=keyOf(s);k;k>>=16)best.cut=drop(best.cut,first(k));
+                best.cut=r.missing(exprs[i].key,keyOf(s));    // was removed
             }
         });
+        if(met)(*met)[source]=best;
         return best;
     }
     // Freeze the selected policy into sparse linear rows. Iterating a fixed

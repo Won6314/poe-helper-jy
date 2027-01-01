@@ -1,4 +1,5 @@
 #pragma once
+#include <cstring>
 #include <functional>
 #include <queue>
 #include <random>
@@ -96,6 +97,7 @@ struct Raise {
     double share(uint32_t s) const {return !s?0:s&1?whole[s/2-1]:1;}
     uint32_t forward(int id,int index,Key k) {
         auto& a=r.actions[id];
+        k=r.settled(k);
         if(index==int(a.steps.size()))return 2*m.put(k)+2;
         auto& t=a.steps[index];
         uint32_t place=m.base[id]+4*index;
@@ -157,8 +159,14 @@ struct Raise {
             }
         } else for(auto t=e.terms;t;t=m.terms[t-1].next)spread(m.terms[t-1].source,e.choose?p:p*m.terms[t-1].w,reach);
     }
+    void allow(uint32_t n,uint32_t s) {
+        m.exprs[s/2-1].owner=n+1;
+        auto& l=m.links[n];
+        (l.options?m.exprs[l.lastOption-1].nextOption:l.options)=s/2;l.lastOption=s/2;
+    }
     void expand(Key root,double budget,int states,size_t cells) {
         m.put(root);
+        unordered_map<uint32_t,uint32_t> other;
         vector<double> best{1};
         priority_queue<tuple<double,int64_t,uint32_t>> open;
         int64_t turn=0;
@@ -175,10 +183,7 @@ struct Raise {
                 if(cost[id]>budget||!r.legal(r.actions[id],a))continue;
                 auto s=forward(id,0,k);
                 if(whole_problem?!share(s):share(s)<1-1e-9)continue;
-                auto& e=m.exprs[s/2-1];
-                e.owner=n+1;
-                auto& l=m.links[n];
-                (l.options?m.exprs[l.lastOption-1].nextOption:l.options)=s/2;l.lastOption=s/2;
+                allow(n,s);
                 best.resize(nodes.size());
                 spread(s,p,[&](uint32_t to,double q){
                     if(q>best[to]){best[to]=q;if(!m.links[to].expanded)open.push({q,--turn,to});}
@@ -189,13 +194,27 @@ struct Raise {
     void solve(const double* prices,double heavier) {
         sell.assign(prices,prices+nodes.size());
         for(size_t i=0;i<cost.size();i++)r.actions[i].cost=cost[i]*heavier;
+        vector<Answer> from;
+        for(double v:sell)from.insert(from.end(),r.goals,Answer{v,1,0,-2});
+        settle(from);
+    }
+    // The chosen actions of an item as rows of a linear problem.
+    void chosen(uint32_t n,Module::Linear& policy) {
+        auto s=nodes.scores(n);
+        for(int g=0;g<r.goals;g++)if(s[g].action>=0) {
+            for(auto [to,w]:outcomes(option(n,s[g].action),g))if(auto t=nodes.scores(to)+g;t->v>0)policy.edges.push_back({t,w});
+            policy.rows.push_back({&s[g],r.actions[s[g].action].cost,policy.edges.size()});
+        }
+    }
+    // from: what each item is worth, by goal, if nothing more is done to it.
+    void settle(const vector<Answer>& from) {
         nodes.answers.clear();
         fill(nodes.at.begin(),nodes.at.end(),0);
         double top=0;
         for(uint32_t n=0;n<nodes.size();n++) {
             auto s=nodes.open(n);
-            for(int g=0;g<r.goals;g++)s[g]=Answer{sell[n],1,0,-2};
-            top=max(top,sell[n]);
+            copy_n(&from[n*r.goals],r.goals,s);
+            for(int g=0;g<r.goals;g++)top=max(top,s[g].v);
         }
         for(uint32_t i=0;i<m.exprs.n;i++)m.exprs[i].dirty=true;
         m.queue.clear();
@@ -220,14 +239,14 @@ struct Raise {
             // chosen actions to the end instead.
             if(round%4==0&&!active.empty()) {
                 Module::Linear policy;
-                for(auto n:active)m.freeze(n,policy,false);
+                for(auto n:active)chosen(n,policy);
                 for(int pass=0;pass<1000&&policy.improve(false)>1e-11;pass++){}
                 for(auto n:active){m.invalidateList(m.links[n].parents);m.schedule(n);listed[n]=false;}
                 active.clear();
             }
         }
         Module::Linear policy;
-        for(uint32_t n=0;n<nodes.size();n++)m.freeze(n,policy,false);
+        for(uint32_t n=0;n<nodes.size();n++)chosen(n,policy);
         for(int pass=0;pass<5000&&policy.improve(true)>1e-11;pass++){}
         for(uint32_t i=0;i<m.exprs.n;i++)m.exprs[i].dirty=true;
     }
@@ -238,12 +257,19 @@ struct Raise {
     // Where an action leads, given what is taken from each choice.
     map<uint32_t,double> outcomes(uint32_t source,int g) {
         map<uint32_t,double> to;
-        function<void(uint32_t,double)> walk=[&](uint32_t s,double w){
-            if(!(s&1)){if(s)to[s/2-1]+=w;return;}
-            m.calculate(s/2-1);
-            m.each(s/2-1,g,[&](uint32_t t,double x){walk(t,w*x);});
+        map<pair<int,uint32_t>,double> open;         // in the order of the steps: many ways lead to the same item, and it is looked at once
+        auto meet=[&](uint32_t s,double w){
+            if(!s)return;
+            if(s&1)open[{m.stage[m.exprs[s/2-1].place],s}]+=w;
+            else to[s/2-1]+=w;
         };
-        walk(source,1);
+        meet(source,1);
+        while(!open.empty()) {
+            auto [at,w]=*open.begin();
+            open.erase(open.begin());
+            m.calculate(at.second/2-1);
+            m.each(at.second/2-1,g,[&](uint32_t t,double x){meet(t,w*x);});
+        }
         return to;
     }
     // From the first item: do `id`, then the best thing each time. Items sold at the end, with
@@ -295,11 +321,118 @@ struct Raise {
     }
 };
 
+#pragma pack(push,1)
+struct Row {Key key;int goal,action;double v,p,c;Key example,cut;};            // as written by solve
+#pragma pack(pop)
+struct Rows {                                        // in the order of their keys
+    const Row* at;
+    long long n;
+    const Row* find(Key k) const {
+        auto row=lower_bound(at,at+n,k,[](const Row& a,Key b){return a.key<b;});
+        return row!=at+n&&row->key==k?row:nullptr;
+    }
+};
+
+// The best way on from held items, whose lines have exact levels, over a table solved without them. An item that has lost
+// those lines, or fractured them, is worth what the table says (Rules::settled). Of the others only those the chosen actions
+// lead to often enough are looked at; the rest count as their common form in the table.
+struct Exact {
+    Raise x;
+    vector<Rows> table;                              // by goal
+    Index<vector<double>> ends;
+    vector<Answer> from;
+    vector<Row> found;
+    Exact(istream& in,const void** rows,const long long* counts,const void* roots,int n,double seldom,int most):x(in) {
+        auto& r=x.r;auto& m=x.m;auto& nodes=x.nodes;
+        x.whole_problem=true;
+        for(int g=0;g<r.goals;g++)table.push_back({(const Row*)rows[g],counts[g]});
+        int finished;in>>finished;
+        for(int i=0;i<finished;i++) {
+            auto& v=ends[readKey(in)];v.resize(r.goals);
+            for(auto& e:v)in>>e;
+        }
+        vector<uint32_t> start;
+        for(int i=0;i<n;i++) {
+            Key k;
+            memcpy(&k,(const char*)roots+i*sizeof k,sizeof k);
+            start.push_back(m.put(k));
+        }
+        for(auto i:start)expand(i);
+        vector<vector<uint32_t>> met(r.goals);
+        vector<uint32_t> next;
+        do {
+            guess();
+            x.settle(from);
+            next.clear();
+            for(int g=0;g<r.goals;g++) {
+                auto often=follow(start,g,met[g]);
+                for(size_t i=0;i<met[g].size();i++)if(often[i]>=seldom&&!m.links[met[g][i]].expanded)next.push_back(met[g][i]);
+            }
+            if(x.expanded+int(next.size())>most)next.clear();
+            for(auto i:next)expand(i);
+        } while(!next.empty());
+        for(int g=0;g<r.goals;g++) {
+            unordered_map<uint32_t,Trail> trails;
+            for(auto i:met[g])if(m.links[i].expanded) {
+                auto& s=nodes.scores(i)[g];
+                auto t=s.action>=0?m.trace(x.option(i,s.action),g,&trails):Trail{};
+                found.push_back({nodes.key(i),g,s.action,s.v,s.p,s.c,t.example,t.cut});
+            }
+            for(uint32_t i=0;i<nodes.size();i++)if(m.links[i].expanded&&nodes.scores(i)[g].v<=0)found.push_back({nodes.key(i),g,-1,0,0,0,0,0});
+        }
+    }
+    bool held(uint32_t i) const {return x.r.common(x.nodes.key(i))!=x.nodes.key(i);}
+    // The held items of worth that the chosen actions lead to, and how often each is come by on the way from a start.
+    vector<double> follow(const vector<uint32_t>& start,int g,vector<uint32_t>& met) {
+        struct Edge {uint32_t to;double w;};
+        vector<vector<Edge>> edges;
+        vector<double> often,on;
+        unordered_map<uint32_t,uint32_t> at;
+        met.clear();
+        auto place=[&](uint32_t i){
+            auto [it,fresh]=at.try_emplace(i,met.size());
+            if(fresh){met.push_back(i);often.push_back(0);on.push_back(0);}
+            return it->second;
+        };
+        auto worth=[&](uint32_t i){return held(i)&&x.nodes.scores(i)[g].v>0;};
+        for(auto i:start)if(worth(i))on[place(i)]=1;
+        for(size_t j=0;j<met.size();j++) {
+            edges.emplace_back();
+            auto i=met[j];
+            int a=x.nodes.scores(i)[g].action;
+            if(x.m.links[i].expanded&&a>=0)for(auto [to,w]:x.outcomes(x.option(i,a),g))if(worth(to))edges[j].push_back({place(to),w});
+        }
+        double left=1;
+        for(int round=0;left>1e-6&&round<10000;round++) {
+            left=0;
+            for(size_t j=0;j<met.size();j++)if(double p=on[j];p>0) {
+                on[j]=0;often[j]+=p;
+                for(auto& e:edges[j]){on[e.to]+=p*e.w;left+=p*e.w;}
+            }
+        }
+        return often;
+    }
+    void guess() {
+        for(uint32_t i=from.size()/x.r.goals;i<x.nodes.size();i++)for(int g=0;g<x.r.goals;g++) {
+            auto row=table[g].find(x.r.common(x.nodes.key(i)));
+            from.push_back(row?Answer{row->v,row->p,row->c,-2}:Answer{});
+        }
+    }
+    void expand(uint32_t i) {
+        if(x.m.links[i].expanded)return;
+        x.m.links[i].expanded=true;x.expanded++;
+        guess();
+        const Key k=x.nodes.key(i);
+        auto end=ends.find(x.r.common(k));
+        for(int g=0;g<x.r.goals;g++)from[i*x.r.goals+g]=end==ends.end()?Answer{}:Answer{end->second[g],1,0,-2};
+        auto a=x.r.shape(k);
+        for(int id=0;id<int(x.r.actions.size());id++)if(x.r.legal(x.r.actions[id],a))
+            if(auto s=x.forward(id,0,k);x.share(s))x.allow(i,s);
+    }
+};
+
 // Crafting for real, many times over: from one item, always the action the solved table chose.
 struct Walk {
-#pragma pack(push,1)
-    struct Row {Key key;int goal,action;double v,p,c;Key example,cut;};        // as written by solve
-#pragma pack(pop)
     struct Edge {uint32_t from;int64_t to;double w;long long count=0;};      // to -1: nothing of worth, given up
     Raise x;
     vector<int> action;
@@ -307,17 +440,24 @@ struct Walk {
     vector<size_t> first;
     vector<double> spent;
     vector<char> done;
-    Walk(istream& in,Key root,const Row* rows,long long n,int g,size_t most,int runs):x(in) {
-        auto& nodes=x.nodes;auto& m=x.m;
+    Walk(istream& in,Key root,const vector<Rows>& tables,int g,size_t most,int runs):x(in) {
+        auto& nodes=x.nodes;auto& m=x.m;auto& r=x.r;
         x.whole_problem=true;
         m.put(root);
+        unordered_map<uint32_t,uint32_t> other;
         vector<double> value;
         for(uint32_t i=0;i<nodes.size();i++) {
             if(nodes.size()>most)throw runtime_error("too many items to walk");
             Key k=nodes.key(i);
-            auto row=lower_bound(rows,rows+n,k,[](const Row& a,Key b){return a.key<b;});
-            bool known=row!=rows+n&&row->key==k;
-            action.push_back(known?row->action:-1);value.push_back(known?row->v:0);
+            const Row* row=nullptr;
+            for(auto& t:tables)if(!row)row=t.find(k);
+            if(Key c=r.common(k);!row&&c!=k) {                 // its exact levels were not looked at (Exact): goes on as its common form
+                for(auto& t:tables)if(!row)row=t.find(c);
+                action.push_back(-1);value.push_back(row?row->v:0);
+                other[i]=m.put(c);
+                continue;
+            }
+            action.push_back(row?row->action:-1);value.push_back(row?row->v:0);
             if(action[i]<0)continue;
             auto s=x.forward(action[i],0,k);
             m.exprs[s/2-1].owner=i+1;
@@ -328,7 +468,10 @@ struct Walk {
             first.push_back(edges.size());
             if(action[i]<0)continue;
             double left=1;
-            for(auto [to,w]:x.outcomes(x.option(i,action[i]),g))if(value[to]>0){edges.push_back({i,to,w});left-=w;}
+            for(auto [to,w]:x.outcomes(x.option(i,action[i]),g))if(value[to]>0) {
+                auto it=other.find(to);
+                edges.push_back({i,it==other.end()?to:it->second,w});left-=w;
+            }
             if(left>1e-12)edges.push_back({i,-1,left});
         }
         first.push_back(edges.size());

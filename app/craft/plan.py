@@ -256,7 +256,7 @@ def _followed(g, rules, item) -> tuple[goals.Goal, str] | None:
         head = json.loads(head)
         at = mark(head['ex'], head['ex_per_div'])
         g = known[at] = known.get(at) or _priced(g.goal, head)
-        if g.follow(head['base'], head['level'], rows, item):
+        if g.follow(head['base'], head['level'], head['kept'], rows, item):
             os.utime(path)
             return g, head['at']
     return None

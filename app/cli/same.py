@@ -6,6 +6,7 @@
 """
 import collections, concurrent.futures, glob, hashlib, itertools, json, os, shlex, shutil, subprocess, sys, tempfile
 
+from app import setting
 from app.base import ToolError, home, is_copy, now
 from app.contracts import ToolStatus
 
@@ -169,6 +170,8 @@ def stage(spec, top):
         why = f'지금 빌드에 시험 세팅의 {", ".join(lost)}이 없어'
     if os.path.exists(mine) and not lost:
         shutil.copy(mine, now_file)
+        own = setting.get('내빌드').tree      # 퀘스트로 받은 포인트는 캐릭터를 따라간다. 굳혀 둔 수로 세면 하나 더 받은 뒤부터 쓴 것이 더 많다고 나온다
+        _settings(os.path.join(top, 'settings'), lambda s: s['tree'].update(passive_points=own.passive_points, set_points=own.set_points))
     else:
         stand = next(c for c in spec['캐릭터'] if c['이름'] != NOW)
         with open(os.path.join(top, 'var', stand['파일']), encoding='utf-8') as f:

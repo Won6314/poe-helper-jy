@@ -2,8 +2,9 @@
 
 표의 값은 div다. 열이 둘이다: 0은 출처 있는 확률만 쓴 풀이, 1은 추정까지 쓴 풀이.
 """
-import hashlib, json, math, os, re, subprocess
+import bisect, copy, hashlib, json, math, os, re, subprocess
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from itertools import permutations, product
@@ -24,6 +25,7 @@ SIDE_KO = ('접두', '접미')
 FLOOR = 5e-4                # 완성품 값의 이만큼도 안 되는 상태는 버린다. 풀이가 반으로 준다
 TURNS, SELDOM, FAINT = 8, 0.15, 0.005      # 갈래 그림에 남길 고비의 수, 이보다 드물게 지나는 곳은 접고, 이보다 드문 갈래는 안 그린다
 QUALITY, CANDIDATES = 20, 8  # 기폭제로 올리는 품질, 보일 후보의 수
+RARELY = 1e-3               # 가진 아이템에서 한 번 만들 때 이만큼도 안 지나는 곳은 줄의 실제 요구 레벨을 따지지 않는다
 MAX_QUALITY, TOP_LINE = 'stat_2039822488', 20      # 최대 퀄리티 #% 줄. 균열의 에센스로 붙고 늘 20이다
 
 
@@ -235,6 +237,51 @@ class GoalBook(Book):
     def __init__(self, base_ko, cat, level, options, rules, prices, targets, goal, unit):
         super().__init__(base_ko, cat, level, options, rules, prices, targets, unit=unit, allow=goal.allow, ban=goal.ban, rarities=RARITIES)
         self.table = replace(self.table, ends=self._ends(goal.worth_div), floor=FLOOR * goal.worth_div)
+        self.kept, self.exactly = (), {}        # 가진 아이템의 줄들(levels_of)과 {(번호, 레벨): 그 레벨을 아는 줄의 번호}
+
+    def levels_of(self, item: Item) -> tuple:
+        """아이템의 줄들과 실제 요구 레벨 ((번호, 레벨, 옵션들), …). 절사의 징조를 안 쓰는 목표면 없다. 분열된 줄은 지워지지 않으니 뺀다"""
+        found = defaultdict(set)
+        for x in item.lines if self.levels else ():
+            if x.side and not MARKS[x.kind] & LOCK:
+                code = self.decode(replace(item, lines=(x,), rarity='Rare', quality=0)) & ~7
+                found[code, self.options[x.mod_id].level].add(x.mod_id)
+        return tuple((*at, tuple(sorted(mods))) for at, mods in sorted(found.items()))
+
+    def keep(self, kept: tuple) -> 'GoalBook':
+        """가진 아이템에서 앞으로 갈 때 쓸 책. 그 줄들(levels_of)을 실제 요구 레벨로 따로 두고, 새로 붙는 줄은 그 레벨들을 경계로 나눈다.
+        나머지 번호와 제작의 차례는 그대로라, 처음의 줄이 다 없어진 뒤는 푼 표에 이어진다(Exact)"""
+        b = copy.copy(self)
+        b.kept, b.exactly, b.lines, b.masks, b.tiers = kept, {}, [*self.lines], [*self.masks], [*self.tiers]
+        none, bounds, turns = [0.0] * len(self.recipes.columns), sorted({lv for _, lv, _ in kept}), defaultdict(list)
+        for code, level, mods in kept:
+            x = self.lines[code // 8 - 1]
+            own = b._line(replace(x, weights=none, members=[], levels=[float(v == level) for v in self.levels], same=code // 8, held=1), self.masks[code // 8 - 1], [self.options[m] for m in mods])
+            b.exactly[code, level] = own
+            turns[code].append(own)
+        for row, x in enumerate(self.lines, 1):
+            parts, hit = defaultdict(list), self.masks[row - 1]
+            for o in self.tiers[row - 1]:
+                parts[bisect.bisect(bounds, o.level)].append((o, self.sort.classes(o)[hit]))
+            if len(parts) < 2:
+                continue
+            b.lines[row - 1] = replace(x, weights=none, members=[])
+            for _, part in sorted(parts.items()):
+                each = {o.group: none for o in self.tiers[row - 1]}
+                for o, share in part:
+                    each[o.group] = [v + w for v, w in zip(each[o.group], self._weights(o, share))]
+                members = [*each.values()] + [none] * (x.copies - len(each))          # 그 등급이 없는 묶음도 한 무리에 든다
+                sub = b._line(replace(x, weights=[sum(ws) / len(members) for ws in zip(*members)], members=[] if all(m == members[0] for m in members) else members, levels=self._spread(part), same=row), hit, [o for o, _ in part])
+                for o, _ in part:
+                    b.exactly.setdefault((row * 8, o.level), sub)
+        change = lambda s: replace(s, changes=(*s.changes, *((own, to, w) for code, to, w in s.changes for own in turns[code]))) if s.changes else s
+        b.actions = [(replace(a, steps=tuple(map(change, a.steps))), *more) for a, *more in self.actions]
+        b.table = replace(self.table, lines=b.lines, actions=[a[0] for a in b.actions])
+        return b
+
+    def common(self, key, held=True):
+        """잘게 나누지 않은, 푼 표의 번호. held가 거짓이면 처음의 줄은 그대로 둔다"""
+        return pack(x.same * 8 | c & 7 if (x := self.lines[(c >> 3) - 1]).same and (held or not x.held) else c for c in codes(key))
 
     def _ends(self, worth):
         """목표를 다 채운 것들과 그 값. 품질을 발라야 채워지는 것은 기폭제 값을 뺀다"""
@@ -358,6 +405,7 @@ class GoalBook(Book):
             if hit not in self.lookup[x.mod_id]:
                 raise ValueError('수치가 그 등급의 범위 밖')
             code, flag = self.lookup[x.mod_id][hit], MARKS[x.kind]
+            code = code if flag & LOCK else self.exactly.get((code, o.level), code)
             line = self.lines[code // 8 - 1]
             if flag == LOCK and not line.marks >> LOCK & 1 and line.marks >> (LOCK | MADE) & 1:
                 flag |= MADE
@@ -374,7 +422,8 @@ class GoalBook(Book):
         most = {'Rare': 3, 'Magic': 1}.get(item.rarity, 0)
         if any(sum(x.side == s for x in own) > most for s in 'PS') or any(sum(bool(x & f) for x in xs) > 1 for f in (OFFER, MADE)):
             raise ValueError('줄 수가 넘침')
-        return pack(xs)
+        key = pack(xs)
+        return key if not self.kept or any(self.lines[(c >> 3) - 1].held for c in xs) else self.common(key)
 
     @lru_cache(None)
     def label(self, row):
@@ -454,6 +503,40 @@ class Solved:
         i = a + np.searchsorted(rows['lo'][a:b], lo)
         return rows[i] if i < b and rows['lo'][i] == lo else None
 
+    def columns(self, goal):
+        """만들어 보는 프로그램(numbers.walk)에 줄 것. 앞의 것부터 찾는다"""
+        return [self.column(goal)]
+
+    def at(self, goal, key):
+        """그 상태의 줄이 적힌 번호"""
+        return key
+
+    def ask(self, keys):
+        """답이 모두 들어 있다"""
+
+
+class Exact:
+    """가진 아이템에서 가는 길(GoalBook.keep의 번호)을 푼 표에 이은 것. 표에는 줄의 실제 요구 레벨이 없어, 처음의 줄이 남은 상태는 물은 것(ask)에서 가는 길만 따로 푼다"""
+
+    def __init__(self, book, base):
+        self._book, self._base, self._rows, self._asked = book, base, ({}, {}), set()
+
+    def ask(self, keys):
+        new = [k for k in dict.fromkeys(keys) if k not in self._asked and self._book.common(k) != k]
+        for r in numbers.exact(self._book.table, [self._base.column(g) for g in (0, 1)], new, RARELY) if new else ():
+            self._rows[r['goal']].setdefault(whole((r['lo'], r['hi'])), r)       # 먼저 푼 것이 그대로 남아 차례가 이어진다
+        self._asked.update(new)
+
+    def at(self, goal, key):
+        return key if key in self._rows[goal] else self._book.common(key)
+
+    def get(self, goal, key):
+        row = self._rows[goal].get(key)
+        return self._base.get(goal, self._book.common(key)) if row is None else row if row['value'] > 0 else None
+
+    def columns(self, goal):
+        return [ordered(np.array([*self._rows[goal].values()], ROW)), self._base.column(goal)]
+
 
 def whole(pair):
     return int(pair[0]) | int(pair[1]) << 64
@@ -475,7 +558,7 @@ class Goal:
         self.groups = list(groups.values())
         self.of = {(b.base, b.level): (i, b) for i, g in enumerate(self.groups) for b in g}
         self.paths = [self._file(data) for data in groups]
-        self._solved, self.part, self.implicit = {}, False, gamedata.needs(goal.implicit) if goal.implicit else ()
+        self._books, self._solved, self.part, self.implicit = {}, {}, None, gamedata.needs(goal.implicit) if goal.implicit else ()
 
     @staticmethod
     def _file(data):
@@ -499,27 +582,45 @@ class Goal:
 
     def way(self, item: Item, at: str) -> bytes | None:
         """이 아이템에서 푼 대로 만들 때 지나는 상태의 줄들과, 그 표를 푼 시세. 남는 길이 없거나 상태가 너무 많으면 None"""
-        i, b, key = self.place(item)
         rows = []
         for column in (0, 1):
-            if self.solved(i).get(column, key) is None:
+            key, b, i, row = self.worth(item, column)
+            if row is None:
                 continue
             try:
-                w = numbers.walk(b.table, key, self.solved(i).column(column), column)
+                w = numbers.walk(b.table, key, self.solved(i).columns(column), column)
             except ValueError:
                 continue
             rows += [r for r in (self.solved(i).get(column, k) for k in w.keys) if r is not None]
-        head = json.dumps({'at': at, 'ex': self.prices, 'ex_per_div': self.per_div, 'base': b.base, 'level': b.level})
+        head = json.dumps({'at': at, 'ex': self.prices, 'ex_per_div': self.per_div, 'base': b.base, 'level': b.level, 'kept': b.kept})
         return head.encode() + b'\n' + ordered(np.array(rows, ROW)).tobytes() if rows else None
 
-    def follow(self, base_ko, level, rows: bytes, item: Item) -> bool:
-        """그 작은 표에 이 아이템이 있으면 그것으로 답한다. 못 옮기는 아이템이면 ValueError(까닭)"""
-        i, _, key = self.place(item)
-        part = Solved(np.frombuffer(rows, ROW))
-        if self.of[base_ko, level][0] != i or all(part.get(c, key) is None for c in (0, 1)):
+    def follow(self, base_ko, level, kept, rows: bytes, item: Item) -> bool:
+        """그 작은 표에 이 아이템이 있으면 그것으로 답한다. kept = 그 표에서 실제 요구 레벨로 둔 줄들. 못 옮기는 아이템이면 ValueError(까닭)"""
+        i, b, _ = self.place(item)
+        raw, part = b.raw(item), Solved(np.frombuffer(rows, ROW))
+        if self.of[base_ko, level][0] != i:
             return False
-        self._solved[i], self.part = part, True
+        book = b.keep(tuple((code, lv, tuple(mods)) for code, lv, mods in kept)) if kept else b
+        key = book.decode(raw)
+        found = [c for c in (0, 1) if part.get(c, key) is not None]
+        if not found:
+            return False
+        known = {(code, lv) for code, lv, _ in book.kept}
+        new = {book.exactly.get((code, lv), code) for code, lv, _ in b.levels_of(raw) if (code, lv) not in known}         # 그 뒤에 붙어서, 표를 풀 때는 실제 레벨을 몰랐던 줄
+        if new and any(self._lowers(book, part, c, key, new) for c in found):
+            return False
+        self._solved[i], self.part = part, book
         return True
+
+    @staticmethod
+    def _lowers(b, part, column, key, rows) -> bool:
+        """이 줄들이 남아 있는 채로 요구 레벨이 가장 낮은 줄을 지우는 길인가"""
+        try:
+            w = numbers.walk(b.table, key, part.columns(column), column)
+        except ValueError:
+            return True
+        return any(a >= 0 and any(s.lowest for s in b.actions[a][0].steps) and any(c & ~7 in rows and not c & LOCK for c in codes(k)) for k, a in zip(w.keys, w.actions.tolist()))
 
     def place(self, item):
         """(자리, 책, 표의 번호)"""
@@ -542,9 +643,34 @@ class Goal:
         """읽어 둔 표를 메모리에서 내린다"""
         self._solved.pop(i, None)
 
+    def _spot(self, item: Item) -> tuple:
+        """(표의 번호, 책, 자리). 절사의 징조를 쓰는 목표면, 아이템의 줄이 저마다의 실제 요구 레벨인 책과 그 아이템만의 자리다"""
+        i, b, key = self.place(item)
+        if self.part:
+            return self.part.decode(b.raw(item)), self.part, i
+        if not (kept := b.levels_of(b.raw(item))):
+            return key, b, i
+        at = b.base, b.level, kept
+        if at not in self._books:
+            self._books[at] = b.keep(kept)
+        b = self._books[at]
+        key = b.decode(b.raw(item))
+        at = i, kept, key
+        if at not in self._solved:
+            self._solved[at] = Exact(b, self.solved(i))
+        return key, b, at
+
+    def look(self, items) -> None:
+        """여러 아이템의 길을 나란히 풀어 둔다. 하나에 0.1~1초 걸린다"""
+        spots = {at: key for key, _, at in map(self._spot, items)}
+        numbers.library()
+        with ThreadPoolExecutor(base.CPUS) as pool:
+            list(pool.map(lambda at: self.solved(at).ask([spots[at]]), spots))
+
     def worth(self, item: Item, column) -> tuple | None:
         """(표의 번호, 책, 자리, 푼 줄 | None). 줄이 None이면 이 아이템으로는 남지 않는다"""
-        i, b, key = self.place(item)
+        key, b, i = self._spot(item)
+        self.solved(i).ask([key])
         return key, b, i, self.solved(i).get(column, key)
 
     # ---- 길 ----
@@ -556,8 +682,9 @@ class Goal:
         found = [self.solved(i).get(column, k) for k in run.keys]
         run.solve([0.0 if f is None else float(f['value']) for f in found], 1e9)
         at, p = run.outcomes(0, 0, 0)
-        want = whole(row['example'])
-        return float(sum(q for j, q in zip(at, p) if run.keys[j] == want)), float(sum(q * float(found[j]['p']) for j, q in zip(at, p) if found[j] is not None))
+        same = lambda k: b.common(k, held=False)             # 새로 붙은 줄은 같은 줄이면 레벨이 달라도 같은 결과로 센다
+        want = same(whole(row['example']))
+        return float(sum(q for j, q in zip(at, p) if same(run.keys[j]) == want)), float(sum(q * float(found[j]['p']) for j, q in zip(at, p) if found[j] is not None))
 
     def steps(self, b, i, column, key, item: Item | None = None) -> tuple[CraftStep, ...]:
         """잘 풀렸을 때의 차례"""
@@ -565,15 +692,21 @@ class Goal:
         for x in b.raw(item).lines if item else ():
             if x.side:
                 names[b.decode(replace(item, lines=(x,), rarity='Rare', quality=0)) >> 3].append(x.text.replace('\n', ' / '))
-        say = lambda c: names[c >> 3].pop(0) if names[c >> 3] else b.name(c)
+
+        def say(c):
+            left = next((r for r in (c >> 3, b.common(c) >> 3, *(r for r in names if b.lines[r - 1].same == c >> 3)) if names.get(r)), None)
+            return names[left].pop(0) if left else b.name(c)
         out = []
         while (row := self.solved(i).get(column, key)) is not None and row['action'] >= 0:
+            key = self.solved(i).at(column, key)
             to = whole(row['example'])
             act, _, r, omens, mats = b.actions[int(row['action'])]
-            a, z = (Counter(c for c in codes(k) if c not in b.markers.values()) for k in (key, to))
+            rough = b.common if b.common(to) == to else int         # 처음의 줄이 다 없어지면 남은 줄이 표의 번호로 바뀐다
+            a, z = (Counter(c for c in codes(k) if c not in b.markers.values()) for k in (rough(key), to))
             gone, new = a - z, z - a
             cut = whole(row['cut'])
-            lose = list(codes(cut)) if cut else [c for c in gone.elements() if not any(c >> 3 == n >> 3 for n in new)]
+            turned = lambda c, n: n & LOCK and b.common(c) >> 3 == n >> 3          # 분열된 줄도 그렇다
+            lose = list(codes(cut)) if cut else [c for c in gone.elements() if not any(c >> 3 == n >> 3 or turned(c, n) for n in new)]
             out.append(CraftStep(materials=named(r, omens, mats), cost_ex=self.bill(mats),lose=tuple(map(say, lose)), gain=tuple(b.name(c) for c in new.elements()),
                                  chance=min(1.0, self._chance(b, i, column, key, row)[0]), assumed=bool(act.guess)))
             after = self.solved(i).get(column, to)
@@ -655,7 +788,7 @@ class Goal:
             return None
         done, before = min(1.0, float(row['p'])), self._spent(row) * self.per_div - self.saved(b, i, column, key, row, item)
         try:
-            w = numbers.walk(b.table, key, self.solved(i).column(column), column)
+            w = numbers.walk(b.table, key, self.solved(i).columns(column), column)
             more = self._moved(b, w, item)
         except ValueError:                      # 지나는 상태가 너무 많다. 잘 풀렸을 때의 차례에서 바뀐 비율로 본다
             w, more = None, self._shifted(b, i, column, key, before)
@@ -795,6 +928,8 @@ class Goal:
                 side, group = 'PS'.index(o.side), b.group[o.side, o.group]
                 if w and room[side] and act.steps[0].side in (-1, side) and used[group] < copies[group]:
                     pool[m] = w
+            stats = {s for kind in kinds for s in kind.when.get('stats', ())}
+            self.solved(i).ask([pack([*have, code]) for m in pool if any(s in stats for s, *_ in b.options[m].ranges) for code in b.lookup[m].values()])
             for kind in kinds:
                 same = {m: w for m, w in pool.items() if any(s in kind.when.get('stats', ()) for s, *_ in b.options[m].ranges)}
                 names, good = Counter(), []
@@ -820,10 +955,11 @@ class Goal:
             rest = list(have)
             rest.remove(lose)
             used, copies, best = Counter(b.lines[(c >> 3) - 1].group for c in rest), {x.group: x.copies for x in b.lines}, {}
-            for m in (m for s in rule.steps if s['do'] == 'add' for m in s['pool'] if m in b.options and m in b.lookup):
-                if used[group := b.group[b.options[m].side, b.options[m].group]] < copies[group]:
-                    for hit in self.targets.classes(b.options[m]):
-                        best.setdefault(self._after(i, pack([*rest, b.lookup[m][hit] | LOCK])), []).append(b.options[m].ko)
+            into = [(pack([*rest, b.lookup[m][hit] | LOCK]), b.options[m].ko) for s in rule.steps if s['do'] == 'add' for m in s['pool'] if m in b.options and m in b.lookup
+                    if used[group := b.group[b.options[m].side, b.options[m].group]] < copies[group] for hit in self.targets.classes(b.options[m])]
+            self.solved(i).ask([k for k, _ in into])
+            for k, ko in into:
+                best.setdefault(self._after(i, k), []).append(ko)
             if not best:
                 continue
             after, p, left = top = max(best)

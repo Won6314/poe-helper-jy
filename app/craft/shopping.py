@@ -241,13 +241,13 @@ class Shopping:
 
     def _weigh(self):
         """거르고 남은 매물을 푼 표에서 찾아 남는 돈을 센다. 남은 것이 없는 표는 읽지 않는다"""
+        self.goal.look([s.listing.item for s in self.samples if s.likely])
         for s in self.samples:
             if s.likely:
-                i, b = s.where
                 for c in (0, 1):
-                    row = self.goal.solved(i).get(c, s.key)
+                    key, b, i, row = self.goal.worth(s.listing.item, c)
                     if row is not None and row['p'] >= self.min_chance:
-                        s.gain[c] = self.goal.rough(b, i, c, s.key, row, s.listing.item, s.ex)
+                        s.gain[c] = self.goal.rough(b, i, c, key, row, s.listing.item, s.ex)
 
     def offers(self, used=()) -> tuple[list[tuple[Listing, CraftPath]], list[tuple[Listing, CraftPath]]]:
         """살 만한 매물과 길, 남는 돈이 큰 것부터: (출처 있는 확률로 남는 것, 추정을 써야 남거나 더 남는 것). 재료비와 값은 지금 시세로 다시 센 것이다"""
