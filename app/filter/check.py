@@ -8,6 +8,7 @@ from app.contracts import ToolStatus, UniquePrice, UniqueTable
 from app.filter import blocks, core
 
 BASE, OTHER = 'Aged Cuffs', 'Iron Ring'      # OTHER에는 유니크가 여럿이다
+GOOD = 'Siphoning Wand'                      # core.GOOD_ROLLS의 첫째가 나오는 베이스
 
 
 def _table(ex=1.0, at_base=BASE, drop=0, **row):
@@ -26,12 +27,13 @@ def _whys():
     for b, t, want, below in ((BASE, _table(), None, 50), (OTHER, _table(), None, 50), (BASE, _table(edge - 0.1), None, 50), (BASE, _table(edge), '여유가 모자람', 50), (BASE, _table(50), '비쌈', 50),
                               (OTHER, _table(at_base=OTHER, drop=1), '값을 모름', 50), (BASE, unknown, '비쌈', 50), (BASE, _table(listings=3), '매물이 적음', 50),
                               (BASE, _table(options=2), '옵션마다 값이 다름', 50), (BASE, _table(), '비쌈', 0), (BASE, _table(), '값을 모름', None),
-                              (BASE, _table(skills=('Level (11-19) Anchor Drop',)), '굴림이 값을 가름', 50), (BASE, _table(rolls=('+(2-3) to Level of all Melee Skills',)), '굴림이 값을 가름', 50),
-                              (BASE, _table(rolls=('(1-50)% less Life Regeneration Rate',)), '굴림이 값을 가름', 50), (BASE, _table(rolls=('(30-50)% increased Armour', 'Adds (1-5) to (66-90) Lightning Damage')), None, 50)):
+                              (BASE, _table(skills=('Level (11-19) Anchor Drop',), rolls=('+(2-3) to Level of all Melee Skills', '(1-50)% less Life Regeneration Rate')), None, 50)):
         got = core._look(b, [r for r in t.rows if r.base == b], below, (), {BASE, OTHER}, {}).why
         if got != want:
             bad.append(f'숨길지 잘못 정함: {b}, 기준 {below} → {got}, 바란 것 {want}')
-    return bad
+    good = core._look(GOOD, [dataclasses.replace(_table().rows[0], name=next(iter(core.GOOD_ROLLS)), base=GOOD)], 50, (), {GOOD}, {})
+    bad += [] if good.why == '굴림이 값을 가름' and good.swings else [f'굴림이 좋으면 비싼 것을 안 남김: {good.why}']
+    return bad + [f'게임에 있는 베이스인지 잘못 봄: {b}' for b, want in ((BASE, True), ('Marching Mace', True), ('Marching Mac', False), ('marching mace', False)) if core._real(b) != want]
 
 
 def _hiding(old, raw, version, strictness, stage):

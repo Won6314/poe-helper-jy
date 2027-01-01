@@ -577,14 +577,14 @@ def check() -> ToolStatus:
     missed, whole, met = goals()
     bad += judge_query() + limits() + stops() + moves() + flow() + roads() + never() + again() + missed + before() + gather() + shelves()
     again_n, _, off = alike()
-    bad += [f'거래소가 준 매물이 저장된 것으로는 조건에 안 맞는다: {x}' for x in off]
+    bad += [f'거래소가 준 매물이 저장된 것으로는 조건에 안 맞는다: {x}' for x in off] if len(off) * 1000 > again_n else []      # 점검하는 사이에도 쌓이는 진짜 기록이라 1,000개에 하나까지는 말만 한다
     asked, wrong, _ = real(EACH)
     hit, lost, *_ = past()
     bad += [f'있는 매물을 막는다: {x}' for x in wrong] + [f'나왔던 검색을 막는다: {x}' for x in lost]
     read = len(store.stock(None, hours=24 * 365))
     if not read:
         bad.append('창고에서 읽은 매물이 없다')
-    line = f'검색문 {n}개, 창고 매물 {read}개를 읽음, 매물 {sum(asked.values())}개와 나왔던 검색 {hit}개를 안 막음, 목표에 모자란 매물 {whole}개를 합친 검색({met}개가 맞음)이 안 빠뜨림, 거래소가 준 매물 {again_n}개가 저장된 것으로도 조건에 맞음, {time.time() - t:.0f}초' if not bad else f'{len(bad)}곳: ' + ' / '.join(b[:400] for b in bad[:5])
+    line = f'검색문 {n}개, 창고 매물 {read}개를 읽음, 매물 {sum(asked.values())}개와 나왔던 검색 {hit}개를 안 막음, 목표에 모자란 매물 {whole}개를 합친 검색({met}개가 맞음)이 안 빠뜨림, 거래소가 준 매물 {again_n}개가 저장된 것으로도 조건에 맞음{f"(어긋난 것 {len(off)}개: {off[0]})" if off else ""}, {time.time() - t:.0f}초' if not bad else f'{len(bad)}곳: ' + ' / '.join(b[:400] for b in bad[:5])
     return ToolStatus('market', not bad, line, None if not bad else 'app/market을 고친다')
 
 

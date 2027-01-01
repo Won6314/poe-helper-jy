@@ -46,7 +46,7 @@ def _hide_text(x, n=20):
            '남긴 까닭: ' + ', '.join(f'{w} {k}' for w, k in collections.Counter(r.why for r in x.rows if r.why).most_common()),
            f'숨길 것 가운데 비싼 것부터 {min(n, len(cheap))}개:', *('  ' + _row(r) for r in cheap[:n])]
     if rolls:
-        out += [f'싸지만 굴림이 좋으면 비쌀 수 있어 남긴 것 {len(rolls)}개:', *(f'  {_row(r)} ← ' + ' / '.join(dict.fromkeys(s for _, s in r.swings)) for r in rolls)]
+        out += [f'싸지만 좋은 굴림이 비싸다고 확인돼 남긴 것 {len(rolls)}개:', *(f'  {_row(r)} ← ' + ' / '.join(dict.fromkeys(s for _, s in r.swings)) for r in rolls)]
     if back:
         out += [f'지금 숨겼지만 다시 보일 것 {len(back)}개:', *(f'  [{r.why}] ' + _row(r) for r in back)]
     return '\n'.join(out)

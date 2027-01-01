@@ -32,7 +32,7 @@ def fields(item) -> dict[str, float]:
                 out[f'{kind}.{stat}'] = out.get(f'{kind}.{stat}', 0.0) + (1.0 if v is None else v)
     locks, prefix, suffix = pseudo()
     out[locks], out[query.CRAFTED] = count['fractured'], count['crafted']
-    out[prefix], out[suffix] = (max(0, room(item) - sum(x.side == s for x in own)) for s in 'PS')
+    out[prefix], out[suffix] = (max(0, room(item) - sum(x.side == s for x in own)) if item.identified else 0 for s in 'PS')      # 미확인은 옵션이 안 보일 뿐 빈 칸이 아니다
     return out
 
 
@@ -56,8 +56,8 @@ def _named(want, have) -> bool:
 
 
 def _defence(item, name):
-    """품질을 20%까지 바른 것으로 친 수치. 그 수치가 없는 장비는 0"""
-    return item.props.get(name, 0.0) * (100 + TOP_QUALITY) / (100 + min(item.quality or 0, TOP_QUALITY))
+    """품질을 20%까지 바른 것으로 친 수치. 그 수치가 없는 장비는 0. 화면의 수치는 반올림한 것이라 0.5까지 더 클 수 있다(01-01: 에너지 보호막 83인 장화가 하한 100에 나온다)"""
+    return (v + 0.5 if (v := item.props.get(name)) else 0.0) * (100 + TOP_QUALITY) / (100 + min(item.quality or 0, TOP_QUALITY))
 
 
 def matches(q: FindQuery, x: Listing, values: dict[str, float] | None = None) -> bool:

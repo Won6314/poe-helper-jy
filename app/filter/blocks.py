@@ -87,7 +87,7 @@ def _vocab(text):
 
 
 def bases(text):
-    """그 글에서 BaseType에 쓰는 이름들. 여기 없는 이름을 숨기려 하면 필터를 못 만든다"""
+    """그 글에서 BaseType에 쓰는 이름들"""
     return {w for kind, w in _vocab(text) if kind == 'BaseType'}
 
 
@@ -141,7 +141,7 @@ def _stage_line(rule, stage, plan):
 
 
 def render(raw: bytes, version: str, strictness: str, rule: PickupRule, stage: str, hidden, at: str, same_version: str = ""):
-    """-> (필터의 글, {등급: 켬|일부|끔}). 모르는 것이 하나라도 있으면 만들지 않는다. hidden은 영어 베이스들.
+    """-> (필터의 글, {등급: 켬|일부|끔}). 모르는 것이 하나라도 있으면 만들지 않는다. hidden은 영어 베이스들이고, 게임에 있는 이름인지는 숨길 것을 고를 때(core._list) 이미 봤다.
     same_version은 같은 판의 모든 단계의 글. 단계마다 쓰는 낱말이 달라(5단계 파일에는 BaseArmour가 없다) 아는 낱말은 여기서도 모은다."""
     if stage not in rule.off:
         raise ToolError('bad_input', f'모르는 단계: {stage}. 쓸 수 있는 것: {", ".join(sorted(rule.off))}')
@@ -149,7 +149,7 @@ def render(raw: bytes, version: str, strictness: str, rule: PickupRule, stage: s
     guard, bad = _guard(text)
     junk, odd = _junk(text)
     bad += odd
-    vocab, plan, body = _vocab(text) | _vocab(same_version), _plan(rule, stage), []
+    vocab, plan, body = _vocab(text) | _vocab(same_version) | {('BaseType', b) for b in hidden}, _plan(rule, stage), []
     for title, action, lines in _tier_blocks(rule, plan, junk, hidden):
         bad += [f'NeverSink에 없는 {kind}: {w}' for l in [action] + lines for kind, w in _words(l) if (kind, w) not in vocab]
         body += [f'# [{title}]', action] + ['\t' + l for l in lines] + ['']

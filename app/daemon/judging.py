@@ -40,7 +40,7 @@ def kept(found: HideList) -> str:
     why = {"비쌈": f"{name} {money(ex)} 때문에", "여유가 모자람": f"{name} {money(ex)}, 굴림이 좋으면 더 비싸서",
            "값을 모름": "카오스 시세를 몰라" if found.below_ex is None else f"{next((n for n, p in row.uniques if p is None), '')} 값을 몰라",
            "매물이 적음": f"{few[1]} 매물이 {few[0]}개뿐이라", "옵션마다 값이 다름": f"최고 {money(ex)}, 옵션마다 값이 달라",
-           "굴림이 값을 가름": f"최고 {money(ex)}, 굴림이 좋으면 비쌀 수 있어",
+           "굴림이 값을 가름": f"최고 {money(ex)}, 좋은 굴림이 비싸",
            "되살림": f"최고 {money(ex)}, 되살린 베이스라", "필터가 모르는 베이스": f"최고 {money(ex)}, 필터가 모르는 베이스라"}[row.why]
     return f"{row.base}: 닌자 기준 {why} 남김"
 

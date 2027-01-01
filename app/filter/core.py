@@ -11,13 +11,13 @@ NAME = 'poe2-helper-ns.filter'      # 게임 PC에는 이 이름만 쓴다. 다�
 WAIT_S = 10                         # 다른 프로세스가 만들고 까는 동안 기다리는 시간
 FETCH = 'poe filter fetch <판>'
 # 닌자의 값은 이름마다 하나라 굴림이 좋은 것은 더 비싸다. 2027-01-01 창고에서 1 ex부터 기준(5 카오스)까지이고 손 안 댄 매물이 다섯 이상인 유니크 84개의
-# 가장 비싼 호가는 닌자 값의 3배 안이 75개, 6배 안이 79개다. 넘는 다섯은 배수로 못 막는다. 그래서 값을 가르는 굴림이 있으면 배수와 상관없이 남긴다(_swings)
+# 가장 비싼 호가는 닌자 값의 3배 안이 75개, 6배 안이 79개다. 넘는 다섯은 배수로 못 막는다
 ROOM = 6.0
 ENOUGH = 50                         # 매물이 이보다 적으면 닌자의 값을 믿지 않는다
-STEP = 5                            # 가장 큰 값이 이 이하인 정수 굴림은 한 칸이 크다(스킬 레벨 +2~3, 호신부 칸 1~2)
-WIDE = 5.0                          # 가장 좋은 굴림이 가장 나쁜 것의 이 배 이상이거나 부호가 바뀌면 넓은 굴림이다
-PAIR = re.compile(r'\([\d.]+-[\d.]+\) to \([\d.]+-[\d.]+\)')      # 피해 "(1-5) to (66-90)"는 두 수를 함께 본다
-SPAN = re.compile(r'\((-?[\d.]+)-(-?[\d.]+)\)')
+# 닌자 값은 싸지만 주울 만한 확률로 기준보다 비싼 것. 거래소에서 그 굴림의 호가를 보고 적는다. 범위가 있다는 것만으로는 적지 않는다(사용자 01-01).
+# 2027-01-01에 최고 굴림의 가장 싼 호가가 기준(91 ex)에 못 미쳐 뺀 것: 물결 분쇄기 근접 +3 3 ex, 참호목 소환수 +2 18 ex, 생명의 가지 주문 +3, 앗지리의 통치 +5, 아코의 대답 근접 +3, 충성의 법령 최대 카오스 저항 +5 1 ex.
+# 주는 스킬의 레벨은 보지 않는다: 20레벨이 비싼 것은 Perfect Flux로 올린 값이다
+GOOD_ROLLS = {"Adonia's Ego": '권능 충전 최대치 +1이면 12 카오스부터(타락 안 한 매물 692개, 2027-01-01)'}
 
 
 def _file():
@@ -177,34 +177,16 @@ def _ko(base_en, names):
     return base_en
 
 
-def _splits(lo, hi):
-    """이 굴림 하나로 값이 크게 갈릴 수 있나"""
-    a, b = sorted((abs(lo), abs(hi)))
-    whole = lo == int(lo) and hi == int(hi)
-    return a != b and (whole and b <= STEP or b >= WIDE * a) or lo * hi < 0
-
-
-def _swings(name, row):
-    """그 유니크에서 굴림으로 값이 갈릴 수 있는 옵션과 스킬의 글. 넉넉하게 본다: 비싼 것을 하나 놓치는 손해가 더 크다.
-    주는 스킬은 20레벨이면 값이 뛴다(물결 분쇄기의 닻 낙하: 17~18레벨 2 ex, 20레벨 8,000 ex부터). 닌자의 범위는 20을 안 보이므로 레벨이 있는 스킬은 모두 든다."""
-    out = list(row.skills)
-    for text in row.rolls:
-        spans = [(float(a), float(b)) for a, b in SPAN.findall(text)]
-        if m := PAIR.search(text):
-            a, b, c, d = (float(x) for x in re.findall(r'[\d.]+', m[0].replace('-', ' ')))
-            spans = [(x, y) for x, y in spans if (x, y) not in ((a, b), (c, d))] + [((a + c) / 2, (b + d) / 2)]
-        if any(_splits(*s) for s in spans):
-            out.append(text)
-    if not out:                    # 닌자가 본 범위가 게임의 것보다 좁을 수 있다
-        try:
-            out += [f'게임 자료의 굴림 ({lo:g}-{hi:g})' for lo, hi in gamedata.unique_rolls(name).values() if _splits(lo, hi)]
-        except ToolError:
-            pass
-    return out
+def _real(base_en):
+    """게임 자료에 글자까지 같은 이름의 베이스가 있나"""
+    try:
+        return gamedata.read_lines(base_en, []).base_en == base_en
+    except ToolError:
+        return False
 
 
 def _look(base_en, rows, below_ex, keep, known, ko):
-    """-> HideRow. rows = 닌자에 이 베이스로 나온 줄들, below_ex = 기준(모르면 None), known = NeverSink가 쓰는 베이스들, ko = 유니크의 영어 이름 → 한국어"""
+    """-> HideRow. rows = 닌자에 이 베이스로 나온 줄들, below_ex = 기준(모르면 None), known = 필터에 적어도 되는 베이스들, ko = 유니크의 영어 이름 → 한국어"""
     try:
         names = {u.en: u.ko for u in gamedata.uniques(base_en)}
     except ToolError:
@@ -214,7 +196,7 @@ def _look(base_en, rows, below_ex, keep, known, ko):
         names[n] = ko.get(n, n)
     got = sorted(((x, priced.get(n)) for n, x in names.items()), key=lambda x: -x[1].ex if x[1] else float('-inf'))
     prices = [p for _, p in got if p]
-    swings = tuple((x, s) for x, p in got if p for s in _swings(p.name, p))
+    swings = tuple((x, GOOD_ROLLS[p.name]) for x, p in got if p and p.name in GOOD_ROLLS)
     top = max((p.ex for p in prices), default=0)
     why = ('값을 모름' if below_ex is None else '비쌈' if top >= below_ex else
            '값을 모름' if len(prices) < len(got) or not got else
@@ -237,6 +219,8 @@ def _list(table, s, only=None):
         at[r.base].append(r)
     ko = {u.en: u.ko for u in gamedata.names('Unique')}      # gamedata.name은 이름이 같은 재료를 먼저 준다(Temporalis)
     known, below_ex = blocks.bases(_same_version(version)), below * table.chaos_ex if table.chaos_ex else None
+    # NeverSink가 빠뜨린 베이스(행진 철퇴)는 거래소에 매물이 있고 게임 자료에도 있으면 쓴다. 틀린 이름이 하나라도 있으면 게임이 필터를 안 읽는다
+    known |= {b for b in at if b not in known and _real(b)}
     # 룬벼림한 베이스는 땅에 떨어지지 않고, 필터는 ==로 견주므로 보통 베이스를 숨겨도 걸리지 않는다
     want = [only] if only else sorted({b for b in at if not re.match('Rune(mastered|forged) ', b)} | s.hidden.keys())
     return HideList(at=table.at, below_ex=below_ex, room=ROOM, on=rule.on, rows=tuple(_look(b, at[b], below_ex, rule.keep, known, ko) for b in want))
