@@ -5,7 +5,8 @@
 3. 같은 물음이면 기다린 시간과 상관없이, 새로 풀어도 답이 글자까지 같다.
 4. 예상을 거래소에서 확인하는 차례: 남으면 멈추고, 안 맞으면 다음 것, 둘까지.
 5. 절사의 징조: 아이템의 줄 가운데 실제 요구 레벨이 가장 낮은 것이 지워진다. 첫 단계도, 새 줄이 붙은 뒤도 그렇다.
-6. 장갑 목표: saved/gloves.json은 만들면 남는 매물 60개에 옛 revcraft가 같은 시세로 낸 답이다. 목표와 상관없는 옵션은 두 쪽 다 뭉쳐서 평균 비중으로 보는데 뭉치는 폭이 달라 값이 조금씩 다르다. 값이 같은 두 길이 있으면 확률은 크게 다를 수 있어 값으로 견준다. 이 매물들을 요약표로 거르고 골라도 살 만한 것이 1등부터 그대로인지도 본다.
+6. 유동체: 바꿀 단일 저항이 이미 있어도 이중 저항은 바뀌고, 단일 저항이 같은 것 두 줄이 되지는 않는다.
+7. 장갑 목표: saved/gloves.json은 만들면 남는 매물 60개에 옛 revcraft가 같은 시세로 낸 답이다. 목표와 상관없는 옵션은 두 쪽 다 뭉쳐서 평균 비중으로 보는데 뭉치는 폭이 달라 값이 조금씩 다르다. 값이 같은 두 길이 있으면 확률은 크게 다를 수 있어 값으로 견준다. 이 매물들을 요약표로 거르고 골라도 살 만한 것이 1등부터 그대로인지도 본다.
 처음에는 장갑 표를 푸느라 오래 걸리고, 다음부터는 저장한 표를 쓴다. 표를 보려면 python -m app.craft.check"""
 import contextlib, json, math, os, shutil, sys, tempfile, time
 from dataclasses import replace
@@ -196,6 +197,36 @@ WORN = (('IncreasedLife9', ('MovementVelocity6', 'LocalArmourAndStunThreshold6',
         ('IncreasedMana6', ('MovementVelocity6', 'LocalIncreasedPhysicalDamageReductionRatingPercent7', 'IncreasedMana6', 'ColdResist8', 'ArmourAppliesToElementalDamage5', 'AbyssModArmourJewelleryAmanamuSuffixFireChaosResistance')))     # 지워질 줄과 아이템의 줄. 마지막 것은 한 번에 완성될 수 있다
 
 
+def _worn(name, mods, by):
+    """등급의 가장 높은 수치로 지은 장화"""
+    line = lambda m: ItemLine(by[m].ko, None, tuple((s, hi) for s, _, hi in by[m].ranges), 'desecrated' if m.startswith('Abyss') else 'explicit', by[m].side, None, m, False)
+    return Item('Rare', name, BOOTS['bases'][0], None, 'armour.boots', 82, None, 0, 0, (), False, False, True, tuple(map(line, mods)), {}, 1, {}, (), None)
+
+
+def _outcomes(b, key, act):
+    """이 제작을 한 번 했을 때 [(상태, 확률)]. 못 하는 제작이면 빈 것"""
+    run = numbers.Raiser(replace(b.table, actions=[act], ends={}, strict=(0,), root=0), key, 1e9, 1, 10**6, whole=True)
+    run.solve([0.0] * run.n)
+    return [(run.keys[i], p) for i, p in zip(*run.outcomes(0, 0, 0))] if 0 in run.first(0) else []
+
+
+def fluxes():
+    """번개 유동체가 바꾸는 줄: 단일 번개 저항이 있어도 이중 저항은 바뀌고, 단일 번개 저항이 두 줄이 되지는 않는다. 표를 풀지는 않는다 -> 다른 것"""
+    bad, t, options = [], ninja.prices(), gamedata.craft_options(BOOTS['bases'][0])
+    by, goal = {o.mod_id: o for o in options}, {**BOOTS, 'suffix': ('원소적용36', '번카저13', '번저40'), 'allow': ('crackling-flux',)}
+    b = goals.Goal(base.dto.load(GearGoal, json.dumps(goal)), t.ex, t.ex_per_div).groups[0][0]
+    fire, cold, light = (f'{x}Resist8' for x in ('Fire', 'Cold', 'Lightning'))
+    both, turned = (f'AbyssModArmourJewellery{x}ChaosResistance' for x in ('KurgalSuffixCold', 'UlamanSuffixLightning'))
+    act = next(a for a, _, r, *_ in b.actions if r.id == 'crackling-flux')
+    key = lambda mods: b.decode(_worn('유동체 확인', mods, by))
+    for mods, want in (((light, both), {(light, turned): 1.0}), ((light, fire, both), {(light, fire, turned): 1.0}), ((light, fire), {}), ((light, turned), {}),
+                       ((cold, both), {(light, both): 0.5, (cold, turned): 0.5})):
+        got, want = dict(_outcomes(b, key(mods), act)), {key(k): p for k, p in want.items()}
+        if got.keys() != want.keys() or any(abs(got[k] - p) > 1e-9 for k, p in want.items()):
+            bad.append(f"번개 유동체가 잘못 바꾼다: {' + '.join(by[m].ko for m in mods)} → {len(got)}가지, 맞는 것은 {len(want)}가지")
+    return bad
+
+
 def whittling():
     """절사의 징조가 아이템의 실제 요구 레벨로 가장 낮은 줄을 지우나: 첫 단계와, 새 줄이 하나 붙은 다음 단계. 목표와 가진 아이템 올리기(held) 둘 다 본다. 표를 풀지는 않는다 -> 다른 것"""
     bad, t, rules, options = [], ninja.prices(), gamedata.craft_rules(), gamedata.craft_options(BOOTS['bases'][0])
@@ -204,22 +235,16 @@ def whittling():
     g._solved[0] = goals.Solved(goals.ordered(np.array([(k & 2**64 - 1, k >> 64, c, -2, v[c], 1.0, 0.0, (0, 0), (0, 0)) for k, v in ends.items() for c in (0, 1)], goals.ROW)))      # 완성품만 아는 표. 처음의 줄이 남아 있는 동안에 완성하는 길만 값이 있다
     by, items = {o.mod_id: o for o in options}, []
 
-    def outcomes(b, key, act):
-        run = numbers.Raiser(replace(b.table, actions=[act], ends={}, strict=(0,), root=0), key, 1e9, 1, 10**6, whole=True)
-        run.solve([0.0] * run.n)
-        return [(run.keys[i], p) for i, p in zip(*run.outcomes(0, 0, 0))]
-
     def erased(b, key, act, mine):
         """{아이템의 줄: 지워질 확률}"""
         out = dict.fromkeys(mine.values(), 0.0)
-        for k, p in outcomes(b, key, replace(act, steps=act.steps[:1])):
+        for k, p in _outcomes(b, key, replace(act, steps=act.steps[:1])):
             for c in numbers.codes(key):
                 if c in mine and c not in numbers.codes(k):
                     out[mine[c]] += p
         return out
     for lowest, mods in WORN:
-        line = lambda m: ItemLine(by[m].ko, None, tuple((s, hi) for s, _, hi in by[m].ranges), 'desecrated' if m.startswith('Abyss') else 'explicit', by[m].side, None, m, False)
-        item = Item('Rare', lowest, BOOTS['bases'][0], None, 'armour.boots', 82, None, 0, 0, (), False, False, True, tuple(map(line, mods)), {}, 1, {}, (), None)
+        item = _worn(lowest, mods, by)
         key, b, *_ = g.worth(item, 1)
         h = held.Held(item, options, rules, t.ex, value.guess, ask.budget_ex(), states=1)
         items.append(item)
@@ -230,7 +255,7 @@ def whittling():
             if abs(first[lowest] - 1) > 1e-9:
                 bad.append(f'{what}: 절사의 징조로 {lowest}({by[lowest].level})가 아닌 줄이 지워진다: {({m: round(p, 2) for m, p in first.items() if p})}')
             later = sorted(by[m].level for m in mods)[1]
-            for k, _ in outcomes(b, key, act):
+            for k, _ in _outcomes(b, key, act):
                 wrong = {m: round(p, 2) for m, p in erased(b, k, act, mine).items() if p > 1e-9 and by[m].level > later}
                 if wrong:
                     bad.append(f'{what}: 새 줄이 붙은 뒤 {later}보다 높은 줄이 지워진다: {wrong}')
@@ -238,7 +263,7 @@ def whittling():
     n, wrong = walking(g, items)
     # 길만 남겨 둔 작은 표로 답해도 같다. 절사를 켤 길에 그 뒤에 붙은 줄이 있으면 실제 레벨을 모르므로 그 표로 답하지 않는다
     head, _, rows = g.way(items[-1], '').partition(b'\n')
-    head, later = json.loads(head), replace(items[-1], lines=tuple(line('IncreasedMana8') if x.mod_id == 'IncreasedMana6' else x for x in items[-1].lines))
+    head, later = json.loads(head), _worn(items[-1].name, [{'IncreasedMana6': 'IncreasedMana8'}.get(m, m) for m in WORN[-1][1]], by)
     few = [goals.Goal(g.goal, t.ex, t.ex_per_div) for _ in range(2)]
     if [x.follow(head['base'], head['level'], head['kept'], rows, item) for x, item in zip(few, (items[-1], later))] != [True, False] or few[0].path(items[-1], 1, '', 0.0) != g.path(items[-1], 1, '', 0.0):
         bad.append('길만 남긴 표의 답이 다르다')
@@ -282,7 +307,7 @@ def check() -> ToolStatus:
         n, bad = profits(items)
         bad += repeat(items)
         ends, wrong = quality()
-        bad += whittling()
+        bad += whittling() + fluxes()
     bad += proving()
     bad += wrong
     rows, walked, wrong = gloves()
@@ -292,7 +317,7 @@ def check() -> ToolStatus:
         bad.append(f'남는 돈을 견준 것이 {n}번뿐')
     if off[-1] > MOST_OFF or off[len(off) // 2] > USUAL_OFF:
         bad.append('장갑 답이 저장된 것과 다르다')
-    line = f'작은 문제 {said}. 글 {len(items)}개로 남는 돈 {n}번이 옛 식과 같다. 품질까지 본 목걸이 완성품 {ends}개가 목표를 넘는다. 절사의 징조가 실제 요구 레벨이 가장 낮은 줄을 지운다. 만들어 본 {walked}번의 평균이 푼 답과 같다. 장갑 매물 {len(rows)}개의 값이 옛 답과 가운데 {off[len(off) // 2]:.2%}, 가장 크게 {off[-1]:.1%} 다르다'
+    line = f'작은 문제 {said}. 글 {len(items)}개로 남는 돈 {n}번이 옛 식과 같다. 품질까지 본 목걸이 완성품 {ends}개가 목표를 넘는다. 절사의 징조가 실제 요구 레벨이 가장 낮은 줄을 지운다. 유동체가 같은 저항 두 줄을 만들지 않고 이중 저항은 바꾼다. 만들어 본 {walked}번의 평균이 푼 답과 같다. 장갑 매물 {len(rows)}개의 값이 옛 답과 가운데 {off[len(off) // 2]:.2%}, 가장 크게 {off[-1]:.1%} 다르다'
     return ToolStatus('craft', not bad, line + ''.join(f' · {b}' for b in bad), None)
 
 
@@ -349,9 +374,9 @@ if __name__ == '__main__' and len(sys.argv) > 1:      # python3 -m app.craft.che
     if sys.argv[1] == '작은':
         small.by_hand()
         print(small.both_ways(), small.newer(), sep='\n')
-    elif sys.argv[1] == '절사':
+    elif sys.argv[1] in ('절사', '유동체'):
         with frozen():
-            print(whittling())
+            print((whittling if sys.argv[1] == '절사' else fluxes)())
     elif sys.argv[1] == '거르기':                          # python3 -m app.craft.check 거르기 장갑. poe craft goal 장갑으로 푼 표와 지금 창고로 본다
         goal = setting.get(sys.argv[sys.argv.index('--setting') + 1] if '--setting' in sys.argv else '내빌드').goals[sys.argv[2]]
         need = plan._prepared(goal)

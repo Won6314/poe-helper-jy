@@ -249,7 +249,6 @@ class Recipes:
                 self.split.update(a for a, _ in pairs)
                 for a, b in pairs:              # 바뀐 줄은 앞의 표시를 그대로 갖는다
                     self.turned[b] |= self.marked.get(a, 0)
-                blocked += [b for _, b in pairs if len(self.options[b].ranges) == 1]       # 바꿀 저항이 이미 있으면 못 쓴다
                 self.changes.append(pairs)
                 out.append(Step(CHANGE, side, n, changes=(len(self.changes) - 1,)))
             else:
