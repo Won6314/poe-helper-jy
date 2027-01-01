@@ -31,6 +31,8 @@ def _whys():
         got = core._look(b, [r for r in t.rows if r.base == b], below, (), {BASE, OTHER}, {}).why
         if got != want:
             bad.append(f'숨길지 잘못 정함: {b}, 기준 {below} → {got}, 바란 것 {want}')
+    cheap = core._look(BASE, [dataclasses.replace(_table(options=9).rows[0], name=next(iter(core.CHEAP_OPTIONS)))], 50, (), {BASE}, {})
+    bad += [] if cheap.why != '옵션마다 값이 다름' else ['옵션이 달라도 싸다고 확인한 것을 남김']
     good = core._look(GOOD, [dataclasses.replace(_table().rows[0], name=next(iter(core.GOOD_ROLLS)), base=GOOD)], 50, (), {GOOD}, {})
     bad += [] if good.why == '굴림이 값을 가름' and good.swings else [f'굴림이 좋으면 비싼 것을 안 남김: {good.why}']
     return bad + [f'게임에 있는 베이스인지 잘못 봄: {b}' for b, want in ((BASE, True), ('Marching Mace', True), ('Marching Mac', False), ('marching mace', False)) if core._real(b) != want]

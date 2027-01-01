@@ -18,6 +18,8 @@ ENOUGH = 50                         # 매물이 이보다 적으면 닌자의 �
 # 2027-01-01에 최고 굴림의 가장 싼 호가가 기준(91 ex)에 못 미쳐 뺀 것: 물결 분쇄기 근접 +3 3 ex, 참호목 소환수 +2 18 ex, 생명의 가지 주문 +3, 앗지리의 통치 +5, 아코의 대답 근접 +3, 충성의 법령 최대 카오스 저항 +5 1 ex.
 # 주는 스킬의 레벨은 보지 않는다: 20레벨이 비싼 것은 Perfect Flux로 올린 값이다
 GOOD_ROLLS = {"Adonia's Ego": '권능 충전 최대치 +1이면 12 카오스부터(타락 안 한 매물 692개, 2027-01-01)'}
+# 물건마다 다르게 붙는 옵션이 있는 유니크는 어느 옵션이냐로 값이 갈려 남긴다. 가장 좋은 옵션의 가장 싼 호가도 기준에 못 미친다고 거래소에서 확인한 것만 여기 적고 숨긴다(시장 담당의 확인, 사용자 승인)
+CHEAP_OPTIONS = {'Gatecrasher': '볼트 +3도 1 transmute', "Erian's Cobble": '희귀도 19%와 치명타 25% 이상도 1 ex쯤', 'Cursecarver': '절망 +4와 시전 속도 19% 이상도 1 ex', 'Eventide Petals': '4~7 ex', 'The Watcher in the Dark': '6~18 ex'}
 
 
 def _file():
@@ -201,7 +203,7 @@ def _look(base_en, rows, below_ex, keep, known, ko):
     why = ('값을 모름' if below_ex is None else '비쌈' if top >= below_ex else
            '값을 모름' if len(prices) < len(got) or not got else
            '매물이 적음' if min(p.listings for p in prices) < ENOUGH else
-           '옵션마다 값이 다름' if any(p.options > 1 for p in prices) else
+           '옵션마다 값이 다름' if any(p.options > 1 and p.name not in CHEAP_OPTIONS for p in prices) else
            '여유가 모자람' if top * ROOM >= below_ex else
            '굴림이 값을 가름' if swings else
            '되살림' if base_en in keep else
