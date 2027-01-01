@@ -8,8 +8,6 @@ from app.contracts import OverlayCard, StashCell, StashRead, ToolStatus, Wealth,
 
 from . import icons, screen
 
-CARD_SEC = 20
-
 
 def _ko(i):
     row = gamedata.name(i)
@@ -120,7 +118,7 @@ def card(w: Wealth, tab: str | None) -> OverlayCard:
         lines.append(f'{t.tab} 탭: 모름 {t.unknown}칸 · 시세 없음 {t.unpriced}종' + (f' · 가려져 앞서 읽은 값을 쓴 칸 {t.kept}개' if t.kept else ''))
     if len(w.days) > 1 and set(w.days[-1].tabs) == set(w.days[-2].tabs):
         lines.append(f'{w.days[-2].day[5:]}보다 {changed(*w.days[-2:])}')
-    return OverlayCard(slot='rare', title=None, lines=tuple(x[:90] for x in lines if x), tiles=(), ttl_sec=CARD_SEC)
+    return OverlayCard(slot='rare', title=None, lines=tuple(x[:90] for x in lines if x), tiles=(), ttl_sec=base.config().overlay_ttl.get('rare', 20))
 
 
 def clean() -> int:

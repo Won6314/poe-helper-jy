@@ -1,24 +1,29 @@
 """점수: 유저세팅의 TreeRule로 잰 값(Measurement)을 매긴다. 여기에 적힌 수는 하한을 못 어기게 하는 벌점의 크기뿐이다."""
 from __future__ import annotations
 
+import json
+import os
 import re
 from dataclasses import dataclass
 
 import numpy as np
 
+from app import base
 from app.base import ToolError
 
-FLOOR_W = 100.0      # 하한에 1% 모자랄 때마다
-PEN_ATTR = 100.0     # 능력치 요구에 1 모자랄 때마다
-PEN_RES = 100.0      # 저항이 하한보다 1%p 낮을 때마다
-RES_CAP = 75.0
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"), encoding="utf-8") as _f:
+    _SC = json.load(_f)["score"]
+
+FLOOR_W = _SC["floor_w"]
+PEN_ATTR = _SC["pen_attr"]
+PEN_RES = _SC["pen_res"]
+RES_CAP = float(base.files._blank()["build"]["res_cap"])
 ATTRS = ("str", "dex", "int")
 
 
 def slope(t):
-    """값이 1% 오를 때의 점수. t = log2(값/충분한 선). 선에 못 미치면 바로 급해지고, 넘으면 한동안 느슨하다가 0에 가까워진다(사용자 12-29):
-    선의 1/4 7.1, 절반 2, 0.7배 1.29, 선 1, 1.4배 0.97, 2배 0.79, 4배 0.16, 8배 0.002"""
-    return 2.0 ** np.where(t < 0, np.abs(t) ** 1.5, -t ** 3 / 3)
+    """값이 1% 오를 때의 점수. t = log2(값/충분한 선)."""
+    return 2.0 ** np.where(t < 0, np.abs(t) ** _SC["slope_neg_exp"], -(t ** _SC["slope_pos_exp"]) / _SC["slope_pos_div"])
 
 
 # 닫힌 식이 없어 slope를 ln(값)으로 쌓은 표를 한 번 만든다. 위에서부터 쌓아 선 근처의 작은 차이가 큰 수에 묻히지 않게 한다.

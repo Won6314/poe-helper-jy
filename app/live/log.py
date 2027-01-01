@@ -10,15 +10,20 @@
 """
 from __future__ import annotations
 
+import json
+import os
 import re
 from dataclasses import replace
 
 from app.contracts import GameEvent, LiveState
 
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"), encoding="utf-8") as _f:
+    _CFG = json.load(_f)
+
 HEAD = r"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d"
 REST = r" \d+ \S+ \[(\w+) Client (\d+)\] "
-DEATH = r": {char} 님이 사망했습니다"
-REVIVE = "Got Instance Details from login server"      # 죽은 뒤 같은 자리에서든 은신처에서든 부활하면 가장 먼저 나오는 줄
+DEATH = _CFG["death_template"]
+REVIVE = _CFG["revive_text"]
 
 LINE = re.compile(rf"^({HEAD}){REST}(.*)$")
 AREA = re.compile(r'^Generating level (\d+) area "([^"]+)"(?: with seed (\d+))?')
@@ -27,23 +32,12 @@ NOT_A_NAME = re.compile(r"^(\(null\)|\d+장)$")
 LEVEL = re.compile(r"^: (\S+)\([^)]*\) 님이 (\d+)레벨이 되었습니다")
 DIED = re.compile(r"^: (\S+) 님이 사망했습니다")
 NODE = re.compile(r"^Successfully (allocated|unallocated) passive skill id: ([^,]+), name: (.*)$")
-OTHER_TREE = re.compile(r"^(Atlas|Yellow|White|Red|Brequel)")       # 아틀라스와 기원의 나무. 캐릭터 트리에는 이렇게 시작하는 이름이 없다
+OTHER_TREE = re.compile("^(" + "|".join(re.escape(p) for p in _CFG["other_tree_prefixes"]) + ")")
 POINTS = re.compile(r"^: 패시브 스킬 포인트 (\d+)포인트를 획득했습니다")
 SET_POINTS = re.compile(r"^: 무기 세트 패시브 스킬 포인트를 (\d+) 획득했습니다")
-SYSTEM = {what: re.compile(rx) for what, rx in {
-    "identify": r"^: 아이템 (\d+)개 식별됨",
-    "trade_accept": r"^: 거래를 수락했습니다",
-    "trade_cancel": r"^: 거래를 취소했습니다",
-    "item_destroyed": r"^: 커서에 위치한 아이템이 파괴되었습니다",
-    "key": r"^: (.+ 열쇠) 획득함",
-    "revealed": r"^: (.+)의 입구가 드러났습니다",
-    "appeared": r"^: (.+)(?:이|가) 모습을 드러냈습니다",
-    "needs": r"^: (.+(?:이|가) 필요합니다)",
-    "locked": r"^: 잠겨있습니다",
-    "death_crystal": r"^: 죽음 수정 (\d+)개 남음",
-}.items()}
+SYSTEM = {what: re.compile(rx) for what, rx in _CFG["system_patterns"].items()}
 
-PREFILTER = r"Generating level|\[SCENE\] Set Source|allocated passive skill|\] : "      # 게임 PC가 이것으로 거른다. 위의 줄이 모두 걸려야 한다
+PREFILTER = _CFG["prefilter"]
 
 
 def death_pattern(char: str) -> str:

@@ -18,35 +18,31 @@ from app import base, gamedata, market, ninja
 from app.base import ToolError
 from app.contracts import FindQuery, Item, ModelInfo, PriceEstimate, TextTable
 
-V = 1
-HOURS = 48
-MIN_ROWS, MIN_SRCS = 40, 5      # 값 한도 없는 매물과 서로 다른 검색이 이보다 적으면 재지 않는다
-MIN_HAS = 8                     # 매물이 이만큼 있는 특성만 따로 둔다. 모자라면 '그 밖의 옵션 한 줄'
-MIN_PAIR = 15                   # 짝·꺾임을 넣어 볼 최소 매물 수
-MIN_RES = 30                    # 값대의 매물이 이보다 적으면 폭은 부위 전체의 것이고 enough는 거짓
-LIMIT_W = 0.3                   # 값 한도를 건 검색의 매물을 배울 때 세는 무게
-NEAR = 1.0                      # '비슷한 매물': 옵션 차이를 로그 배수로 더한 합이 이 안
-GOOD = 2.5                      # 값대의 절반이 드는 폭이 이 배수 안일 때만 enough
-EDGES = (1, 10)                 # 값대를 나누는 자리(div)
-SEEDS = range(7, 12)            # 검색을 다섯 조각으로 나누는 법 다섯 가지
-NEW, OLD_S, EVERY_S, KEEP_S = 30, 3 * 3600, 600, 12 * 3600      # 새 레어 30개나 3시간이면 다시 잰다. 10분에 한 번까지. 12시간 넘은 것은 price가 그 자리에서
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _FC = json.load(_f)['fit']
 
-ELE = {'stat_3372524247': 1, 'stat_4220027924': 1, 'stat_1671376347': 1, 'stat_2901986750': 3, 'stat_378817135': 1, 'stat_3393628375': 1, 'stat_3465022881': 1}
-CHAOS = {'stat_2923486259': 1, 'stat_378817135': 1, 'stat_3393628375': 1, 'stat_3465022881': 1}
-FLAT = ('stat_3032590688', 'stat_1573130764', 'stat_4067062424', 'stat_1754445556')
-ATTR = {'stat_4080418644': 1, 'stat_3261801346': 1, 'stat_328541901': 1, 'stat_1379411836': 3, 'stat_538848803': 2, 'stat_1535626285': 2, 'stat_2300185227': 2, 'stat_2897413282': 3}
-KO = {'ele': '원소 저항 합 100', 'chaos': '카오스 저항 30', 'flat1': '공격 추가 피해 첫 줄', 'flat2': '공격 추가 피해 둘째 줄', 'flat3': '공격 추가 피해 셋째 줄',
-      'attr': '능력치 합 40', 'corrupted': '타락', 'etc': '그 밖의 옵션 한 줄'}
-CATS = ('armour.gloves', 'armour.boots', 'armour.helmet', 'armour.chest', 'armour.shield', 'armour.buckler', 'armour.focus', 'armour.quiver',
-        'accessory.ring', 'accessory.amulet', 'accessory.belt', 'jewel',
-        'weapon.twomace', 'weapon.onemace', 'weapon.twosword', 'weapon.onesword', 'weapon.crossbow', 'weapon.bow', 'weapon.dagger', 'weapon.spear',
-        'weapon.warstaff', 'weapon.staff', 'weapon.wand', 'weapon.sceptre', 'weapon.talisman')
-_LV = '근접레벨3 투사체레벨3 공격레벨3 주문레벨3 소환수레벨3'
-_HIT = '무기물리증가100 무기물리25 무기공속15 치피25 주문피해80 시전속도15'
-PROBES = {      # 근거를 채울 때 차례로 하는 검색: (모두 있어야, (몇 개 이상, 이 가운데))
-    'armour': (('생명80 총원소60', None), ('생명100 총카저15', None), ('생명120', None), ('총원소100', None), ('생명100 총원소80', None)),
-    'accessory': (('생명60 총원소60', None), ('희귀도15', None), ('생명80 총원소80', None), ('생명80 총카저20', None), ('총원소100', None)),
-    'weapon': (('', (2, _HIT)), ('', (1, _LV)), ('', (1, '무기물리증가150 주문피해110')), ('', (3, _HIT)), ('', (1, _LV + ' ' + _HIT)))}
+V = _FC['v']
+HOURS = _FC['hours']
+MIN_ROWS, MIN_SRCS = _FC['min_rows'], _FC['min_srcs']
+MIN_HAS = _FC['min_has']
+MIN_PAIR = _FC['min_pair']
+MIN_RES = _FC['min_res']
+LIMIT_W = _FC['limit_w']
+NEAR = _FC['near']
+GOOD = _FC['good']
+EDGES = tuple(_FC['edges'])
+SEEDS = tuple(_FC['seeds'])
+NEW, OLD_S, EVERY_S, KEEP_S = _FC['new'], _FC['old_s'], _FC['every_s'], _FC['keep_s']
+
+ELE = dict(_FC['ele'])
+CHAOS = dict(_FC['chaos'])
+FLAT = tuple(_FC['flat'])
+ATTR = dict(_FC['attr'])
+SCALES = dict(_FC['scales'])
+KO = dict(_FC['ko'])
+with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'base', 'categories.json'), encoding='utf-8') as _cf:
+    CATS = tuple(json.load(_cf)['fit_categories'])
+PROBES = {k: tuple((a, tuple(b) if b else None) for a, b in rows) for k, rows in _FC['probes'].items()}
 _loaded = {}
 
 
@@ -91,7 +87,7 @@ def feats(item, top):
         v = 1.0 if v is None else v
         most, stepped = top.get(stat) or (0, False)
         x, group = v / (most or abs(v) or 1), False
-        for k, table, whole in (('ele', ELE, 100), ('chaos', CHAOS, 30), ('attr', ATTR, 40)):
+        for k, table, whole in (('ele', ELE, SCALES['ele']), ('chaos', CHAOS, SCALES['chaos']), ('attr', ATTR, SCALES['attr'])):
             if stat in table:
                 add(k, v * table[stat] / whole)
                 group = True

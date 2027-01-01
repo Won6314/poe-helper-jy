@@ -101,7 +101,7 @@ function CH.node(c)
   for _, x in ipairs(path) do if x.alloc then SP.allocMode = 0; bad("길에 다른 세트의 노드가 있다: " .. x.dn .. " " .. x.id) end end
   SP:AllocNode(n); SP.allocMode = 0; SP:BuildAllDependsAndPaths(); if not n.alloc then bad("그 노드를 못 찍는다: " .. nm) end
   local new = {}; for id, x in pairs(SP.allocNodes) do if not had[id] and x.isAttribute then new[#new + 1] = id end end
-  for _, id in ipairs(new) do pickAttr(id, c.node_pick or "Strength") end; SP:BuildAllDependsAndPaths()
+  for _, id in ipairs(new) do pickAttr(id, c.node_pick or ENGINE_CFG.default_attr) end; SP:BuildAllDependsAndPaths()
 end
 -- 퀘스트 보상도 이 판의 PoB에서는 트리의 노드다. 고르는 것은 노드의 선택지다
 function QUESTTEXT(o) return table.concat(o.stats or o.sd or {}, ", ") end
@@ -120,7 +120,7 @@ function CH.tree(c)   -- 노드, 능력치 칸, 주얼, 바르기, 레벨을 통
   for id, o in pairs(SP.hashOverrides) do if o.variantEffectId and sets[id] then variants[id] = o end end
   build.characterLevel = t.level; build.characterLevelAutoMode = false
   SP:ImportFromNodeList(nil, SP.curClassId, SP.curAscendClassId, SP.curSecondaryAscendClassId or 0, list, sets, variants, copyTable(SP.masterySelections)); SP.allocMode = 0
-  for _, id in ipairs(list) do if SP.nodes[id].isAttribute then pickAttr(id, t.attr[tostring(id)] or "Strength") end end
+  for _, id in ipairs(list) do if SP.nodes[id].isAttribute then pickAttr(id, t.attr[tostring(id)] or ENGINE_CFG.default_attr) end end
   SP:BuildAllDependsAndPaths(); for _, id in ipairs(list) do if not SP.nodes[id].alloc then bad("찍을 수 없는 노드: " .. SP.nodes[id].dn .. " " .. id) end end
   local keep = {}; for _, id in ipairs(t.jewels) do keep[id] = true; if (SP.jewels[id] or 0) == 0 then bad("주얼이 없는 홈: " .. id) end end
   for id, s in pairs(IT.sockets) do if (SP.jewels[id] or 0) ~= 0 and not keep[id] then s:SetSelItemId(0); SP.jewels[id] = nil end end

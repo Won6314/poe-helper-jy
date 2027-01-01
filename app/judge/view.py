@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from app import craft as crafting
+from app import base as _base, craft as crafting
 from app.base import ToolError
 from app.contracts import SLOT_KO, CraftPath, CraftPlan, CraftTry, Item, PriceEstimate, Tile, Verdict
 
@@ -128,8 +128,9 @@ def _wear(fit: Fitted) -> str:
     c = fit.column
     why = ""
     if c.wear == "broken_res":
+        cap = float(_base.config().build["res_cap"])
         base, now = fit.table.base.values, c.now.values
-        broken = [f"{ko} {now[k]:.0f}%" for k, ko in RES_KO.items() if k in now and now[k] < 75 <= base.get(k, 0)]
+        broken = [f"{ko} {now[k]:.0f}%" for k, ko in RES_KO.items() if k in now and now[k] < cap <= base.get(k, 0)]
         why = f" {', '.join(broken)}" if broken else ""
     return (f"{WEAR_KO[c.wear]}({SLOT_KO.get(fit.slot, fit.slot)}){why}: {_changed(fit) or '바뀐 값 1% 미만'}"
             + (" · 룬과 품질을 옮긴 값" if fit.carried else ""))

@@ -3,20 +3,23 @@
 데몬이 30분에 한 번, 사람이 명령을 부를 때 바로 받는다. 어느 쪽이든 마지막에 물은 지 5분이 안 됐으면 다시 묻지 않는다(사용자 12-31).
 성의 이름은 이 API에 없다. 번호와 자리로 보인다. 차지한 사람의 계정 이름은 남기지 않는다.
 """
-import datetime, http.client, json, math, re, time, urllib.error, urllib.parse, urllib.request
+import datetime, http.client, json, math, os, re, time, urllib.error, urllib.parse, urllib.request
 
 from app import base
 from app.base import ToolError
 from app.contracts import CastleReport, CastleRow
 
-URL = 'https://web.poecdn.com/api/endgame-castles/'
-WHO = 'poe-helper-jy (+https://github.com/Won6314/poe-helper-jy)'      # GGG가 물은 쪽을 알 수 있게 적는 것. 사용자의 것은 넣지 않는다
-AUTO_SEC, GAP_SEC = 1800, 300
-MOST_WAIT_SEC = 6 * 3600              # 거듭 실패하면 30분, 1시간, 2시간 … 여기까지 늘린다
-KEEP_SEC = 30 * 86400
-KO = {'Karui': '카루이', 'Ezomyte': '에조미어', 'Maraketh': '마라케스'}
-STATE = {'UnderAttack': '공격받는 중', 'Destroyed': '무너짐'}
-SIDES = ('동쪽', '북동쪽', '북쪽', '북서쪽', '서쪽', '남서쪽', '남쪽', '남동쪽')
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _C = json.load(_f)['castles']
+
+URL = _C['url']
+WHO = _C['user_agent']
+AUTO_SEC, GAP_SEC = _C['auto_sec'], _C['gap_sec']
+MOST_WAIT_SEC = _C['most_wait_sec']
+KEEP_SEC = _C['keep_sec']
+KO = dict(_C['ko'])
+STATE = dict(_C['state'])
+SIDES = tuple(_C['sides'])
 KST = datetime.timezone(datetime.timedelta(hours=9))
 
 

@@ -15,9 +15,15 @@ from app.contracts import Clip, GameEvent, LiveState, PcMessage, ToolStatus
 from . import log
 
 KST = datetime.timezone(datetime.timedelta(hours=9))
-SIGNAL_SEC = 60          # 신호가 이보다 오래 없으면 끊긴 것으로 본다
-EVENT_DAYS = 14
 FROM_LOG = ("level", "area", "death", "node", "points", "system")
+
+
+def _live_cfg():
+    return base.config().live
+
+
+def event_days() -> int:
+    return _live_cfg()["event_days"]
 EMPTY = LiveState(v=1, log_offset=0, connected=False, game_on=False, seen_at="", level=None, area_id=None, area=None, area_level=None, area_seed=None,
                   town=False, entered_at=None, deaths_today=0, other_character=False)
 
@@ -59,7 +65,7 @@ def higher(level: int | None, at_least: int | None) -> int | None:
 
 def state(at_least: int | None = None) -> LiveState:
     s = _saved() or EMPTY
-    fresh = s.connected and s.seen_at >= ago(seconds=SIGNAL_SEC)
+    fresh = s.connected and s.seen_at >= ago(seconds=_live_cfg()["signal_sec"])
     return replace(s, level=higher(s.level, at_least), connected=fresh, game_on=fresh and s.game_on,
                    deaths_today=s.deaths_today if s.seen_at[:10] == iso(_now())[:10] else 0)
 
@@ -79,7 +85,7 @@ def feed(m: PcMessage) -> list[GameEvent | Clip]:
             out.append(GameEvent(at, "game_off", {}))
         s = replace(s, connected=False, game_on=False)
     else:
-        if s.game_on and s.seen_at < ago(seconds=SIGNAL_SEC):        # 데몬이 죽어 있었다. 마지막 신호까지만 켜져 있던 것으로 친다
+        if s.game_on and s.seen_at < ago(seconds=_live_cfg()["signal_sec"]):        # 데몬이 죽어 있었다. 마지막 신호까지만 켜져 있던 것으로 친다
             out.append(GameEvent(s.seen_at, "game_off", {}))
             s = replace(s, game_on=False)
         s = replace(s, connected=True, seen_at=at)
@@ -122,7 +128,7 @@ def _log_line(s: LiveState, line: str | None, at: str) -> tuple[LiveState, list[
     died = sum(e.kind == "death" and e.ts[:10] == at[:10] for e in events)
     if died:
         s = replace(s, deaths_today=s.deaths_today + died)
-    _write([e for e in events if e.ts > _written_until and e.ts >= ago(days=EVENT_DAYS)])
+    _write([e for e in events if e.ts > _written_until and e.ts >= ago(days=event_days())])
     return s, [e for e in events if e.ts >= _quiet_until]
 
 
@@ -169,7 +175,7 @@ def game_log(pattern: str, context: int = 5, since_min: int | None = None) -> li
 
 
 def clean_events() -> int:
-    old = [p for p in glob.glob(base.var("events", "*.jsonl")) if os.path.basename(p)[:10] < ago(days=EVENT_DAYS)[:10]]
+    old = [p for p in glob.glob(base.var("events", "*.jsonl")) if os.path.basename(p)[:10] < ago(days=event_days())[:10]]
     for p in old:
         os.remove(p)
     return len(old)

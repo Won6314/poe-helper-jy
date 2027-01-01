@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import datetime
+import json
+import os
 import queue
 import threading
 import time
@@ -14,10 +16,13 @@ from .judging import say
 from .lines import Line
 from .searches import stash_searches
 
-NODE_QUIET_SEC = 20          # 마지막 노드에서 이만큼 잠잠하면 받는다
-REFRESH_GAP_SEC = 60         # character.refresh가 앞의 것을 그대로 주는 동안
-OLD_DEATH_SEC = 120          # 이보다 지난 사망(끊긴 동안의 줄)은 화면에 알리지 않고 지금 값도 붙이지 않는다
-RETRY_SEC = 600
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"), encoding="utf-8") as _f:
+    _CC = json.load(_f)["chores"]
+
+NODE_QUIET_SEC = _CC["node_quiet_sec"]
+REFRESH_GAP_SEC = _CC["refresh_gap_sec"]
+OLD_DEATH_SEC = _CC["old_death_sec"]
+RETRY_SEC = _CC["retry_sec"]
 
 
 def stamp(iso: str) -> float:

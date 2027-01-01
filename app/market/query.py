@@ -1,5 +1,5 @@
 """FindQuery와 거래소의 검색문, 주소, 명령 사이를 옮긴다. 거래소에 묻지 않는다."""
-import base64, collections, functools, gzip, itertools, json, math, re, shlex, urllib.parse, zlib
+import base64, collections, functools, gzip, itertools, json, math, os, re, shlex, urllib.parse, zlib
 from app import base, gamedata
 from app.base import ToolError
 from app.contracts import FindQuery, StatNeed
@@ -174,7 +174,10 @@ def known(stat):
         return False
 
 
-EXACT_MAX = 9      # 로그인하지 않은 카카오는 옵션 10줄이면 '너무 복잡합니다'로 거절한다(12-30에 9줄은 됨)
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _QC = json.load(_f)['query']
+
+EXACT_MAX = _QC['exact_max']
 
 
 def _exact(v):
@@ -257,18 +260,13 @@ def command(q: FindQuery) -> str:
 # ---- 게임에 있을 수 있는 조건인가. 확실히 없는 것만 말하고, 자료가 없거나 다른 길이 있으면 말하지 않는다 ----
 
 AFFIX = ('explicit', 'fractured', 'desecrated', 'crafted')      # 거래소의 explicit은 접두와 접미만 더해 본다. 고정 옵션, 타락 인챈트, 룬은 번호가 따로다
-# 한 줄의 수치가 등급의 최대치보다 커지는 길을 모두 겹친 배수. 수치는 craft_pools.json(PoB)과 craft_rules.json
-SPREAD = 1.22                       # 성화가 저마다 0.78~1.22배로 바꾼다. 타락이 바꾸는 폭은 자료가 없어 같다고 본다
-RESIST = 1 + 0.30 * SPREAD          # 군왕의 합금: 저항 옵션 규모 20~30%
-SUFFIX = 1 + 0.60 * SPREAD          # 주얼의 접두어·접미어 효과 40~60%
-MOLTEN = 1 + 0.40 * SPREAD          # 파괴 룬의 무기: 원소와 그 원소의 규모 20%씩, 속도와 치명타는 30%
-GROWN = {'accessory.ring': 1.7 * RESIST, 'accessory.amulet': 1.7 * RESIST, 'accessory.belt': RESIST, 'jewel': 1.2 * SUFFIX, 'weapon': MOLTEN}      # 기폭제 품질: 균열 반지 40 + 균열의 에센스 20 + 주입기 10, 주얼은 20
-CHEST = 'armour.chest'              # 메드베드의 보살핌을 박은 갑옷에는 '영혼' 옵션이 더 붙는데, 거의 모든 옵션과 겹친다
-# 옵션표(craft_options)에 없는 길로 더 크게, 또는 다른 묶음으로 붙는 옵션: 시간술·광폭화·부패·지정사수 룬(PoB의 …Influence), 창세의 나무(Genesis…), 카오스로 바뀐 것(Converted…). 이것은 판단하지 않는다
-UNSURE = {'armour.boots': ('stat_258119672', 'stat_924253255', 'stat_3377888098', 'stat_2250533757'), 'armour.helmet': ('stat_3143918757',),
-          'armour.gloves': ('stat_1303248024', 'stat_1829102168', 'stat_587431675', 'stat_2557965901'), 'accessory.amulet': ('stat_458438597',),
-          'accessory.ring': ('stat_2974417149', 'stat_2074866941', 'stat_3482326075', 'stat_1691403182', 'stat_124131830', 'stat_458438597'),
-          'accessory.belt': ('stat_789117908', 'stat_458438597', 'stat_2162097452'), 'weapon.staff': ('stat_3398787959',), 'weapon.wand': ('stat_3398787959',)}
+SPREAD = _QC['spread']
+RESIST = 1 + _QC['resist_bonus'] * SPREAD
+SUFFIX = 1 + _QC['suffix_bonus'] * SPREAD
+MOLTEN = 1 + _QC['molten_bonus'] * SPREAD
+GROWN = {'accessory.ring': _QC['ring_catalyst'] * RESIST, 'accessory.amulet': _QC['amulet_catalyst'] * RESIST, 'accessory.belt': RESIST, 'jewel': _QC['jewel_catalyst'] * SUFFIX, 'weapon': MOLTEN}
+CHEST = _QC['chest']
+UNSURE = {k: tuple(v) for k, v in _QC['unsure'].items()}
 
 
 @functools.lru_cache(None)

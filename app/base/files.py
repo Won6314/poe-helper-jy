@@ -26,8 +26,13 @@ def home(*parts: str) -> str:
     return os.path.join(top, *parts)
 
 
-# 쓰는 PoB의 폴더와 받을 커밋. 판을 바꾸거나 되돌리려면 이 둘만 고치고 데몬을 다시 켠다. 앞 판: "pob-engine", "bad4982"(2026-12-15)
-POB_FOLDER, POB_VERSION = "pob-engine/next", "60e8e7c4b"      # 0.28.1, 2026-12-24
+def _blank() -> dict[str, Any]:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config-blank.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+_POB_CFG = _blank()["pob"]
+POB_FOLDER, POB_VERSION = _POB_CFG["folder"], _POB_CFG["version"]
 
 
 def pob(*parts: str) -> str:
@@ -152,11 +157,15 @@ class Config:                     # 기계 설정. 사용자의 취향이나 재
     league: str
     character: str
     account: str                  # 내 계정 "이름#번호". 안 적었으면 ""
-    pc: dict[str, Any]            # host dir log filter_dir task game_process
+    pc: dict[str, Any]            # host dir log filter_dir task game_process python isle_port expedition_area_prefix
     chrome: dict[str, Any]        # mcp_caller mcp_url
-    kakao: dict[str, Any]         # base site ratio realtime_max_wait_sec …
+    kakao: dict[str, Any]         # base site ratio share realtime_max_wait_sec patient_sec rules …
     overlay_ttl: dict[str, int]
     deathcap: dict[str, Any]
+    default_setting: str = "내빌드"
+    live: dict[str, Any] = None
+    daemon: dict[str, Any] = None
+    build: dict[str, Any] = None
 
 
 def _over(a: dict, b: dict) -> dict:
@@ -164,7 +173,7 @@ def _over(a: dict, b: dict) -> dict:
 
 
 def config() -> Config:
-    """helper-settings/config.json. 바꾸는 날(설계 10.3)까지는 옛 helper/config.json의 기본값 위에 얹고, 옛 이름 windows와 gear.mcp_*를 pc와 chrome으로 읽는다"""
+    """helper-settings/config.json. config-blank.json 기본값 위에 옛 helper/config.json과 사용자 config.json을 얹는다"""
     path = settings("config.json")
     try:
         with open(path, encoding="utf-8-sig") as f:      # PowerShell로 저장하면 앞에 표시(BOM)가 붙는다
@@ -178,9 +187,18 @@ def config() -> Config:
             mine = _over(json.load(f), mine)
     except FileNotFoundError:
         pass
+    blank = _blank()
     gear = mine.get("gear") or {}
+    pc_raw = mine.get("pc") or mine.get("windows") or {}
+    chrome_raw = mine.get("chrome") or {k: gear.get(k) or "" for k in ("mcp_caller", "mcp_url")}
     return Config(
-        league=mine.get("league") or "", character=mine.get("character") or "", account=mine.get("account") or "",
-        pc=mine.get("pc") or mine.get("windows") or {},
-        chrome=mine.get("chrome") or {k: gear.get(k) or "" for k in ("mcp_caller", "mcp_url")},
-        kakao=mine.get("kakao") or {}, overlay_ttl=mine.get("overlay_ttl") or {}, deathcap=mine.get("deathcap") or {})
+        league=mine.get("league") or blank["league"], character=mine.get("character") or "", account=mine.get("account") or "",
+        pc=_over(blank["pc"], pc_raw),
+        chrome=_over(blank["chrome"], chrome_raw),
+        kakao=_over(blank["kakao"], mine.get("kakao") or {}),
+        overlay_ttl=_over(blank["overlay_ttl"], mine.get("overlay_ttl") or {}),
+        deathcap=_over(blank["deathcap"], mine.get("deathcap") or {}),
+        default_setting=mine.get("default_setting") or blank["default_setting"],
+        live=_over(blank["live"], mine.get("live") or {}),
+        daemon=_over(blank["daemon"], mine.get("daemon") or {}),
+        build=_over(blank["build"], mine.get("build") or {}))

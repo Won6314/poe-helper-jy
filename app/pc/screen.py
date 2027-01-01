@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import re
 import threading
 import time
@@ -17,15 +18,17 @@ from app.contracts import (SLOT_KO, CharacterSummary, Death, DeathcapConfig, Isl
 from app.pc import link
 from app.pc.shapes import (OUT, ContentFile, IsleFile, JudgeLink, JudgeView, OverlayFile, OverlaySlot, PaperSlot, RequestDone, StashSearch, StashSearches, TempleFile, WealthRow, WealthView, WindowHeader, WindowView)
 
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"), encoding="utf-8") as _f:
+    _SC = json.load(_f)
+
 KST = timezone(timedelta(hours=9))
 SLOTS = ("weapon1", "helmet", "amulet", "weapon2", "ring1", "body", "ring2", "gloves", "belt", "boots", "flask1", "flask2", "charm1", "charm2", "charm3")
-MAX_LINES = {"guide": 4, "rare": 4, "info": 2}
-LINE_MAX = 90
-GUIDE_TTL, INFO_TTL = 12 * 3600, 8
-DONE_KEEP = 20
-WINDOW_WAIT = 2.0       # 창은 잦아서 이만큼 모아 한 번에 보낸다
-DOWN_SEC = 60           # 끊긴 것을 안 지 이만큼이 안 됐으면 보내 보지 않는다
-IMAGE_MAX, IMAGE_SIDE = 300 * 1024, 2400
+MAX_LINES = dict(_SC["max_lines"])
+LINE_MAX = _SC["line_max"]
+DONE_KEEP = _SC["done_keep"]
+WINDOW_WAIT = _SC["window_wait"]
+DOWN_SEC = _SC["down_sec"]
+IMAGE_MAX, IMAGE_SIDE = _SC["image_max"], _SC["image_side"]
 SAVED = {"tree_overlay.json": TreeMarks, "wealth.json": WealthView, "searches.json": StashSearches,"deathcap.json": DeathcapConfig, "isle.json": IsleFile, "temple.json": TempleFile}      # 통째로 받은 것. screen/에 그대로 둔다
 KEY_SKIP = ("id", "ts")
 
@@ -295,15 +298,16 @@ def search_view(t: WikiTopic) -> StashSearches:
 
 
 def show(what: OverlayCard | CharacterSummary | Verdict | NextSteps | TreeMarks | SlotCard | RunePrices | Death | DeathcapConfig | Wealth | WikiTopic) -> bool:
+    ttl = base.config().overlay_ttl
     if isinstance(what, OverlayCard):
         return _put_slot(what.slot, what.title, what.lines, what.tiles, what.ttl_sec)
     if isinstance(what, NextSteps):
-        return _put_slot("guide", None, guide_lines(what), (), GUIDE_TTL)
+        return _put_slot("guide", None, guide_lines(what), (), ttl.get("guide", 43200))
     if isinstance(what, Death):
-        return bool(what.before or what.after) and _put_slot("info", None, (f"사망 화면 저장: 전 {len(what.before)}장, 후 {len(what.after)}장",), (), INFO_TTL)
+        return bool(what.before or what.after) and _put_slot("info", None, (f"사망 화면 저장: 전 {len(what.before)}장, 후 {len(what.after)}장",), (), ttl.get("death", ttl.get("info", 8)))
     if isinstance(what, Verdict):
         set_window(judge=_judge_view(what))
-        seen = what.by == "game" and _put_slot("rare", what.title, what.lines, what.tiles, base.config().overlay_ttl.get("rare", 20), what.extra)
+        seen = what.by == "game" and _put_slot("rare", what.title, what.lines, what.tiles, ttl.get("rare", 20), what.extra)
         return _send_window() or seen
     if isinstance(what, Wealth):
         what = wealth_view(what)

@@ -29,19 +29,22 @@ public class P2PsTimer : IDisposable {
   private const uint SND_NODEFAULT = 0x0002;
   private const uint SND_MEMORY    = 0x0004;
 
-  // Bit indices
-  public const int B_RBTN  = 1 << 0; // 0x02 Right Click (Stampede, Set 2)
-  public const int B_W     = 1 << 1; // 0x57 W (Leap Slam, Set 2)
-  public const int B_E     = 1 << 2; // 0x45 E (Infernal Cry, Set 1)
-  public const int B_R     = 1 << 3; // 0x52 R (Perfect Strike, Hold)
-  public const int B_T     = 1 << 4; // 0x54 T (War Banner)
+  // Bit indices (configurable VK codes loaded from pstimer.json "keys")
+  public const int B_SET2  = 1 << 0; // Set 2 skill keys (default: Right Click 0x02, W 0x57)
+  public const int B_SET1  = 1 << 2; // Set 1 skill keys (default: E 0x45)
+  public const int B_HOLD  = 1 << 3; // Hold skill key (default: R 0x52)
+  public const int B_BAN   = 1 << 4; // Banner skill key (default: T 0x54)
   public const int B_CTRL  = 1 << 5; // 0x11
   public const int B_ALT   = 1 << 6; // 0x12
   public const int B_SHIFT = 1 << 7; // 0x10
-  public const int B_UP    = 1 << 8; // 0x26
-  public const int B_DOWN  = 1 << 9; // 0x28
-  public const int B_X     = 1 << 10; // 0x58 X (Manual Weapon Swap)
-  public const int B_S     = 1 << 11; // 0x53 S (Cycle SFX pack with Alt+Shift+S)
+  public const int B_UP    = 1 << 8; // Calibrate +25ms (default: Up 0x26)
+  public const int B_DOWN  = 1 << 9; // Calibrate -25ms (default: Down 0x28)
+  public const int B_SWAP  = 1 << 10; // Manual Weapon Swap (default: X 0x58)
+  public const int B_SFX   = 1 << 11; // Cycle SFX pack with Alt+Shift+S (default: S 0x53)
+
+  public int VkHold = 0x52, VkBanner = 0x54, VkSwap = 0x58, VkSfx = 0x53, VkUp = 0x26, VkDown = 0x28;
+  public int[] VkSet1 = new int[] { 0x45 };
+  public int[] VkSet2 = new int[] { 0x02, 0x57 };
 
   private int _prev = 0;
   private GCHandle[] _pins = new GCHandle[5];
@@ -166,18 +169,17 @@ public class P2PsTimer : IDisposable {
   // Returns [curMask, downEdgeMask, upEdgeMask]
   public int[] Poll() {
     int cur = 0;
-    if ((GetAsyncKeyState(0x02) & 0x8000) != 0) cur |= B_RBTN;
-    if ((GetAsyncKeyState(0x57) & 0x8000) != 0) cur |= B_W;
-    if ((GetAsyncKeyState(0x45) & 0x8000) != 0) cur |= B_E;
-    if ((GetAsyncKeyState(0x52) & 0x8000) != 0) cur |= B_R;
-    if ((GetAsyncKeyState(0x54) & 0x8000) != 0) cur |= B_T;
+    if (VkSet2 != null) foreach (int vk in VkSet2) if (vk > 0 && (GetAsyncKeyState(vk) & 0x8000) != 0) { cur |= B_SET2; break; }
+    if (VkSet1 != null) foreach (int vk in VkSet1) if (vk > 0 && (GetAsyncKeyState(vk) & 0x8000) != 0) { cur |= B_SET1; break; }
+    if (VkHold > 0 && (GetAsyncKeyState(VkHold) & 0x8000) != 0) cur |= B_HOLD;
+    if (VkBanner > 0 && (GetAsyncKeyState(VkBanner) & 0x8000) != 0) cur |= B_BAN;
     if ((GetAsyncKeyState(0x11) & 0x8000) != 0) cur |= B_CTRL;
     if ((GetAsyncKeyState(0x12) & 0x8000) != 0) cur |= B_ALT;
     if ((GetAsyncKeyState(0x10) & 0x8000) != 0) cur |= B_SHIFT;
-    if ((GetAsyncKeyState(0x26) & 0x8000) != 0) cur |= B_UP;
-    if ((GetAsyncKeyState(0x28) & 0x8000) != 0) cur |= B_DOWN;
-    if ((GetAsyncKeyState(0x58) & 0x8000) != 0) cur |= B_X;
-    if ((GetAsyncKeyState(0x53) & 0x8000) != 0) cur |= B_S;
+    if (VkUp > 0 && (GetAsyncKeyState(VkUp) & 0x8000) != 0) cur |= B_UP;
+    if (VkDown > 0 && (GetAsyncKeyState(VkDown) & 0x8000) != 0) cur |= B_DOWN;
+    if (VkSwap > 0 && (GetAsyncKeyState(VkSwap) & 0x8000) != 0) cur |= B_SWAP;
+    if (VkSfx > 0 && (GetAsyncKeyState(VkSfx) & 0x8000) != 0) cur |= B_SFX;
     int down = cur & (~_prev);
     int up   = (~cur) & _prev;
     _prev = cur;
@@ -209,6 +211,16 @@ $PST = @{
     s2_off_ms     = 2610
     s2_on_ms      = 2085
     y_ratio       = 0.57
+    keys          = @{
+      hold      = 0x52
+      banner    = 0x54
+      swap      = 0x58
+      set1      = @(0x45)
+      set2      = @(0x02, 0x57)
+      sfx_cycle = 0x53
+      cal_up    = 0x26
+      cal_down  = 0x28
+    }
   }
   native       = $null
   timer        = $null
@@ -272,6 +284,20 @@ function PsTimer-LoadSfx([string]$pack) {
   $PST.sfxLoaded = $loaded
 }
 
+function PsTimer-ApplyKeys {
+  if ($null -eq $PST.native) { return }
+  $k = $PST.cfg.keys
+  if ($null -eq $k) { return }
+  if ($null -ne $k.hold)      { $PST.native.VkHold   = [int]$k.hold }
+  if ($null -ne $k.banner)    { $PST.native.VkBanner = [int]$k.banner }
+  if ($null -ne $k.swap)      { $PST.native.VkSwap   = [int]$k.swap }
+  if ($null -ne $k.sfx_cycle) { $PST.native.VkSfx    = [int]$k.sfx_cycle }
+  if ($null -ne $k.cal_up)    { $PST.native.VkUp     = [int]$k.cal_up }
+  if ($null -ne $k.cal_down)  { $PST.native.VkDown   = [int]$k.cal_down }
+  if ($null -ne $k.set1)      { $PST.native.VkSet1   = [int[]]@($k.set1 | ForEach-Object { [int]$_ }) }
+  if ($null -ne $k.set2)      { $PST.native.VkSet2   = [int[]]@($k.set2 | ForEach-Object { [int]$_ }) }
+}
+
 function PsTimer-LoadCfg {
   if (-not (Test-Path -LiteralPath $PST.cfgPath)) { return }
   try {
@@ -279,12 +305,17 @@ function PsTimer-LoadCfg {
     foreach ($k in @('enabled','sound','sfx_pack','capture','banner_dur_ms','window_ms','win_ratio','lead_ms','s1_off_ms','s1_on_ms','s2_off_ms','s2_on_ms','y_ratio')) {
       if ($null -ne $j.$k) { $PST.cfg[$k] = $j.$k }
     }
+    if ($null -ne $j.keys) {
+      foreach ($kn in @('hold','banner','swap','set1','set2','sfx_cycle','cal_up','cal_down')) {
+        if ($null -ne $j.keys.$kn) { $PST.cfg.keys[$kn] = $j.keys.$kn }
+      }
+    }
   } catch { $G.lastError = 'pstimer-load: ' + $_.Exception.Message }
 }
 
 function PsTimer-SaveCfg {
   try {
-    [IO.File]::WriteAllText($PST.cfgPath, ($PST.cfg | ConvertTo-Json -Compress -Depth 3), $utf8)
+    [IO.File]::WriteAllText($PST.cfgPath, ($PST.cfg | ConvertTo-Json -Compress -Depth 4), $utf8)
   } catch { $G.lastError = 'pstimer-save: ' + $_.Exception.Message }
 }
 
@@ -511,7 +542,7 @@ function PsTimer-Tick {
   $shiftDown = (($cur -band [P2PsTimer]::B_SHIFT) -ne 0)
 
   # Alt+Shift+S: cycle rhythm-game SFX pack live
-  if ($altDown -and $shiftDown -and (($down -band [P2PsTimer]::B_S) -ne 0)) {
+  if ($altDown -and $shiftDown -and (($down -band [P2PsTimer]::B_SFX) -ne 0)) {
     $packs = $PST.sfxPacks
     $curIdx = [Array]::IndexOf($packs, [string]$PST.cfg.sfx_pack)
     $nxt = $packs[($curIdx + 1) % $packs.Count]
@@ -525,7 +556,7 @@ function PsTimer-Tick {
   }
 
   # Alt+Shift+R: toggle enabled
-  if ($altDown -and $shiftDown -and (($down -band [P2PsTimer]::B_R) -ne 0)) {
+  if ($altDown -and $shiftDown -and (($down -band [P2PsTimer]::B_HOLD) -ne 0)) {
     PsTimer-Set 'enabled' (-not [bool]$PST.cfg.enabled)
     $msg = if ($PST.cfg.enabled) { '완타 타이머: ON' } else { '완타 타이머: OFF' }
     $col = if ($PST.cfg.enabled) { [System.Windows.Media.Color]::FromRgb(110, 231, 183) } else { [System.Windows.Media.Color]::FromRgb(248, 113, 113) }
@@ -535,7 +566,7 @@ function PsTimer-Tick {
   }
 
   # Alt+Shift+T: cancel Banner ON timer early
-  if ($altDown -and $shiftDown -and (($down -band [P2PsTimer]::B_T) -ne 0)) {
+  if ($altDown -and $shiftDown -and (($down -band [P2PsTimer]::B_BAN) -ne 0)) {
     $PST.bannerUntil = [DateTime]::MinValue
     if ($PST.cfg.sound) { $PST.native.PlayCal() }
     PsTimer-ShowBanner '깃발 타이머 해제 (OFF)' ([System.Windows.Media.Color]::FromRgb(150, 220, 255)) 1200
@@ -563,21 +594,21 @@ function PsTimer-Tick {
 
   # Track weapon set & banner on plain skill presses (ignore Ctrl/Alt combos)
   if ((-not $ctrlDown) -and (-not $altDown)) {
-    if (($down -band ([P2PsTimer]::B_RBTN -bor [P2PsTimer]::B_W)) -ne 0) {
+    if (($down -band [P2PsTimer]::B_SET2) -ne 0) {
       $PST.activeSet = 2
     }
-    if (($down -band [P2PsTimer]::B_E) -ne 0) {
+    if (($down -band [P2PsTimer]::B_SET1) -ne 0) {
       $PST.activeSet = 1
     }
-    if (($down -band [P2PsTimer]::B_X) -ne 0) {
+    if (($down -band [P2PsTimer]::B_SWAP) -ne 0) {
       $PST.activeSet = if ($PST.activeSet -eq 1) { 2 } else { 1 }
     }
-    if (($down -band [P2PsTimer]::B_T) -ne 0) {
+    if (($down -band [P2PsTimer]::B_BAN) -ne 0) {
       $PST.bannerUntil = $now.AddMilliseconds([int]$PST.cfg.banner_dur_ms)
     }
 
-    # R pressed -> start Perfect Strike hold timer
-    if (($down -band [P2PsTimer]::B_R) -ne 0) {
+    # Hold key pressed -> start Perfect Strike hold timer
+    if (($down -band [P2PsTimer]::B_HOLD) -ne 0) {
       $mi = PsTimer-ModeInfo
       $PST.holding = $true
       $PST.holdStart = $now
@@ -614,9 +645,9 @@ function PsTimer-Tick {
       }
     }
 
-    # R released or timed out (6000ms safety cap so calibration can test long holds)
-    $rStillHeld = (($cur -band [P2PsTimer]::B_R) -ne 0)
-    if ((-not $rStillHeld) -or (($up -band [P2PsTimer]::B_R) -ne 0) -or ($elapsed -ge 6000)) {
+    # Hold key released or timed out (6000ms safety cap so calibration can test long holds)
+    $rStillHeld = (($cur -band [P2PsTimer]::B_HOLD) -ne 0)
+    if ((-not $rStillHeld) -or (($up -band [P2PsTimer]::B_HOLD) -ne 0) -or ($elapsed -ge 6000)) {
       $PST.holding = $false
       $elInt = [int][math]::Round($elapsed)
       $diff = $elInt - $target
@@ -694,6 +725,7 @@ function PsTimer-State {
 function PsTimer-Init {
   PsTimer-LoadCfg
   $PST.native = New-Object P2PsTimer
+  PsTimer-ApplyKeys
   PsTimer-LoadSfx ([string]$PST.cfg.sfx_pack)
   PsTimer-BuildWin
   $t = New-Object System.Windows.Threading.DispatcherTimer

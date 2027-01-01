@@ -1,0 +1,53 @@
+{
+  "sources": {
+    "PoB": ["setup.sh가 받은 PoB의 폴더", null, "옵션, 베이스, 고유, 젬, 에센스, 트리, 문구, 레벨표. 판은 app/base/config-blank.json에서 바꾼다"],
+    "카카오 거래소": ["기계 설정의 kakao.base + /data/<stats, items, static>", "지금", "거래소 옵션, 품목, 재료의 번호와 한국어 이름. 로그인이 필요 없다"],
+    "게임 표": ["https://raw.githubusercontent.com/repoe-fork/dat-export/{판}/current/poe2/heuristics/csv/{표}.csv", "bf1623fedaa7e8610e997bfe9577735e69580995", "게임 파일의 표 그대로(영어와 한국어 이름, 기절 한계). 이 판은 게임 1.0.1.2.2"],
+    "게임 트리": ["https://raw.githubusercontent.com/repoe-fork/poe2/{판}/data/passive_skill_trees/Default.json", "cc38b76790fe8acd7443188a16d52139c8c7eba8", "게임 파일에 적힌 노드의 자리. 이 판은 게임 1.0.1.2.2"],
+    "poe2db": ["https://poe2db.tw/{말}/{쪽}", "지금", "보스의 체력·방어도·저항, 사원, 대탐험, 룬형태, 촉매, 베이스의 한국어 이름, 혈통 젬과 고유의 목록"],
+    "poe2db 트리": ["https://poe2db.tw/data/passive-skill-tree/{판}/data_{말}.json", "1.0", "노드와 직업의 한국어 이름"],
+    "poe2db 그림": ["https://cdn.poe2db.tw/image/Art/2DArt/UIImages/InGame/Incursion2/{그림}", "지금", "사원의 방과 메달리온 그림"],
+    "Craft of Exile": ["https://www.craftofexile.com/json/poe2/main/poec_data.json", "지금", "옵션이 붙는 비중(추정값)"]
+  },
+  "bosses": [
+    "The Arbiter of Ash", "The Arbiter of Divinity", "Xesht, We That Are One",
+    "The King in the Mists", "Olroth, Origin of the Fall", "Zarokh, the Temporal",
+    "The Trialmaster", "Kosis, The Revelation", "The Bodach"
+  ],
+  "pob_bosses": {"PoB 최상위 보스": 9.38},
+  "curse_less": 30,
+  "elements": ["fire", "cold", "lightning", "chaos"],
+  "lords": ["ulaman_mod", "kurgal_mod", "amanamu_mod"],
+  "catalyst_words": {
+    "Life": ["life"], "Mana": ["mana"],
+    "Armour , Evasion and Energy Shield": ["defences", "armour", "evasion", "energy_shield"],
+    "Physical": ["physical"], "Fire": ["fire"], "Cold": ["cold"], "Lightning": ["lightning"],
+    "Chaos": ["chaos"], "Attack": ["attack"], "Caster": ["caster"], "Speed": ["speed"],
+    "Attribute": ["attribute"], "Minion": ["minion"]
+  },
+  "pages": [
+    "Helmets", "Body_Armours", "Gloves", "Boots", "Tower_Shields", "Crest_Shields", "Targes", "Bucklers",
+    "Foci", "Quivers", "Belts", "Amulets", "Rings", "One_Hand_Maces", "Two_Hand_Maces", "Sceptres",
+    "Spears", "Bows", "Crossbows", "Quarterstaves", "Wands", "Staves", "Claws", "Daggers",
+    "One_Hand_Swords", "Two_Hand_Swords", "One_Hand_Axes", "Two_Hand_Axes", "Flails", "Talismans",
+    "Jewels", "Traps", "Charms", "Life_Flasks", "Mana_Flasks"
+  ],
+  "category": {
+    "Helmet": "armour.helmet", "BodyArmour": "armour.chest", "Gloves": "armour.gloves", "Boots": "armour.boots",
+    "Shield": "armour.shield", "TowerShield": "armour.shield", "CrestShield": "armour.shield", "Targe": "armour.shield",
+    "Buckler": "armour.buckler", "Focus": "armour.focus", "Quiver": "armour.quiver",
+    "Belt": "accessory.belt", "Amulet": "accessory.amulet", "Ring": "accessory.ring",
+    "OneHandMace": "weapon.onemace", "TwoHandMace": "weapon.twomace", "Sceptre": "weapon.sceptre",
+    "Spear": "weapon.spear", "Bow": "weapon.bow", "Crossbow": "weapon.crossbow", "Warstaff": "weapon.warstaff",
+    "Wand": "weapon.wand", "Staff": "weapon.staff", "Claw": "weapon.claw", "Dagger": "weapon.dagger",
+    "OneHandSword": "weapon.onesword", "TwoHandSword": "weapon.twosword", "OneHandAxe": "weapon.oneaxe",
+    "TwoHandAxe": "weapon.twoaxe", "Flail": "weapon.flail", "Talisman": "weapon.talisman", "TrapTool": "weapon.trap",
+    "Jewel": "jewel", "UtilityFlask": "charm", "LifeFlask": "flask.life", "ManaFlask": "flask.mana"
+  },
+  "site_group": {"1": "base", "10": "desecrated", "13": "essence"},
+  "site_side": {"prefix": "P", "suffix": "S", "corrupted": "C"},
+  "craft_res": {"fire": "stat_3372524247", "cold": "stat_4220027924", "lightning": "stat_1671376347", "chaos": "stat_2923486259"},
+  "craft_dual": {"fire": "stat_378817135", "cold": "stat_3393628375", "lightning": "stat_3465022881"},
+  "craft_nameless": {"stat_264262054": "마법사의 유산"},
+  "craft_gem_level_pattern": "GlobalSkillGemLevel|GlobalIncrease\\w*SkillGemLevel(Weapon)?|Essence(Attack|Spell)SkillLevel"
+}

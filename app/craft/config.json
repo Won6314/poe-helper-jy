@@ -1,0 +1,70 @@
+{
+  "ask": {
+    "budget_div": 3.0
+  },
+  "shopping": {
+    "keep": 0.2,
+    "loose": 0.15,
+    "walked": 30,
+    "searches": 5,
+    "page": 50,
+    "filters": 32,
+    "seen": 10,
+    "days": 14
+  },
+  "held": {
+    "states": 800,
+    "cells": 40000,
+    "junk": 1.15,
+    "tier": 1.5,
+    "forge": 2,
+    "thin": 0.5,
+    "worst": 0.01,
+    "trust": 2.0,
+    "least": 1.0,
+    "most": 8,
+    "hopes": 4,
+    "likely": 0.03,
+    "tried": 8,
+    "worn": 3,
+    "heavier": [1.0, 1.5, 2.5, 5.0, 10.0]
+  },
+  "plan": {
+    "memory_gb_cap": 10,
+    "enough": 60,
+    "fills": 5,
+    "shown": 10,
+    "looks": 5,
+    "seek": 2,
+    "tries": 2,
+    "sellers": 3
+  },
+  "card": {
+    "quality": 20,
+    "runes": 3,
+    "least": 1.0,
+    "version": 3
+  },
+  "goals": {
+    "floor": 0.0005,
+    "turns": 8,
+    "seldom": 0.15,
+    "faint": 0.005,
+    "quality": 20,
+    "candidates": 8,
+    "rarely": 0.001,
+    "max_quality_stat": "stat_2039822488",
+    "top_line": 20
+  },
+  "store": {
+    "days": 14,
+    "fresh": 86400
+  },
+  "diagnose": {
+    "extra_suffix_rune": "Serle's Triumph",
+    "extra_crafted_rune": "Astrid's Creativity"
+  },
+  "commands": {
+    "level_words": {"일반": 0, "상위": 35, "고대": 40, "완벽": 50}
+  }
+}

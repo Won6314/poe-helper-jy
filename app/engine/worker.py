@@ -36,6 +36,8 @@ class Engine:
         self.L.execute('dofile("HeadlessWrapper.lua")')
         self.L.execute('function CALL(f, a) local ok, r = pcall(_G[f], a); return ok, not ok and tostring(r) or r end')      # 오류 글을 lupa가 자르지 않게 Lua에서 받는다
         self.g = self.L.globals()
+        with open(os.path.join(place.HERE, 'config.json'), encoding='utf-8') as h:
+            self.g.ENGINE_CFG = self.lua(json.load(h))
         self.L.execute('newBuild()')
         for f in FILES:
             p = os.path.join(place.HERE, f)

@@ -21,13 +21,27 @@ from app.pc import demo, link, screen, shapes
 from app.pc.link import WIN, q
 from app.pc.shapes import ContentFile, PcStateFile
 
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"), encoding="utf-8") as _f:
+    _PC_CFG = json.load(_f)
+
 SCRIPTS = ("helper.ps1", "marketwin.ps1", "isle.ps1", "temple.ps1", "pstimer.ps1", "treeov.ps1", "dto.ps1", "wire.ps1")
 ISLE = ("isle_engine.py", "isle_edit.html")      # 대탐험의 지도 엔진과 편집 창. 탐험 담당이 만들고, windows/에 있으면 함께 놓는다
-PYTHON = r"C:\ProgramData\anaconda3\python.exe"      # isle.ps1의 $ISLE.python과 같다(확인이 본다)
-WARM_SEC = 180
+WARM_SEC = _PC_CFG["warm_sec"]
 TREE_SRC = ("treeov_gpu.cs", "tree_banner.cs", "tree_banner_1.png", "tree_banner_2.png", "rune_title.png")     # dcomp_lib에 두고 게임 PC에서 컴파일한다
-SETTINGS = {"x": 18, "y": -320, "width": 520, "opacity": 0.3, "font_size": 16, "market_hotkey": "Ctrl+`", "overlay_hotkey": "Alt+`", "market_win": {"x": 40, "y": 200, "w": 980, "h": 560},
-            "market_url_prefix": "https://poe.kakaogames.com/trade2/search/poe2/"}
+BASE_SETTINGS = dict(_PC_CFG["base_settings"])
+
+
+def _python() -> str:
+    return base.config().pc["python"]
+
+
+def _settings(pc: dict) -> dict:
+    cfg = base.config()
+    return {**BASE_SETTINGS, "game_process": pc.get("game_process") or cfg.pc["game_process"],
+            "market_url_prefix": cfg.kakao["site"].rstrip("/") + "/",
+            "isle_python": pc.get("python") or cfg.pc["python"],
+            "isle_port": int(pc.get("isle_port") or cfg.pc["isle_port"]),
+            "expedition_area_prefix": pc.get("expedition_area_prefix") or cfg.pc["expedition_area_prefix"]}
 TABS = {"컨텐츠": "home", "장비": "market", "최근 판정": "judge", "재산": "wealth"}
 DEATH_FILE = re.compile(r"\d{8}-\d{6}-(\d+\.png|(before|after)-\d+\.jpg)")
 STASH_FILE = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{3}(-temple)?\.png")
@@ -220,9 +234,10 @@ foreach ($n in 'treeov_gpu.exe','tree_banner.cs') {{ if (Test-Path -LiteralPath 
 Move-Item -LiteralPath "$l\\treeov_gpu.new.exe" -Destination "$l\\treeov_gpu.exe" -Force
 Get-ChildItem -LiteralPath "$l\\new" | Move-Item -Destination $l -Force
 Remove-Item -LiteralPath "$l\\new" -Force
-$def={q(json.dumps(SETTINGS))} | ConvertFrom-Json; $sp="$d\\settings.json"
+$def={q(json.dumps(_settings(pc)))} | ConvertFrom-Json; $sp="$d\\settings.json"
 $s= if (Test-Path -LiteralPath $sp) {{ [IO.File]::ReadAllText($sp) | ConvertFrom-Json }} else {{ New-Object PSObject }}
-foreach ($p in $def.PSObject.Properties) {{ if (-not ($s.PSObject.Properties.Name -contains $p.Name)) {{ $s | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value }} }}
+$sync = @('game_process','market_url_prefix','isle_python','isle_port','expedition_area_prefix')
+foreach ($p in $def.PSObject.Properties) {{ if (($sync -contains $p.Name) -or -not ($s.PSObject.Properties.Name -contains $p.Name)) {{ $s | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value -Force }} }}
 [IO.File]::WriteAllText($sp, ($s | ConvertTo-Json -Compress -Depth 4))
 {_start(pc)}""", 120)
     base.log("pc", "installed", version=sha)
@@ -250,7 +265,7 @@ try {{
 def _warm(d: str) -> str | None:
     """지도 엔진의 셈을 기계말로 바꿔 둔다. 놓을 때마다 파일의 시각이 바뀌어 앞의 것이 못 쓰게 되므로 늘 한다. 못 했으면 까닭(엔진이 처음 켜질 때 스스로 다시 한다)"""
     try:
-        why = link.run_json(warm_ps(sys.executable if link.here() else PYTHON, d + "\\" + ISLE[0]), WARM_SEC + 30).get("why")
+        why = link.run_json(warm_ps(sys.executable if link.here() else _python(), d + "\\" + ISLE[0]), WARM_SEC + 30).get("why")
     except ToolError as e:
         why = e.say
     if why:

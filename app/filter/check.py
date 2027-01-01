@@ -68,6 +68,8 @@ def check() -> ToolStatus:
     raw = core._raw(version, strictness)
     now, _ = blocks.render(raw, version, strictness, rule, stage, core.state().hidden, at, core._same_version(version))
     bad = [] if now == old.replace('(state.json hidden)', '') else ['기존 필터와 다름']
+    if core.state().hidden and ('Sockets <= 2' not in now or 'Sockets <= 1' not in now):
+        bad.append('양손·갑옷(Sockets <= 2)과 나머지(Sockets <= 1) 숨김 블록 분리 누락')
     bad += _whys() + _hiding(old, raw, version, strictness, stage)
     return ToolStatus('filter', not bad, ' / '.join(bad) or f'설정 JSON 기반 필터({version} {strictness} {stage}) 일치 + force hide/unhide 정상', None)
 

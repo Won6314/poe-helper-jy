@@ -6,18 +6,21 @@ from app.base import ToolError, dto
 from app.contracts import FindQuery, FindResult, GearGoal, Listing, Money, ReadySearch, StatNeed
 from . import limit, match, query, site, store
 
-AGAIN = 4                   # 일부만 온 검색을 상한을 낮춰 다시 찾는 횟수
-FILL_N = 30
-FILL_EVERY = 3 * 3600       # 같은 조건은 이 안에 다시 찾지 않는다
-SAME_MIN = 10               # 훑어보는 찾기(browse)는 같은 조건이면 이만큼 앞의 답을 그대로 준다
-MANY = 24                   # 합친 목표 검색의 묶음에 거는 옵션 줄의 수. 거래소가 네 묶음에 24줄은 받았고(검색 2371) 36줄은 너무 복잡하다고 거절했다(01-01)
-STORED_H = 24               # 훑어보는 찾기는 창고에서 이 안에 본 매물을 다시 받지 않는다(사용자 01-01)
-COLLECT = 50                # 모아 받는 수의 기본. 검색 한 번이 주는 만큼이다
-SHELF_H = 72                # 창고에서 고를 때(--stock) 이보다 오래된 값은 보지 않는다
-WIDE = 200                  # 맞는 것이 이보다 많으면 앞쪽은 싼 쓰레기일 수 있다고 말한다
-NEAR = 0.97                 # 값을 옮겨 다시 물을 때 겹치게 묻는 만큼
-ENOUGH = 0.9                # 이만큼 모았으면 나머지를 채우려고 검색을 더 쓰지 않는다
-OFF = 1.2                   # 거래소의 차례와 값이 이만큼 넘게 어긋나면 값이 바뀐 것으로 본다
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _FC = json.load(_f)['finds']
+
+AGAIN = _FC['again']
+FILL_N = _FC['fill_n']
+FILL_EVERY = _FC['fill_every']
+SAME_MIN = _FC['same_min']
+MANY = _FC['many']
+STORED_H = _FC['stored_h']
+COLLECT = _FC['collect']
+SHELF_H = _FC['shelf_h']
+WIDE = _FC['wide']
+NEAR = _FC['near']
+ENOUGH = _FC['enough']
+OFF = _FC['off']
 
 
 # ---- 검색 기록 ----

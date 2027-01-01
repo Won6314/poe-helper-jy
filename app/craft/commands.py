@@ -1,5 +1,5 @@
 """poe craft goal, next, item, scan, odds, share"""
-import re, sys
+import json, os, re, sys
 from dataclasses import replace
 
 from app import base, character, gamedata, market, ninja, setting, value
@@ -14,7 +14,8 @@ from .odds import odds
 from . import plan as planning
 from .plan import find_query, note, solve, steps_text, worn
 
-LEVEL = {'일반': 0, '상위': 35, '고대': 40, '완벽': 50}      # 화폐의 낱말 → 그 화폐가 붙이는 옵션의 최소 레벨
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    LEVEL = json.load(_f)['commands']['level_words']
 SIDE = {'접두': 'P', '접미': 'S'}
 
 

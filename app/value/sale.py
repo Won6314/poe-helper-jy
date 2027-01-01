@@ -3,7 +3,7 @@
 근거는 이틀 안에 올라온 매물뿐이고 한 판매자는 한 번만 센다(사용자 12-19: 오래 묵은 1카는 시세가 아니다). 내 매물은 뺀다.
 검색을 아끼는 곳은 둘뿐이다: 닌자 표에 값이 있는 것, 쓰레기로 정해진 분류. 같은 아이템은 한 시간 동안 저장된 답을 준다.
 """
-import dataclasses, datetime, hashlib, itertools, json, re, time
+import dataclasses, datetime, hashlib, itertools, json, os, re, time
 
 from app import base, gamedata, market, ninja, setting
 from app.base import ToolError, dto
@@ -12,23 +12,26 @@ from app.value import fit, rare, said
 from app.value.fit import affixes, nothing, query
 from app.value.rare import FIRST, GOOD_ROLL, WITHIN, need as _need, options as _options, short as _short
 
-RULES = 'v5.1-8'       # 값 보는 규칙의 판. 규칙을 바꾸면 올린다. 저장된 답을 안 쓰게 된다
-NTH = 3                 # 셋째로 싼 값
-HOURS = 48
-PILE = 2000             # 1 ex 바닥에 이만큼 쌓였으면 쓰레기(사용자 12-19)
-STALE_EX = 20           # 최근 매물이 모자라고 묵은 것이 이보다 싸면 쓰레기
-SURE_EX = 10            # 점수가 낮은 레어는 셋째 값이 이 이상이어야 판다. 1 ex쯤은 아무 레어에나 붙는 호가다
-SAVED_S, UNIQUE_S = 3600, 86400
-BANDS = ((None, 78, '~78'), (79, 80, '79~80'), (81, 81, '81'), (82, None, '82+'))
-NODE = 'stat_2954116742|'                               # 할당 <큰 노드>
-NODE_BASES = ('Twisted Amulet', 'Distorted Amulet')     # 값은 베이스가 아니라 붙은 노드가 정한다(사용자 12-26)
-PAIRS = 4               # 함께 붙은 노드를 찾는 검색의 한도. 이름이 같은 노드가 두 줄이면 짝이 넷이다
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _SC = json.load(_f)['sale']
+
+RULES = _SC['rules']
+NTH = _SC['nth']
+HOURS = _SC['hours']
+PILE = _SC['pile']
+STALE_EX = _SC['stale_ex']
+SURE_EX = _SC['sure_ex']
+SAVED_S, UNIQUE_S = _SC['saved_s'], _SC['unique_s']
+BANDS = tuple(tuple(b) for b in _SC['bands'])
+NODE = _SC['node']
+NODE_BASES = tuple(_SC['node_bases'])
+PAIRS = _SC['pairs']
 ONE_OFF = '옵션 가운데 하나'
-FEW = 10                # 닌자가 센 매물이 이보다 적은 유니크는 닌자 값을 안 믿고 거래소에 묻는다
-TOP_LEVEL = 20          # 주는 스킬이 이 레벨 이상인 유니크는 이름만의 값과 크게 다르다
-HIGH = 0.8              # 굴림이 범위의 위쪽 20%면 이름만의 값과 다를 수 있다
+FEW = _SC['few']
+TOP_LEVEL = _SC['top_level']
+HIGH = _SC['high']
 RARITY_KO = {'Normal': '일반', 'Magic': '마법', 'Rare': '레어', 'Unique': '고유', 'Currency': '화폐', 'Gem': '젬', 'Other': '그 밖'}
-CASTER = ('weapon.wand', 'weapon.staff', 'weapon.sceptre')
+CASTER = tuple(_SC['caster'])
 
 
 # ---- 검색 하나 ----

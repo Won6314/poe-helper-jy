@@ -1,6 +1,7 @@
 """대탐험의 명령: 저장된 IsleAsk 하나에서 배치를 찾아 그림과 함께 낸다."""
 import collections
 import glob
+import json
 import os
 
 import numpy as np
@@ -11,12 +12,12 @@ from app.base import ToolError
 from app.content.expedition_plan import SQUASH, improve, land
 from app.contracts import ExpeditionPlan, IsleAsk
 
-COLOR = {'희귀화폐': '#ffe000', '화폐': '#ffa040', '고유': '#ff5040', '동굴': '#ff70ff', '무작위': '#ffffff', '지도': '#c8c8ff', '갑옷': '#b0b0b0', '무기': '#b0b0b0', '장신구': '#b070ff',
-         '보석': '#40d0a0', '룬': '#4060ff', '조각': '#c04040', '탐험': '#d0d0ff', '정수': '#d0d0ff', '잔존물': '#5aa0ff', '특수': '#00e5ff'}
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    COLOR = json.load(_f)['expedition']['colors']
 
 
 def scores_of(icons):
-    rule = setting.get('내빌드').content.expedition
+    rule = setting.get(base.config().default_setting).content.expedition
     return [rule.get(k, 0) for k, *_ in icons]
 
 

@@ -103,8 +103,10 @@ def _live():
 
 # ---- 통계의 옵션 줄에 접두·접미와 옵션 레벨을 채운다 ----
 
+import json as _json, os as _os
+with open(_os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), 'base', 'categories.json'), encoding='utf-8') as _f:
+    CATEGORIES = tuple(_json.load(_f)['cli_categories'])
 OPTION = re.compile(r'((?:^|.* · )옵션 )(\S+)(.*)', re.S)
-CATEGORIES = (*FITS, 'weapon.onemace', 'weapon.staff', 'weapon.warstaff', 'weapon.bow', 'weapon.crossbow', 'weapon.spear', 'weapon.wand', 'weapon.sceptre', 'weapon.flail', 'armour.focus', 'armour.quiver', 'armour.buckler')
 
 
 def _options(wanted):

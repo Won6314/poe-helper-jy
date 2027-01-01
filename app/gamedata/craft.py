@@ -9,13 +9,12 @@ from app.contracts import CraftOption, CraftRule
 
 from . import items, naming, option, pool, store
 
-RES = {'fire': 'stat_3372524247', 'cold': 'stat_4220027924', 'lightning': 'stat_1671376347', 'chaos': 'stat_2923486259'}
-DUAL = {'fire': 'stat_378817135', 'cold': 'stat_3393628375', 'lightning': 'stat_3465022881'}       # 그 원소와 카오스 이중 저항
+_SRC = store.hand('sources.json')
+RES = dict(_SRC['craft_res'])
+DUAL = dict(_SRC['craft_dual'])
 ALL_LORDS = 'all'
-NAMELESS = {'stat_264262054': '마법사의 유산'}      # 거래소에는 무엇이 나왔는지까지 정해진 이름만 있다(수은의 유산). 바르기 전에는 14가지 가운데 무엇이 나올지 모른다
-# PoB는 스킬 레벨 옵션마다 묶음을 따로 두지만 함께 붙지 않는다: 모든 스킬 레벨 목걸이 매물 2,078개에 근접·투사체·소환수·주문과 함께 붙은 것이 없고(거래소 12-29), Craft of Exile의 modgroups도 하나다.
-# 에센스의 공격·주문 스킬 레벨은 Craft of Exile만 보고 넣었다
-GEM_LEVEL = re.compile(r'GlobalSkillGemLevel|GlobalIncrease\w*SkillGemLevel(Weapon)?|Essence(Attack|Spell)SkillLevel')
+NAMELESS = dict(_SRC['craft_nameless'])
+GEM_LEVEL = re.compile(_SRC['craft_gem_level_pattern'])
 
 
 def _weights(base_en):

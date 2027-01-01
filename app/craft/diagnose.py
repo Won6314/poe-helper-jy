@@ -67,12 +67,15 @@ class Sheet:
         self.own = [x for x in item.lines if x.side]
         self.count = Counter(x.side for x in self.own)
         self.cap = dict.fromkeys('PS', CAP[item.rarity])
-        self.cap['S'] += item.rarity == 'Rare' and "Serle's Triumph" in item.runes
+        import json as _json, os as _os
+        with open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+            _dc = _json.load(_f)['diagnose']
+        self.cap['S'] += item.rarity == 'Rare' and _dc['extra_suffix_rune'] in item.runes
         self.open = [s for s in 'PS' if self.count[s] < self.cap[s]]
         self.taken = {(o.side, o.group): x for x in self.own if (o := table.get(x.mod_id))}
         made = sum(x.kind == 'crafted' for x in self.own)
         self.state = {x.kind for x in self.own if x.kind != 'crafted'} | {k for k, on in (
-            ('crafted', made > ("Astrid's Creativity" in item.runes)), ('hidden', any(x.hidden for x in self.own)), ('mark', any(MARK.search(x.text) for x in self.own)),
+            ('crafted', made > (_dc['extra_crafted_rune'] in item.runes)), ('hidden', any(x.hidden for x in self.own)), ('mark', any(MARK.search(x.text) for x in self.own)),
             ('corrupted', item.corrupted), ('sanctified', item.sanctified)) if on}
         here = [r for r in gamedata.craft_rules() if not r.when.get('gone') and fits(r.when, item.category or '', item.ilvl or 100, (item.rarity,))]
         self.omens, self.families = [r for r in here if 'for' in r.when], {}

@@ -13,12 +13,15 @@ from app.contracts import FITS, CraftAsk, CraftPlan, CraftTry, FindQuery, GearGo
 from . import goals, held, numbers, scan, shopping, store, wearing
 from .card import LEAST, gain, mats, money, odds as odds_text
 
-MEMORY = min(10, base.MEMORY_GB) * 2**30
-ENOUGH, FILLS = 60, 5       # 훑기에 있어야 할 매물, 한 명령에서 할 검색
-SHOWN = 10                  # 확률을 모르는 길까지 볼 매물
-LOOKS, SEEK = 5, 2         # 목표에서 살 만한 매물이 아직 있는지 이만큼까지 한 번에 보고, 하나도 없을 때 새로 할 검색(사용자 12-29)
-TRIES, SELLERS = 2, 3       # 거래소에서 확인할 결과(사용자 12-27), 값으로 칠 판매자의 수
 HERE = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(HERE, 'config.json'), encoding='utf-8') as _f:
+    _PC = json.load(_f)['plan']
+
+MEMORY = min(_PC['memory_gb_cap'], base.MEMORY_GB) * 2**30
+ENOUGH, FILLS = _PC['enough'], _PC['fills']
+SHOWN = _PC['shown']
+LOOKS, SEEK = _PC['looks'], _PC['seek']
+TRIES, SELLERS = _PC['tries'], _PC['sellers']
 CODE = ('held.py', 'wearing.py', 'table.py', 'numbers.py', 'plan.py', 'scan.py', 'goals.py', 'shopping.py', '../market/match.py', *numbers.SOURCES)
 NOT_SEEN = f'징표로 {held.FORGE + 1}줄 이상 한꺼번에 바꾸기: 안 본 길'
 

@@ -3,7 +3,7 @@
 모양(Shape) = 그 줄이 있으면 반드시 채우는 조건들(tags), 분열 수, 빈 접두, 빈 접미. 검색 하나는 빈칸의 수가 같은 모양만 담는다.
 푼 표마다 모양의 상한(그 모양인 상태 가운데 가장 큰 값)을 요약해 두고(digest), 매물은 그것으로 먼저 거른 뒤 남은 것만 표에서 찾는다.
 """
-import heapq, math, os
+import heapq, json, math, os
 from collections import Counter, defaultdict, namedtuple
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -17,13 +17,16 @@ from app.contracts import CraftPath, FindQuery, Listing, ReadySearch, StatNeed
 from .goals import Goal
 from .numbers import LOCK, codes
 
-KEEP, LOOSE = 0.2, 0.15     # 살 만한 것은 평균 남는 돈이 완성품 값의 이만큼은 된다(사용자 12-29). 거를 때는 시세가 바뀐 것을 생각해 조금 넉넉히
-WALKED = 30                 # 지금 시세로 다시 셀 매물 수. 표를 푼 시세로 많이 남는 것부터
-SEARCHES = 5                # 보일 검색 수
-PAGE = 50                   # 검색 하나로 받는 매물 수
-FILTERS = 32                # 검색 하나에 넣는 조건의 수
-SEEN = 10                   # 어떤 줄 묶음의 최저가를 믿는 데 있어야 할 매물 수
-DAYS = 14                   # 창고에서 볼 기간
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _SC = json.load(_f)['shopping']
+
+KEEP, LOOSE = _SC['keep'], _SC['loose']
+WALKED = _SC['walked']
+SEARCHES = _SC['searches']
+PAGE = _SC['page']
+FILTERS = _SC['filters']
+SEEN = _SC['seen']
+DAYS = _SC['days']
 NEVER = float('-inf')
 Shape = namedtuple('Shape', 'tags locks prefix suffix')
 

@@ -1,0 +1,18 @@
+{
+  "other_tree_prefixes": ["Atlas", "Yellow", "White", "Red", "Brequel"],
+  "death_template": ": {char} 님이 사망했습니다",
+  "revive_text": "Got Instance Details from login server",
+  "prefilter": "Generating level|\\[SCENE\\] Set Source|allocated passive skill|\\] : ",
+  "system_patterns": {
+    "identify": "^: 아이템 (\\d+)개 식별됨",
+    "trade_accept": "^: 거래를 수락했습니다",
+    "trade_cancel": "^: 거래를 취소했습니다",
+    "item_destroyed": "^: 커서에 위치한 아이템이 파괴되었습니다",
+    "key": "^: (.+ 열쇠) 획득함",
+    "revealed": "^: (.+)의 입구가 드러났습니다",
+    "appeared": "^: (.+)(?:이|가) 모습을 드러냈습니다",
+    "needs": "^: (.+(?:이|가) 필요합니다)",
+    "locked": "^: 잠겨있습니다",
+    "death_crystal": "^: 죽음 수정 (\\d+)개 남음"
+  }
+}

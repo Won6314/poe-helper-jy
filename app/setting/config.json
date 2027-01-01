@@ -1,0 +1,27 @@
+{
+  "life": [
+    ["ehp", "TotalEHP", "버티는 양(EHP)"],
+    ["physMax", "PhysicalMaximumHitTaken", "한 방 한계 물리"],
+    ["fireMax", "FireMaximumHitTaken", "한 방 한계 화염"],
+    ["coldMax", "ColdMaximumHitTaken", "한 방 한계 냉기"],
+    ["lightningMax", "LightningMaximumHitTaken", "한 방 한계 번개"],
+    ["chaosMax", "ChaosMaximumHitTaken", "한 방 한계 카오스"],
+    ["life", "Life", "생명력"],
+    ["es", "EnergyShield", "에너지 보호막"],
+    ["armour", "Armour", "방어도"],
+    ["evasion", "Evasion", "회피"]
+  ],
+  "assume": [
+    "강력 기절, 포위, 방어구 파괴는 없음",
+    "늘 켜 두는 버프와 오라만 들어감. 충전, 격노, 함성, 최근에 했을 때 붙는 효과는 꺼짐",
+    "호신부와 플라스크 효과는 뺌",
+    "피해는 명중률을 넣은 한 타의 평균. 한 번 쓸 때 여러 번 때리는 스킬은 그 수를 곱하지 않음"
+  ],
+  "always": {"misc_buffMode": "EFFECTIVE", "DisableEHPGainOnBlock": true},
+  "off_slots": ["Flask", "Charm"],
+  "tree_allowed_keys": [
+    "ps", "bossEHP", "physMax", "eleMax", "stampede", "slam", "slamCry",
+    "slamAfter", "slamCryAfter", "hammer", "mobEHP", "stun", "rareAnchor",
+    "parts.blastBroken.hit"
+  ]
+}

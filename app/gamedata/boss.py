@@ -6,10 +6,10 @@ from app.contracts import BossSpec, EnemySpec, TargetPick
 
 from . import naming, store
 
-ELEMENTS = ('fire', 'cold', 'lightning', 'chaos')
-# PoB의 최상위 보스 기본값: 기절 한계 MORE 838%(ConfigOptions.lua의 Pinnacle). 방어도와 체력은 PoB가 스스로 정한다
-POB = {'PoB 최상위 보스': 9.38}
-CURSE = 30          # 희귀 등급에게 저주가 30% 덜 듣는다
+_SRC = store.hand('sources.json')
+ELEMENTS = tuple(_SRC['elements'])
+POB = dict(_SRC['pob_bosses'])
+CURSE = _SRC['curse_less']
 
 
 def _rows():

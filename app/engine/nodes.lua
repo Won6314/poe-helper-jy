@@ -34,8 +34,7 @@ function NODEOUT(n, scene, calc, extra)
   return ok and o or nil, on and -1 or 1, function() n.allocMode = mode; n.modList = ml0; if #more > 0 and on then RELINE(lines) end end, not ok and tostring(o) or nil
 end
 
-local CURVES = { { "arm", "%d%% more Armour", { -70, -50, -35, -25, -15, -7, 7, 15, 25, 40, 60, 90 } }, { "eblk", "%d%% more Block chance", { -60, -45, -32, -22, -14, -7, 7, 14, 25, 45 } },
-  { "acc", "%d%% more Accuracy Rating", { -60, -45, -30, -15, 15, 35, 70 } }, { "life", "+%d to maximum Life", { -900, -600, -400, -200, 200, 400, 600, 900 } } }
+local CURVES = ENGINE_CFG.node_curves
 local function probe(scene, a)
   local o, k = SCENE(scene); if not o then error("bad_input|" .. scene .. ": " .. k, 0) end
   local nc; for _, s in ipairs(a.no_crit) do nc = nc or s == scene end

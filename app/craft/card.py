@@ -1,17 +1,20 @@
 """제작 카드: 옵션 표, 남는 제작, 내가 낄 때 좋은 제작. 장비 칸의 카드는 옵션 표와 확정 강화다(견줄 값이 없어 남는 돈은 셈하지 않는다)."""
-import hashlib, json, re
+import hashlib, json, os, re
 
 from app import base, character, gamedata, ninja
 from app.contracts import CardLine, CraftPlan, CraftTry, Item, Slot, SlotCard
 
 from .table import fits
 
-QUALITY = 20            # 품질의 보통 상한
-RUNES = 3               # 카드에 보일 룬의 수
-LEAST = 1.0             # 확인한 뒤에도 이만큼(ex)은 남아야 권한다
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _CC = json.load(_f)['card']
+
+QUALITY = _CC['quality']
+RUNES = _CC['runes']
+LEAST = _CC['least']
 KIND = {'fractured': '분열', 'desecrated': '훼손', 'crafted': '제작'}
 NUM = r'[+-]?\d+(?:\.\d+)?'
-VERSION = 3             # 카드의 모양이나 셈을 바꾸면 올린다(저장한 카드를 버린다)
+VERSION = _CC['version']
 
 
 # ---- 글 ----

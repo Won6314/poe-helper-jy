@@ -1,0 +1,12 @@
+{
+  "default_attr": "Strength",
+  "default_jewel": "Ruby",
+  "essence_display_attrs": ["Strength", "Dexterity", "Intelligence"],
+  "local_stun_pattern": "^causes .*stun buildup",
+  "node_curves": [
+    ["arm", "%d%% more Armour", [-70, -50, -35, -25, -15, -7, 7, 15, 25, 40, 60, 90]],
+    ["eblk", "%d%% more Block chance", [-60, -45, -32, -22, -14, -7, 7, 14, 25, 45]],
+    ["acc", "%d%% more Accuracy Rating", [-60, -45, -30, -15, 15, 35, 70]],
+    ["life", "+%d to maximum Life", [-900, -600, -400, -200, 200, 400, 600, 900]]
+  ]
+}

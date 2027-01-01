@@ -237,7 +237,11 @@ def diff(now, goal, nodes):
     return out
 
 
-SIZE = {"small": 50, "attribute": 50, "notable": 74, "jewel": 66, "keystone": 112}      # 12-27 게임 화면에서 잰 테두리의 반지름. 키스톤은 PoB의 크기(120)를 같은 비로 줄인 어림
+import json
+import os
+
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"), encoding="utf-8") as _f:
+    SIZE = dict(json.load(_f)["overlay_size"])
 LOOK = {"image": "OnlyImage", "start": "ClassStart", "keystone": "Keystone", "notable": "Notable", "jewel": "Socket"}
 
 

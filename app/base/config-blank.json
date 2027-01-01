@@ -1,30 +1,40 @@
 {
  "_뜻": {
-  "이 파일": "기계 설정의 빈 견본. setup.sh가 설정이 없을 때만 helper/helper-settings/config.json으로 베낀다. 고치는 것은 그쪽이다. 비워 둔 것은 그 기능만 '설정이 없다'고 말하고 나머지는 돈다",
+  "이 파일": "기계 설정의 빈 견본이자 기본값. setup.sh가 설정이 없을 때만 helper/helper-settings/config.json으로 베낀다. 고치는 것은 그쪽이다. 비워 둔 것은 그 기능만 '설정이 없다'고 말하고 나머지는 돈다",
   "league": "거래소와 poe.ninja의 리그 이름(영어). 리그가 바뀌면 고친다",
   "character": "내 캐릭터 이름. 비우면 poe refresh(계정에서 받기)와 사망 화면이 안 된다. PoB 코드로 여는 것은 된다",
   "account": "내 계정 '이름#번호'. 내 매물을 시세에서 빼고 poe ledger mine이 쓴다",
+  "default_setting": "따로 지정하지 않았을 때 쓰는 기본 유저세팅 이름",
   "pc.host": "게임 PC의 ssh 주소나 ~/.ssh/config의 이름. 비우면 게임 화면에 띄우기와 데몬의 읽기가 안 된다",
   "pc.dir": "게임 PC에서 도우미를 깔 폴더. 윈도우 경로",
   "pc.log": "게임 로그(Client.txt나 KakaoClient.txt)의 자리. 윈도우 경로",
   "pc.filter_dir": "게임이 아이템 필터를 읽는 폴더(내 문서의 My Games\\Path of Exile 2)",
   "pc.task": "게임 PC의 작업 스케줄러에 올릴 이름",
   "pc.game_process": "게임 프로세스의 이름(.exe 없이). 카카오판은 PathOfExile_KG",
+  "pc.python": "게임 PC에서 대탐험 지도 엔진(isle_engine.py)을 돌릴 파이썬 경로",
+  "pc.isle_port": "대탐험 지도 엔진 로컬 HTTP 포트",
+  "pc.expedition_area_prefix": "대탐험 섬 지역 ID 접두어",
   "chrome": "로그인한 Chrome을 부르는 MCP 부르개 파일과 주소. 빌드 통계(poe usage), 판매 이력(poe ledger sales), poe.ninja 주소로 캐릭터 열기에 쓴다. 비워도 매물 찾기와 시세는 된다",
-  "kakao": "거래소 주소와 한도. ratio는 3시간보다 짧은 구간에서 거래소가 허락한 수 가운데 쓸 몫: pob PoB로 갈 때, realtime 카카오로 갈 때, batch 카카오로 가는 --wait",
-  "overlay_ttl.rare": "복사한 아이템의 판정이 게임 화면에 떠 있는 초",
-  "deathcap": "사망 화면. before_ms 죽기 전 몇 ms부터(0이면 안 찍음), before_every_ms 그 간격, after [사망 뒤 몇 ms까지, 몇 ms마다], keep_deaths 게임 PC에 둘 수, foreground_only 게임이 맨 앞일 때만"
+  "kakao": "거래소 주소와 한도. ratio는 짧은 구간 비율, share는 긴 구간(long_sec 이상) 몫 비율, rules는 서버 응답 전 기본 한도표",
+  "overlay_ttl": "게임 화면 슬롯별 표시 유지 시간(초): guide(패시브), rare(복사 판정/재산), info(일반 알림), death(사망 캡처 알림)",
+  "deathcap": "사망 화면. before_ms 죽기 전 몇 ms부터(0이면 안 찍음), before_every_ms 그 간격, after [사망 뒤 몇 ms까지, 몇 ms마다], keep_deaths 게임 PC에 둘 수, foreground_only 게임이 맨 앞일 때만",
+  "live": "실시간 로그·사망 기록 보관일 및 연결 신호 타임아웃(초)",
+  "daemon": "데몬 운영 설정(창고 검색식 위키 주제명 등)"
  },
  "league": "Conquerors of Wraeclast",
  "character": "",
  "account": "",
+ "default_setting": "내빌드",
  "pc": {
   "host": "",
   "dir": "",
   "log": "",
   "filter_dir": "",
   "task": "poe2-helper",
-  "game_process": "PathOfExile_KG"
+  "game_process": "PathOfExile_KG",
+  "python": "C:\\ProgramData\\anaconda3\\python.exe",
+  "isle_port": 47831,
+  "expedition_area_prefix": "ExpeditionLogBook_"
  },
  "chrome": {
   "mcp_caller": "",
@@ -38,10 +48,28 @@
    "batch": 0.5,
    "pob": 0.7
   },
-  "realtime_max_wait_sec": 45
+  "share": {
+   "batch": 0.5,
+   "realtime": 0.75,
+   "user": 1.0
+  },
+  "realtime_max_wait_sec": 45,
+  "patient_sec": 60,
+  "long_sec": 10800,
+  "keep_sec": 21600,
+  "rules": {
+   "search_pob": [[3, 5, 60], [8, 10, 60], [15, 60, 120], [60, 300, 1800], [600, 21600, 3600]],
+   "fetch_pob": [[6, 4, 10], [12, 4, 10], [16, 12, 300], [100, 300, 300], [1000, 10800, 1800]],
+   "search": [[5, 10, 60], [15, 60, 300], [30, 300, 1800], [600, 21600, 3600]],
+   "fetch": [[12, 4, 10], [16, 12, 300], [50, 300, 300], [1000, 21600, 1800]],
+   "history": [[5, 60, 60], [10, 600, 120], [15, 10800, 3600]]
+  }
  },
  "overlay_ttl": {
-  "rare": 20
+  "guide": 43200,
+  "rare": 20,
+  "info": 20,
+  "death": 8
  },
  "deathcap": {
   "before_ms": 5000,
@@ -49,5 +77,32 @@
   "after": [[30000, 500], [180000, 2000], [600000, 5000]],
   "keep_deaths": 30,
   "foreground_only": true
+ },
+ "live": {
+  "signal_sec": 60,
+  "event_days": 14,
+  "keep_days": 30,
+  "max_wait_sec": 15,
+  "tail_sec": 60
+ },
+ "daemon": {
+  "stash_searches_topic": "서판 제작 탭 검색식"
+ },
+ "pob": {
+  "folder": "pob-engine/next",
+  "version": "60e8e7c4b"
+ },
+ "heavy": {
+  "slice": "poe2heavy.slice",
+  "max_cpus": 28,
+  "max_memory_gb": 32,
+  "worker_cap": 8
+ },
+ "build": {
+  "res_cap": 75.0,
+  "default_damage_types": ["화염", "물리"],
+  "slot_aliases": {"신발": "boots", "벨트": "belt", "메이스": "weapon1"},
+  "default_attr": "Strength",
+  "default_jewel": "Ruby"
  }
 }

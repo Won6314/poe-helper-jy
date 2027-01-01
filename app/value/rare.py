@@ -13,21 +13,23 @@ from app.contracts import StatNeed
 from app.value import fit
 from app.value.fit import query
 
-RES = {'stat_3372524247': 1, 'stat_4220027924': 1, 'stat_1671376347': 1, 'stat_2901986750': 3}
-RES_SUM = {**RES, 'stat_378817135': 1, 'stat_3393628375': 1, 'stat_3465022881': 1}      # 합을 찾을 때는 카오스와 한 줄인 원소 저항도 센다
-ELE = 'ele'                             # 조건 '원소 저항 합'의 이름
-DEFENCES = ('방어도', '회피', '에너지 보호막')
-LOCAL_DEF = frozenset(('stat_3484657501', 'stat_53045048', 'stat_4052037485', 'stat_1062208444', 'stat_124859000', 'stat_4015621042',
-                       'stat_3321629045', 'stat_2451402625', 'stat_1999113824', 'stat_3523867985'))
-KINDS = ('explicit', 'fractured', 'desecrated', 'crafted')
-SPECIAL_KINDS, SPECIAL_WEIGHT = ('fractured', 'desecrated', 'crafted'), 0.6     # 저절로는 안 붙는 옵션의 가장 낮은 중요도
-IMPLICIT = 0.7                          # 고정 옵션은 점수에만 이만큼 넣고 조건에는 안 넣는다
-MIN_WEIGHT, MIN_CONTRIB, MIN_DEFENCE = 0.3, 0.30, 0.40
-GOOD_ROLL, MOST = 0.7, 4
-FIRST, NEXT, LOW = 0.85, 0.80, 0.60     # 굴림을 이만큼까지 낮춰 찾는다
-DROP_MAX = 2
-JUNK_STATS = ('stat_803737631', 'stat_691932474', 'stat_1263695895')
-WITHIN = '1week'                        # 거래소에는 이틀이 없다. 넓게 찾고 올린 때로 직접 거른다. 묵은 매물도 보여야 '오래 묵은 것뿐'을 안다
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sell_score.json'), encoding='utf-8') as _f:
+    _R = json.load(_f)['_rare_rules']
+
+RES = dict(_R['res'])
+RES_SUM = {**RES, **_R['res_sum_extra']}
+ELE = _R['ele']
+DEFENCES = tuple(_R['defences'])
+LOCAL_DEF = frozenset(_R['local_def'])
+KINDS = tuple(_R['kinds'])
+SPECIAL_KINDS, SPECIAL_WEIGHT = tuple(_R['special_kinds']), _R['special_weight']
+IMPLICIT = _R['implicit']
+MIN_WEIGHT, MIN_CONTRIB, MIN_DEFENCE = _R['min_weight'], _R['min_contrib'], _R['min_defence']
+GOOD_ROLL, MOST = _R['good_roll'], _R['most']
+FIRST, NEXT, LOW = _R['first'], _R['next'], _R['low']
+DROP_MAX = _R['drop_max']
+JUNK_STATS = tuple(_R['junk_stats'])
+WITHIN = _R['within']
 
 
 @dataclasses.dataclass(frozen=True)

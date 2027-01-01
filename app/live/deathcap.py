@@ -16,15 +16,13 @@ from app.contracts import Death, DeathcapConfig, GameEvent, Measurement
 
 from . import core, log
 
-KEEP_DAYS = 30
-MAX_WAIT_SEC = 15        # 게임 PC가 저장을 마치기를 기다리는 시간. 넘으면 다음에 받는다
-TAIL_SEC = 60            # 단계표가 끝나고 이만큼 지났으면 마쳤다는 줄이 없어도(도우미가 꺼졌다) 더 찍히지 않는다
-DEFAULT = {"before_ms": 5000, "before_every_ms": 250, "after": [[30000, 500], [180000, 2000], [600000, 5000]], "revive_pattern": log.revive_pattern()}      # 기계 설정에 없을 때
+def _live_cfg():
+    return base.config().live
 
 
 def config() -> DeathcapConfig:
     c = base.config()
-    d = {**DEFAULT, **c.deathcap}
+    d = {"revive_pattern": log.revive_pattern(), **c.deathcap}
     path = d.get("log") or c.pc.get("log")
     if not c.character or not path:
         raise base.ToolError("not_set", "캐릭터 이름이나 게임 로그의 자리가 비어 있다", "helper-settings/config.json의 character와 게임 로그 자리를 적는다")
@@ -72,14 +70,15 @@ def note_death(event: GameEvent, now: Measurement | None, at_least: int | None =
 def pull_deaths() -> list[Death]:
     """그림을 아직 안 받은 사망과 적지 못한 사망을 받는다. 돌려주는 것은 이번에 다 받은 것"""
     have = _rows()
-    missed = (_death(e, None, None) for e in core.events(core.EVENT_DAYS * 1440, ("death",)))
+    missed = (_death(e, None, None) for e in core.events(core.event_days() * 1440, ("death",)))
     left = {d.key: d for d in (*(d for d in missed if d.key not in have), *have.values()) if not d.done}
     if not left:
         return []
-    end = max((until for until, _ in config().after), default=0) / 1000 + TAIL_SEC
+    lcfg = _live_cfg()
+    end = max((until for until, _ in config().after), default=0) / 1000 + lcfg["tail_sec"]
     over = tuple(d.key for d in left.values() if time.time() - datetime.datetime.fromisoformat(d.at).timestamp() > end)
     out = []
-    for key, (done, files, why) in pc.fetch_deaths(list(left), MAX_WAIT_SEC, over).items():
+    for key, (done, files, why) in pc.fetch_deaths(list(left), lcfg["max_wait_sec"], over).items():
         if not done:
             continue
         folder = base.var("deathcap", left[key].at[:10])
@@ -98,7 +97,7 @@ def ms(path: str) -> int:
 
 
 def clean() -> int:
-    cut = core.ago(days=KEEP_DAYS)[:10]
+    cut = core.ago(days=_live_cfg()["keep_days"])[:10]
     n = core.clean_events()
     for folder in glob.glob(base.var("deathcap", "????-??-??")):
         if os.path.basename(folder) < cut:

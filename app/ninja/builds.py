@@ -2,7 +2,7 @@
 
 옵션은 닌자의 옵션 이름과 단계 번호로만 적는다("옵션 IncreasedLife8"). 접두·접미와 옵션 레벨은 cli가 gamedata로 채운다.
 """
-import base64, collections, dataclasses, datetime, itertools, os, re, statistics, zlib
+import base64, collections, dataclasses, datetime, itertools, json, os, re, statistics, zlib
 from typing import Literal
 
 from app import base, gamedata
@@ -11,18 +11,18 @@ from app.contracts import SLOT_KO, PeopleList, PeopleQuery, PersonRow, ReceivedB
 from .economy import KST
 from .web import Web, shape
 
-# 닌자의 칸은 둘씩 묶여 있다: (이름, 닌자의 칸, 우리 칸)
-GROUPS = (('반지', ('Ring', 'Ring2'), ('ring1', 'ring2')), ('목걸이', ('Amulet',), ('amulet',)), ('허리띠', ('Belt',), ('belt',)), ('투구', ('Helm',), ('helmet',)),
-          ('갑옷', ('BodyArmour',), ('body',)), ('장갑', ('Gloves',), ('gloves',)), ('장화', ('Boots',), ('boots',)), ('무기', ('Weapon', 'Weapon2'), ('weapon1', 'weapon1_swap')),
-          ('보조 무기', ('Offhand', 'Offhand2'), ('weapon2', 'weapon2_swap', 'shield')), ('주얼', ('PassiveJewels',), ('gloves_jewel', 'jewel')))
-KINDS = ('fractured', 'explicit', 'crafted', 'desecrated')
-MADE = {'fractured': '분열', 'crafted': '제작', 'desecrated': '훼손'}
-SHARE = 0.3             # usage all: 레어의 이만큼에 있으면 그 빌드가 쓰는 옵션으로 센다
-CLASSES = 10            # usage top: 사람이 많은 직업 몇 개까지 보나
-TOP_AGE_S = 6 * 3600    # usage top: 비율은 답 여럿을 함께 세므로 받은 때가 이보다 벌어지지 않게 한다
-MOST = 100              # 닌자가 한 번에 주는 사람 수
-PEOPLE_AGE_S = 3600     # 같은 조건을 이 안에 다시 물으면 받은 답을 쓴다
-PEOPLE_KEEP = 100       # 남기는 목록 수
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _BC = json.load(_f)['builds']
+
+GROUPS = tuple((name, tuple(ns), tuple(ours)) for name, ns, ours in _BC['groups'])
+KINDS = tuple(_BC['kinds'])
+MADE = dict(_BC['made'])
+SHARE = _BC['share']
+CLASSES = _BC['classes']
+TOP_AGE_S = _BC['top_age_s']
+MOST = _BC['most']
+PEOPLE_AGE_S = _BC['people_age_s']
+PEOPLE_KEEP = _BC['people_keep']
 
 
 def _group(slot):
@@ -156,8 +156,7 @@ def _all(people_of, groups):
     return rows
 
 
-# 글로 세는 조건: 옵션 글(영어)에 맞는 줄 수
-TEXT = {'냉각면역': r'immune to chill', '동결불가': r'cannot be frozen', '부패': r'decompose', '원소적용': r'armour also applies to elemental damage'}
+TEXT = dict(_BC['text_patterns'])
 HAS = ('희귀도줄', '희귀도', '공격추가줄', '생명', '총저항', '총카저', '총번저', '저항규모', *TEXT)
 
 

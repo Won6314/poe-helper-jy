@@ -1,4 +1,4 @@
-# The map engine of the expedition (isle_engine.py, a program of its own on this PC). Dot-sourced by marketwin.ps1.
+﻿# The map engine of the expedition (isle_engine.py, a program of its own on this PC). Dot-sourced by marketwin.ps1.
 # [시작] of a content with engine = $true starts it for the island the game log names, [끝내기] ends it. It reads the screen and opens its edit window by itself.
 # This side only: shows what it says in the small window, draws its marks over the game (clicks go through), passes its questions (/ask) to the server and the server's answers (/plans) back,
 # and the key Ctrl+Shift+` goes between its edit window and the marks.
@@ -137,14 +137,18 @@ public class P2Isle : P2Engine {
 }
 '@
 $ISLE = @{ eng = $null; on = $false; python = 'C:\ProgramData\anaconda3\python.exe'; program = (Join-Path $Dir 'isle_engine.py'); plans = (Join-Path $Dir 'isle.json')
+           port = 47831; areaPrefix = 'ExpeditionLogBook_'
            seed = $null; why = ''; logOff = [int64]-1; logAt = [DateTime]::MinValue; area = $null; areaSeed = $null
            ask = $null; askNo = 0; askAt = $null; plansAt = [DateTime]::MinValue; look = $null; lookK = 0.0; keyOk = $false; keySeen = 0
            more = '' }      # more: only the check gives the engine more to start with (a recording)
 
+if ($S -and $S.isle_python) { $ISLE.python = [string]$S.isle_python }
+if ($S -and $S.isle_port) { $ISLE.port = [int]$S.isle_port }
+if ($S -and $S.expedition_area_prefix) { $ISLE.areaPrefix = [string]$S.expedition_area_prefix }
 $IslePy = Join-Path $Dir 'python.txt'      # written when the helper itself runs on this PC: its own Python
 if (Test-Path -LiteralPath $IslePy) { $ISLE.python = [IO.File]::ReadAllText($IslePy).Trim() }
 
-function Isle-Init { $ISLE.eng = New-Object P2Isle; $ISLE.eng.Begin() }
+function Isle-Init { $ISLE.eng = New-Object P2Isle; $ISLE.eng.Port = [int]$ISLE.port; $ISLE.eng.Begin() }
 
 function Isle-Open {
   $ISLE.on = $true; $ISLE.seed = $null; $ISLE.why = ''; $ISLE.ask = $null; $ISLE.askAt = $null; $ISLE.look = $null; $ISLE.logAt = [DateTime]::MinValue
@@ -179,7 +183,7 @@ function Isle-Start {
   if (-not (Test-Path -LiteralPath $ISLE.program)) { $ISLE.why = '지도 엔진이 깔려 있지 않습니다 (poe pc install)'; return }
   if (-not $DC.log -or -not (Test-Path -LiteralPath $DC.log)) { $ISLE.why = '게임 로그의 자리를 몰라 섬을 알 수 없습니다'; return }
   Isle-Area
-  if ($ISLE.area -notlike 'ExpeditionLogBook_*') { $ISLE.why = '섬에 들어가면 지도 엔진을 켭니다.'; return }
+  if ($ISLE.area -notlike ($ISLE.areaPrefix + '*')) { $ISLE.why = '섬에 들어가면 지도 엔진을 켭니다.'; return }
   $ISLE.seed = $ISLE.areaSeed; $ISLE.why = ''
   $ISLE.eng.Open($ISLE.python, ('"{0}" --seed {1} --parent {2} --port {3}{4}' -f $ISLE.program, $ISLE.seed, $PID, $ISLE.eng.Port, $ISLE.more))
 }

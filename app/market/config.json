@@ -1,0 +1,52 @@
+{
+  "finds": {
+    "again": 4,
+    "fill_n": 30,
+    "fill_every": 10800,
+    "same_min": 10,
+    "many": 24,
+    "stored_h": 24,
+    "collect": 50,
+    "shelf_h": 72,
+    "wide": 200,
+    "near": 0.97,
+    "enough": 0.9,
+    "off": 1.2
+  },
+  "query": {
+    "exact_max": 9,
+    "spread": 1.22,
+    "resist_bonus": 0.30,
+    "suffix_bonus": 0.60,
+    "molten_bonus": 0.40,
+    "ring_catalyst": 1.7,
+    "amulet_catalyst": 1.7,
+    "jewel_catalyst": 1.2,
+    "chest": "armour.chest",
+    "unsure": {
+      "armour.boots": ["stat_258119672", "stat_924253255", "stat_3377888098", "stat_2250533757"],
+      "armour.helmet": ["stat_3143918757"],
+      "armour.gloves": ["stat_1303248024", "stat_1829102168", "stat_587431675", "stat_2557965901"],
+      "accessory.amulet": ["stat_458438597"],
+      "accessory.ring": ["stat_2974417149", "stat_2074866941", "stat_3482326075", "stat_1691403182", "stat_124131830", "stat_458438597"],
+      "accessory.belt": ["stat_789117908", "stat_458438597", "stat_2162097452"],
+      "weapon.staff": ["stat_3398787959"],
+      "weapon.wand": ["stat_3398787959"]
+    }
+  },
+  "watch": {
+    "bands": [[1, "1 이하"], [5, "1~5"], [10, "5~10"], [20, "10~20"], [null, "20 초과"]],
+    "shapes": [
+      ["근접+2", ["stat_9187492"], 2],
+      ["원소적용", ["stat_3362812763"], null],
+      ["원소저항", ["stat_3372524247", "stat_4220027924", "stat_1671376347", "stat_2901986750"], null],
+      ["카오스", ["stat_2923486259"], null],
+      ["이중", ["stat_378817135", "stat_3393628375", "stat_3465022881"], null]
+    ],
+    "least": 3
+  },
+  "cards": {
+    "mc_out_bin": "~/.local/bin/mc-out",
+    "share_timeout_s": 30
+  }
+}

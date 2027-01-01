@@ -10,22 +10,25 @@ from dataclasses import replace
 from app import base
 from app.base import ToolError
 
-PORT = 8080
-WALLS = ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '169.254.0.0/16')      # 막혀 있어야 여는 길. 게이트웨이는 규칙으로 막아 길 표에 안 보이므로 이어 보아 안다(refused)
-WALL_SEC = 75                              # 막기를 기다리는 초. 컴퓨터가 바쁘면 도커가 20초를 넘긴다(12-29). 도커를 부르는 제한 60초보다 길어야 그쪽의 까닭이 먼저 나온다
-TUNNEL_SEC, TUNNELS, NAMED_SEC = 30, 4, 100      # 임시 주소를 기다리는 초, 늦으면 새로 띄우는 횟수, 받은 주소가 퍼지기를 기다리는 초
-NAMES = ('kevin.ns.cloudflare.com', 'marjory.ns.cloudflare.com')      # trycloudflare.com의 정본 이름 서버
-WRONG = 5                                  # 이만큼 틀리면 꺼진다
-WAITING = 3                                # 셈 하나가 도는 동안 기다릴 수 있는 물음
-COOKIE, HEAD = 'poe2web', 'X-Poe2-Web'     # 쿠키의 이름, 모든 POST에 있어야 하는 머리말(다른 사이트의 글은 못 붙인다)
-TEXT_MAX, ASK_MAX, SHOT_MAX = 20 * 1024, 64 * 1024, 15 * 1024 * 1024
-WIDE, HIGH = 3840, 2160
+TALK, HERE = '/app/talk', os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(HERE, 'config.json'), encoding='utf-8') as _f:
+    _WC = json.load(_f)
+
+PORT = _WC['port']
+WALLS = tuple(_WC['walls'])
+WALL_SEC = _WC['wall_sec']
+TUNNEL_SEC, TUNNELS, NAMED_SEC = _WC['tunnel_sec'], _WC['tunnels'], _WC['named_sec']
+NAMES = tuple(_WC['names'])
+WRONG = _WC['wrong']
+WAITING = _WC['waiting']
+COOKIE, HEAD = 'poe2web', 'X-Poe2-Web'
+TEXT_MAX, ASK_MAX, SHOT_MAX = _WC['text_max'], _WC['ask_max'], _WC['shot_max']
+WIDE, HIGH = _WC['wide'], _WC['high']
 LOGIN_FIRST = '값은 아직 모름: 이 아이템의 값은 로그인해야 찾습니다. [게임 로그인]을 하고 다시 붙여 주세요'
-TALK, HERE ='/app/talk', os.path.dirname(os.path.abspath(__file__))
 LINK = re.compile(r'https://(?:poe\.kakaogames\.com|www\.pathofexile\.com)/\S+')
-PARTS = {'투구': 'armour.helmet', '갑옷': 'armour.chest', '장갑': 'armour.gloves', '장화': 'armour.boots', '방패': 'armour.shield', '허리띠': 'accessory.belt', '목걸이': 'accessory.amulet',
-         '반지': 'accessory.ring', '주얼': 'jewel', '양손 철퇴': 'weapon.twomace', '양손 검': 'weapon.twosword', '한손 철퇴': 'weapon.onemace', '활': 'weapon.bow', '쇠뇌': 'weapon.crossbow', '창': 'weapon.spear',
-         '육척봉': 'weapon.warstaff', '지팡이': 'weapon.staff', '마법봉': 'weapon.wand', '셉터': 'weapon.sceptre'}
+with open(os.path.join(os.path.dirname(HERE), 'base', 'categories.json'), encoding='utf-8') as _cf:
+    _CAT = json.load(_cf)
+PARTS = {_CAT['parts_ko'][k]: k for k in _CAT['web_parts_keys']}
 
 
 # ---- 막힌 길 ----

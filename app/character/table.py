@@ -2,7 +2,7 @@
 import concurrent.futures, dataclasses, math, re
 from typing import Any
 
-from app import engine, gamedata
+from app import base as _base, engine, gamedata
 from app import setting as settings
 from app.base import ToolError
 from app.contracts import Affinity, AffinityStep, CharacterSummary, CompareColumn, CompareTable, GearStat, ModRow, ModSource, ModTable, ModText, Money, Numbers, NumbersTable
@@ -177,9 +177,10 @@ def _wear(score, base, col, pct, belts):
     if any(pct.get(k) is None for k in score.wear):
         return None, None, '끼울지의 기준이 되는 값을 못 쟀다'
     total = round(sum(pct[k] for k in score.wear), 1)
-    broken = [f"{ko} {col.values['res.' + k]:g}%" for k, ko in ELE.items() if base.values.get('res.' + k, 0) >= 75 > col.values.get('res.' + k, 75)]
+    cap = float(_base.config().build['res_cap'])
+    broken = [f"{ko} {col.values['res.' + k]:g}%" for k, ko in ELE.items() if base.values.get('res.' + k, 0) >= cap > col.values.get('res.' + k, cap)]
     if score.keep_res and broken:
-        return 'broken_res', total, '저항이 75% 아래로 깨짐: ' + ', '.join(broken)
+        return 'broken_res', total, f'저항이 {cap:g}% 아래로 깨짐: ' + ', '.join(broken)
     return 'wear' if total >= score.wear_min_pct else 'loss' if total <= -score.wear_min_pct else 'same', total, None
 
 
@@ -221,7 +222,7 @@ def korean_lines(lines):
     if not lines:
         return {}
     try:
-        item = gamedata.read_pob('\n'.join(['Rarity: RARE', 'Lines', 'Ruby', 'Implicits: 0', *lines]))
+        item = gamedata.read_pob('\n'.join(['Rarity: RARE', 'Lines', _base.config().build['default_jewel'], 'Implicits: 0', *lines]))
     except ToolError:
         return {}
     return {x.en: x.text for x in item.lines if x.en and x.text}

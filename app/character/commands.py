@@ -10,7 +10,7 @@ from . import change as _swap, files, pobfile, scores as _weights, table as _com
 from .change import slot_ko
 from .short import RES
 
-SLOTS = {**{ko.replace(' ', ''): s for s, ko in SLOT_KO.items()}, '신발': 'boots', '벨트': 'belt', '메이스': 'weapon1'}
+SLOTS = {**{ko.replace(' ', ''): s for s, ko in SLOT_KO.items()}, **base.files._blank()['build']['slot_aliases']}
 PICK = {'힘': 'Strength', '민첩': 'Dexterity', '지능': 'Intelligence'}
 WEAR = {'wear': '끼우세요', 'loss': '끼우면 손해', 'same': '비슷함', 'broken_res': '저항 깨짐', 'few_charms': '호신부 칸 모자람'}
 HOW = """바꿀 것(여럿이면 한 번에, /로 끊으면 파일을 따로):
@@ -339,7 +339,7 @@ def _shown(kinds):
 
 
 def _do_numbers(a):
-    kinds = a.type or ['화염', '물리']
+    kinds = a.type or list(base.config().build['default_damage_types'])
     show, open_, people, lost = _shown(kinds), None, [], {}
     if a.open:
         by = {_flat(group_ko(g)): g for g in _shown(KIND)}

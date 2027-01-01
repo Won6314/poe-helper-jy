@@ -1,5 +1,6 @@
 """모듈 사이를 오가는 DTO의 정본. 표기 규칙은 설계 5.0이고 app/base/dto.py가 이 규칙으로 읽고 쓴다."""
 from __future__ import annotations
+import json as _json, os as _os
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -18,8 +19,9 @@ SLOT_KO = {"weapon1": "무기", "weapon2": "방패1", "weapon1_swap": "교체무
 SLOT_POB = {"weapon1": ("Weapon 1",), "weapon2": ("Weapon 2",), "weapon1_swap": ("Weapon 1 Swap",), "weapon2_swap": ("Weapon 2 Swap",), "shield": ("Weapon 2", "Weapon 2 Swap"), "helmet": ("Helmet",),
             "body": ("Body Armour",), "gloves": ("Gloves",), "boots": ("Boots",), "belt": ("Belt",), "amulet": ("Amulet",), "ring1": ("Ring 1",), "ring2": ("Ring 2",), "gloves_jewel": ("Gloves Jewel Socket 1",),
             "flask1": ("Flask 1",), "flask2": ("Flask 2",), "charm1": ("Charm 1",), "charm2": ("Charm 2",), "charm3": ("Charm 3",)}       # 트리의 주얼 칸 "jewel:24912"는 표에 없고 규칙이다: "Jewel 24912"
-FITS = {"armour.helmet": ("helmet",), "armour.chest": ("body",), "armour.gloves": ("gloves",), "armour.boots": ("boots",), "armour.shield": ("shield",), "accessory.belt": ("belt",),
-        "accessory.amulet": ("amulet",), "accessory.ring": ("ring1", "ring2"), "weapon.twomace": ("weapon1", "weapon1_swap"), "jewel": ("gloves_jewel",)}       # 거래소의 종류 → 끼울 수 있는 칸. 없는 종류는 못 끼운다
+with open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "base", "categories.json"), encoding="utf-8") as _f:
+    _CAT_DATA = _json.load(_f)
+FITS = {k: tuple(v) for k, v in _CAT_DATA["fits"].items()}
 
 
 # -------- 5.1 아이템과 돈 --------

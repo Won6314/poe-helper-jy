@@ -6,12 +6,12 @@ from app.base import ToolError, dto
 from app.contracts import FindResult, TextTable, WatchReport
 from . import finds, site, store
 
-BANDS = ((1, '1 이하'), (5, '1~5'), (10, '5~10'), (20, '10~20'), (float('inf'), '20 초과'))      # div
-# 모양: 값을 크게 가르는 옵션이 무엇무엇 붙었나. (이름, 거래소 번호들, 값 | None = 아무 값)
-SHAPES = (('근접+2', ('stat_9187492',), 2), ('원소적용', ('stat_3362812763',), None),
-          ('원소저항', ('stat_3372524247', 'stat_4220027924', 'stat_1671376347', 'stat_2901986750'), None),
-          ('카오스', ('stat_2923486259',), None), ('이중', ('stat_378817135', 'stat_3393628375', 'stat_3465022881'), None))
-LEAST = 3
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _WC = json.load(_f)['watch']
+
+BANDS = tuple((float('inf') if lo is None else lo, label) for lo, label in _WC['bands'])
+SHAPES = tuple((name, tuple(stats), val) for name, stats, val in _WC['shapes'])
+LEAST = _WC['least']
 
 
 def _path(name):

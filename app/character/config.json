@@ -1,0 +1,5 @@
+{
+  "fresh_sec": 60,
+  "keep_days": {"compare": 14, "judge": 2, "people": 14},
+  "quest_skip": ["AverageDamage", "Speed", "TotalDPS", "TotalEHP"]
+}

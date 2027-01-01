@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
+import json
 import math
+import os
 import random
 import time
 
@@ -15,10 +17,13 @@ from app.base import ToolError
 from app.contracts import EngineChange
 from .approx import Table
 
-CPU = 4              # 나란히 돌리는 프로세스
-REACH = 14           # 지금 트리에서 이만큼 안의 노드만 본다
-STEP = 0.05          # 이만큼은 올라야 나아진 것으로 본다
-TURN = 8             # 이만큼 펼쳐도 나아지지 않으면 가지째 빼 본다
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"), encoding="utf-8") as _f:
+    _SRC = json.load(_f)["search"]
+
+CPU = _SRC["cpu"]
+REACH = _SRC["reach"]
+STEP = _SRC["step"]
+TURN = _SRC["turn"]
 G = {}               # 갈라져 나온 프로세스가 물려받는 것
 
 

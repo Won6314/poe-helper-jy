@@ -91,7 +91,8 @@ def _stats(trade):
 
 # ---------- 보스
 
-BOSSES = ('The Arbiter of Ash', 'The Arbiter of Divinity', 'Xesht, We That Are One', 'The King in the Mists', 'Olroth, Origin of the Fall', 'Zarokh, the Temporal', 'The Trialmaster', 'Kosis, The Revelation', 'The Bodach')
+_SRC = store.hand('sources.json')
+BOSSES = tuple(_SRC['bosses'])
 
 
 def boss_row(en, stuns):
@@ -186,7 +187,7 @@ def _tree(trade):
 
 # ---------- 제작: 옵션의 줄
 
-LORDS = ('ulaman_mod', 'kurgal_mod', 'amanamu_mod')
+LORDS = tuple(_SRC['lords'])
 _NUMS = re.compile(r'\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)|(?<![\w.])(\d+(?:\.\d+)?)')
 
 
@@ -219,9 +220,7 @@ def _mod(mid, m):
             'stats': ['stat_' + k for k in order], 'spans': spans, 'range': spans[0] if spans else [0.0, 0.0], 'lord': next((t for t in LORDS if t in keys or t in tags), None)}
 
 
-# 촉매가 키우는 옵션의 꼬리표. 말은 poe2db의 촉매 글, 꼬리표는 PoB의 modTags(Classes/Item.lua의 catalystTags와 같다)
-_WORDS = {'Life': ['life'], 'Mana': ['mana'], 'Armour , Evasion and Energy Shield': ['defences', 'armour', 'evasion', 'energy_shield'], 'Physical': ['physical'], 'Fire': ['fire'], 'Cold': ['cold'], 'Lightning': ['lightning'],
-          'Chaos': ['chaos'], 'Attack': ['attack'], 'Caster': ['caster'], 'Speed': ['speed'], 'Attribute': ['attribute'], 'Minion': ['minion']}
+_WORDS = _SRC['catalyst_words']
 
 
 def _catalysts(dumps, raw):
@@ -293,14 +292,8 @@ def _pools(trade):
 
 # ---------- 이름
 
-PAGES = ('Helmets', 'Body_Armours', 'Gloves', 'Boots', 'Tower_Shields', 'Crest_Shields', 'Targes', 'Bucklers', 'Foci', 'Quivers', 'Belts', 'Amulets', 'Rings', 'One_Hand_Maces', 'Two_Hand_Maces', 'Sceptres', 'Spears', 'Bows',
-         'Crossbows', 'Quarterstaves', 'Wands', 'Staves', 'Claws', 'Daggers', 'One_Hand_Swords', 'Two_Hand_Swords', 'One_Hand_Axes', 'Two_Hand_Axes', 'Flails', 'Talismans', 'Jewels', 'Traps', 'Charms', 'Life_Flasks', 'Mana_Flasks')
-# poe2db가 적는 아이템 종류 -> 거래소의 종류(이름은 PoB Classes/TradeHelpers.lua). 거래소의 목록은 큰 갈래까지만 준다
-CATEGORY = {'Helmet': 'armour.helmet', 'BodyArmour': 'armour.chest', 'Gloves': 'armour.gloves', 'Boots': 'armour.boots', 'Shield': 'armour.shield', 'TowerShield': 'armour.shield', 'CrestShield': 'armour.shield', 'Targe': 'armour.shield',
-            'Buckler': 'armour.buckler', 'Focus': 'armour.focus', 'Quiver': 'armour.quiver', 'Belt': 'accessory.belt', 'Amulet': 'accessory.amulet', 'Ring': 'accessory.ring', 'OneHandMace': 'weapon.onemace', 'TwoHandMace': 'weapon.twomace',
-            'Sceptre': 'weapon.sceptre', 'Spear': 'weapon.spear', 'Bow': 'weapon.bow', 'Crossbow': 'weapon.crossbow', 'Warstaff': 'weapon.warstaff', 'Wand': 'weapon.wand', 'Staff': 'weapon.staff', 'Claw': 'weapon.claw', 'Dagger': 'weapon.dagger',
-            'OneHandSword': 'weapon.onesword', 'TwoHandSword': 'weapon.twosword', 'OneHandAxe': 'weapon.oneaxe', 'TwoHandAxe': 'weapon.twoaxe', 'Flail': 'weapon.flail', 'Talisman': 'weapon.talisman', 'TrapTool': 'weapon.trap', 'Jewel': 'jewel',
-            'UtilityFlask': 'charm', 'LifeFlask': 'flask.life', 'ManaFlask': 'flask.mana'}
+PAGES = tuple(_SRC['pages'])
+CATEGORY = _SRC['category']
 
 
 def _key(s):
@@ -396,8 +389,8 @@ def _runeshape(trade):
 
 # ---------- 비중
 
-_GROUP = {'1': 'base', '10': 'desecrated', '13': 'essence'}
-_SIDE = {'prefix': 'P', 'suffix': 'S', 'corrupted': 'C'}
+_GROUP = _SRC['site_group']
+_SIDE = _SRC['site_side']
 
 
 def _site_ranges(vals):

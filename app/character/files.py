@@ -1,5 +1,5 @@
 """캐릭터 파일을 두고 꺼내고 받는다. 파일 하나가 빌드 하나다."""
-import concurrent.futures, dataclasses, datetime, hashlib, os, re, time, urllib.parse
+import concurrent.futures, dataclasses, datetime, hashlib, json, os, re, time, urllib.parse
 
 from app import base, engine, gamedata
 from app import setting as settings
@@ -8,11 +8,14 @@ from app.contracts import BuildSheet, CharacterFile, EngineChange, Item, Slot, T
 
 from . import pobfile
 
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _CC = json.load(_f)
+
 NOW, PREV = '지금', '지금.prev'
-FRESH_SEC = 60
-KEEP_DAYS = {'compare': 14, 'judge': 2, 'people': 14}
+FRESH_SEC = _CC['fresh_sec']
+KEEP_DAYS = dict(_CC['keep_days'])
 COUNTED = '닌자가 센 친화 장비: '
-QUEST_SKIP = ('AverageDamage', 'Speed', 'TotalDPS', 'TotalEHP')      # 재는 조건에 따라 달라지는 값이라 퀘스트를 맞추는 데 안 쓴다
+QUEST_SKIP = tuple(_CC['quest_skip'])
 
 
 def path(name):
@@ -56,7 +59,8 @@ def used(name):
         pass
 
 
-def new_file(name, made_by, xml, *, parent=None, changes=(), carried=(), buy=(), keep='named', use='내빌드'):
+def new_file(name, made_by, xml, *, parent=None, changes=(), carried=(), buy=(), keep='named', use=None):
+    use = use or base.config().default_setting
     level, cls = pobfile.head(xml)
     row = gamedata.name(cls) if cls else None
     return CharacterFile(v=1, name=name, made_at=base.now(), made_by=made_by, parent=parent and parent.name, parent_at=parent and parent.made_at,
@@ -159,7 +163,7 @@ def refresh(why: str, character: str | None = None, force: bool = False) -> Char
         got = _receive(who, was)
         if not got:
             return was
-        f = dataclasses.replace(new_file(name, 'account', got.xml, use=was.setting if was else '내빌드'), made_at=got.taken_at)
+        f = dataclasses.replace(new_file(name, 'account', got.xml, use=was.setting if was else base.config().default_setting), made_at=got.taken_at)
         f = _keep_quests(f, was) if was else f
         from .table import changes      # table이 이 파일을 부른다
         moved = bool(was and changes(was, f))      # 글의 차례만 다른 것은 바뀐 것이 아니다

@@ -320,37 +320,15 @@ def fill(f, values):
     return re.sub(r'(\+?)\{(\d+)\}', lambda m: (m[1] if values[int(m[2])][:1] != '-' else '') + values[int(m[2])].lstrip('+'), f)
 
 
-# ---------- 분류(사용자 12-28). 나누는 기준은 아래 표들뿐이다. 어디에도 안 걸린 줄은 '분류 안 됨'이고, 뜻이 애매한 것은 거기에 둔다
+# ---------- 분류(사용자 12-28). 규칙 표는 app/gamedata/hand/mod_sorts.json에 있다
 
-SORTS = ('공격', '방어', '회복', '생명력·자원', '상태 이상', '그 밖')
-UNSORTED = '분류 안 됨'
-# 이름표(PoB의 modTags) -> 분류. 혼자서 하나로 정해지는 것만. life, fire, attack, speed, defences처럼 여러 분류에 걸치는 것은 낱말로 넘긴다
-TAG_SORT = {'resistance': '방어', 'block': '방어', 'critical': '공격', 'attribute': '그 밖', 'minion': '그 밖', 'drop': '그 밖', 'flask': '회복'}
-# 이름표에는 조건과 상대도 섞여 있다("막을 때 생명력 획득"이 block). 이런 말이 있는 글은 이름표를 안 믿고 낱말로 본다
-TAG_DOUBT = re.compile(r'\b(?:when|while|if|on|with|against|per (?!use)|during|take|instead|transformed|for each|enem(?:y|ies)|allies|nearby|passives|penetrates?)\b', re.I)
-# 낱말을 찾기 전에 차례로 고치는 말. (이런 말, 바꿀 말). 조건과 견주는 값과 낱말만 같은 다른 것은 떼고, 방어도나 저항이 들었어도 방어가 아닌 것은 〈이름〉으로 바꾼다
-ASIDE = tuple((re.compile(x, re.I), f' {y} ') for x, y in (
-    (r'\bwhen hit(?= recouped)|^(?:when|while|after|if) [^,]*,|\bwithin radius of .*?(?=\bhave\b)|\bagainst targets [^,]*?(?=\bbreak\b)', ''),
-    (r'\b(?:when|while|after|during|against (?!you have)|within|equal to|based on|instead of|modified by|for each|if (?!possible|you would)|per (?!second)|on (?!you\b|enemies to\b))\b.*', ''),
-    (r'\bwith (?:hits|attacks|maces|critical hits|two[- ]handed)\b.*', ''),
-    (r'\bcooldown recovery(?: rate)?|\bcooldown does not recover|\bspirit of the \w+|\b(?:surrounded|presence) area of effect|\bof maximum life as\b|\bnon-ailment\b', ''),
-    (r'\b(?:normal |equipped )?body armour(?: grants)?\b|\bfrom armour\b|\bconsumes? fully broken armour\b|^wall segments have .*', ''),
-    (r'\bbreak(?:s|ing)?\b.*\barmour\b|\barmour (?:break|broken)\b|\bsundered armour\b|\bfully broken armour(?: you inflict also increases .*)?', '〈방어구 파괴〉'),
-    (r'^(?:\w+ )?enemies\b.*\bhave\b.*\bresistances?\b.*|^enemies in your \w+ resist .*|\benemy monster .*\bresistances?\b|\bresistances? of enemies\b', '〈적 저항〉'),
-    (r'.*\bdamage (?:from hits )?(?:is )?taken (?:as|from)\b.*', '〈피해 전환〉'),
-    (r'\benergy shield recharge(?: rate)?', '〈보호막 재충전〉'),
-    (r'\bdamage prevented\b|\btake [\d.]+%? .*\bdamage\b', '')))
-# 낱말 -> 분류(자리는 전략 담당이 12-28에 정함). 영어 원문에서 본다. 뒤의 것은 이 말이 있으면 그 분류가 아니라는 뜻
-WORD_SORT = (
-    ('공격', r'damage|\bthorns\b|\bcritical\b|\bpenetrat|\battack speed|\bskill speed|\barea of effect|\bradius (?:is|are)\b|\bbase radius|\bstrike range|\bexplosion length',
-     r'damage taken|damage reduction|appl(?:y|ies) to|contributes? to|\bextra damage from critical|damage of enemies hitting you|\bagainst you\b|\bleech|\brecoup'),
-    ('공격', r'〈방어구 파괴〉|〈적 저항〉|\bexposure\b|\baccuracy\b|\bevaded\b|\bcast speed|\bcrush|\baftershock', None),
-    ('방어', r'\barmour\b|\bblock chance|\bchance to block|\bresistances?\b|damage reduction|(?:less|reduced) [\w ]*damage taken|\brunic ward|\bextra damage from critical|damage of enemies hitting you|\bhits against you have\b', r'\bpenetrat|\bcosts?\b'),
-    ('방어', r'〈피해 전환〉|\bevasion\b|\bevade\b|\bdeflect|\benergy shield\b', None),
-    ('회복', r'〈보호막 재충전〉|\brecover|\bregenerat|\bleech|\brecoup|\bflasks?\b|\b(?:gain|grants?) [\d.]+ (?:life|mana)\b|\blife gained\b', None),
-    ('생명력·자원', r'(?:\bto|increased|reduced|more|less|[\d.]+) maximum (?:life|mana)\b|\bspirit\b|\brage\b|\bglory\b|\bcosts?\b|\breserv|\byou have no mana', r'\bevery (?:[\d.]+ )?rage\b|^consuming |^enemies '),
-    ('상태 이상', r'\bstun|\bdaze|\bignit|\bflammability|\bbleed|\bpoison|\bfreez|\bfrozen|\bchill|\bshock(?!wave)|\belectrocut|\bailment|\bimmun|\bunaffected|\bslow(?:s|ed|ing)?\b', None),
-    ('그 밖', r'\bmovement (?:speed|penalt)|\bto (?:strength|dexterity|intelligence|all attributes|any attribute)\b|(?:increased|reduced) (?:strength|dexterity|intelligence|attributes)\b|\blevel of\b|\brarity of items|\bminions?\b', None))
+_S = store.hand('mod_sorts.json')
+SORTS = tuple(_S['sorts'])
+UNSORTED = _S['unsorted']
+TAG_SORT = dict(_S['tag_sort'])
+TAG_DOUBT = re.compile(_S['tag_doubt'], re.I)
+ASIDE = tuple((re.compile(x, re.I), f' {y} ') for x, y in _S['aside'])
+WORD_SORT = tuple(tuple(r) for r in _S['word_sort'])
 _WORD_SORT = tuple((k, re.compile(a, re.I), re.compile(b, re.I) if b else None) for k, a, b in WORD_SORT)
 
 

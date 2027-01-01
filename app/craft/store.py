@@ -4,8 +4,11 @@ import glob, hashlib, json, os, re, time
 from app import base, ninja
 from app.contracts import CraftAsk, CraftPlan
 
-DAYS = 14               # 이만큼 안 쓴 풀이는 지운다
-FRESH = 86400           # 목표를 푼 시세와 큰 표를 다시 쓰는 동안(초, 사용자 12-29)
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _STC = json.load(_f)['store']
+
+DAYS = _STC['days']
+FRESH = _STC['fresh']
 NAME = re.compile(r'[0-9a-f]{16}')
 
 

@@ -3,6 +3,7 @@
 화면 읽기와 배치 계산은 temple_solver/의 원본이 한다. 전략은 앗지리 직행(Atziri Rush)이다.
 칸은 (f, s): f = 앞으로, s = 좌우(오른쪽이 +). 계산기의 칸 번호 i는 왼쪽 위(앗지리 쪽 왼편)부터 줄마다 9칸이다.
 """
+import json
 import os
 import re
 from typing import Literal
@@ -10,22 +11,19 @@ from typing import Literal
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from app import base, gamedata
+from app import base, gamedata, setting
 from app.base import ToolError
 from app.content.temple_ask import ask
 from app.contracts import PanelMark, TemplePlan, TempleView
 
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _TC = json.load(_f)['temple']
+
 DIRS = {'f+1': 1, 's+1': 2, 'f-1': 4, 's-1': 8}          # 계산기의 길 방향 비트
 WAY = {'f+1': '앞', 'f-1': '뒤', 's-1': '왼', 's+1': '오'}
 ROMAN = ('', 'I', 'II', 'III', 'IV')
-ICONS = {'garrison': 'IconGarrison', 'armoury': 'IconArmoury', 'commander': 'IconCommander', 'spymaster': 'IconViperSpymaster', 'smithy': 'IconSmithy',
-         'alchemy': 'IconAlchemyLab', 'legion': 'IconViperLegionBarracks', 'transcendent': 'IconTranscendentBarracks', 'synth': 'IconSynthflesh', 'surgeon': 'IconFleshSurgeon',
-         'golem': 'IconGolemWorks', 'thaumaturge': 'IconThaumaturge', 'corruption': 'IconCorruption', 'sacrifice': 'IconSacrificialChamber', 'generator': 'IconGenerator',
-         'vault': 'IconVault', 'architect': 'IconArchitect', 'access': 'IconAccessChamber', 'reward': 'IconRewardCurrency', 'gems': 'IconRewardGem', 'augments': 'IconRewardSocketable',
-         'tablets': 'IconRewardTablet', 'uniques': 'IconRewardUnique', 'extraction': 'IconRewardExtract', 'sacrificial': 'SacrificeRoom',
-         **{b: 'IconBiome' + b for b in ('Water', 'Mountain', 'Grass', 'Forest', 'Swamp', 'Desert')}}
-MEDALS = {'lock': ('PreventDeletionOfRoom', '무너짐 1회 방지'), 'upgrade': ('LevelUpRoom', '방 등급 올림'), 'reroll': ('RerollRemainingRewardRoom', '방 카드 바꿈'),
-          'extra': ('ExtraRewardRoom', '제한된 방 하나 더'), 'reward': ('RerollRewardRoom', '제한된 방 바꿈'), 'waystone': ('RandomWaystoneModifier', '경로석 속성 추가')}
+ICONS = dict(_TC['icons'])
+MEDALS = {k: tuple(v) for k, v in _TC['medals'].items()}
 PLACED = tuple(k for k in ICONS if k not in ('architect', 'access', 'reward', 'gems', 'augments', 'tablets', 'uniques', 'extraction', 'sacrificial') and not k[0].isupper())
 
 
@@ -155,11 +153,16 @@ def _moves(names, plan, steps):
     return out + [(names.card(c), m['i'], '희생실로 비운 칸에 놓음', c['id']) for m in plan['moves'] if m.get('after') for c in [plan['cards'][m['index']]]]
 
 
+def _solver_state():
+    rule = setting.get(base.config().default_setting).content.temple
+    return {'rush': bool(rule.get('rush', True))}
+
+
 def temple(path: str, goal: Literal['atziri', 'architect'] | None, cards: str | None) -> TemplePlan:
     if not os.path.isfile(path):
         raise ToolError('bad_input', f'그림이 없다: {path}')
     names, notes = Names(), []
-    got = ask(path, {'rush': True}, parse_cards(cards, names) if cards else None)
+    got = ask(path, _solver_state(), parse_cards(cards, names) if cards else None)
     seen = got['read']
     if not seen['board'] or not got.get('steps') or not got['accepted']:
         raise ToolError('bad_input', f'사원 콘솔 화면이 아니거나 판이 가려졌다: {path}')
@@ -202,8 +205,8 @@ def temple(path: str, goal: Literal['atziri', 'architect'] | None, cards: str | 
 
 # ---- 게임 화면에 바로 띄우는 표시 ----
 
-VIEW_AT = (370.0, 62.0)            # 카드 칸과 판 사이의 빈 곳
-PATH_COLOR, ROOM_COLOR, MEDAL_COLOR = '#ffd23c', '#5adcff', '#b4ff78'
+VIEW_AT = tuple(_TC['view_at'])
+PATH_COLOR, ROOM_COLOR, MEDAL_COLOR = _TC['colors']['path'], _TC['colors']['room'], _TC['colors']['medal']
 
 
 def _pixel(i):
@@ -244,7 +247,7 @@ def temple_view(path: str) -> TempleView:
     """콘솔 그림 → 콘솔 위의 표시. 카드를 집은 채인 그림은 ToolError busy: 앞의 표시를 그대로 둔다."""
     if not os.path.isfile(path):
         raise ToolError('bad_input', f'그림이 없다: {path}')
-    names, got = Names(), ask(path, {'rush': True})
+    names, got = Names(), ask(path, _solver_state())
     seen, inventory = got['read'], got.get('inventory') or []
     if not seen['board'] or not got.get('steps') or not got['accepted']:
         raise ToolError('bad_input', '사원: 판을 못 읽었다')

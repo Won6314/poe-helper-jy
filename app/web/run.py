@@ -12,12 +12,15 @@ from app.base import ToolError, dto
 from app.contracts import ToolStatus, WebState
 from app.web.server import PORT, WALLS
 
-NAME = 'poe2-web'                 # 도커, 네트워크, 이미지, 이름표가 모두 이 이름이다
 HERE = os.path.dirname(os.path.abspath(__file__))
-FIRST_NET, NETS = ipaddress.ip_network('10.231.79.0/28'), 64      # 도커가 저절로 고르는 대역이 다 찬 컴퓨터가 있어 직접 준다. 쓰는 중이면 다음 것
+with open(os.path.join(HERE, 'config.json'), encoding='utf-8') as _f:
+    _WC = json.load(_f)
+
+NAME = _WC['name']
+FIRST_NET, NETS = ipaddress.ip_network(_WC['first_net']), _WC['nets']
 LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789'      # 헷갈리는 l, i, o, 0, 1은 뺀다
-MAX_HOURS = 12
-OPEN_SEC = 260                    # 켜질 때까지 기다리는 시간. 임시 주소를 받고 그것이 퍼지는 데 1분 남짓, 늦으면 더 걸린다
+MAX_HOURS = _WC['max_hours']
+OPEN_SEC = _WC['open_sec']
 OFF = WebState(v=1, on=False, already=False, tunnel=False, url=None, until=None, entered_at=None, password=None)
 # 자동 저장에서 안 베끼는 것: 화면이 안 쓰는 것, 큰 것, 따로 붙이는 것(limit). 뒤의 줄은 옛 자리
 SKIP = {'craft', 'revcraft', 'craftgoal', 'content*', 'expedition', 'evidence', 'backup', 'events', 'log', 'deathcap', 'screen', 'share', 'web', 'advisor.json', 'chrome_site_tab.json',
@@ -134,7 +137,8 @@ def _copy(top):
     blank.pop('_뜻', None)
     mine = base.config()
     base.write(os.path.join(top, 'settings', 'config.json'), json.dumps({**blank, 'league': mine.league, 'character': mine.character, 'account': mine.account}, ensure_ascii=False, indent=1))
-    base.write(os.path.join(top, 'settings', 'setting-내빌드.json'), dto.dump(setting.get('내빌드')))
+    default_setting = base.config().default_setting
+    base.write(os.path.join(top, 'settings', f'setting-{default_setting}.json'), dto.dump(setting.get(default_setting)))
     os.makedirs(os.path.join(top, 'talk'), mode=0o700)
 
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import threading
 import time
@@ -12,16 +13,19 @@ from app.contracts import Clip, HideList, HideRow, OverlayCard, Verdict
 
 from .lines import Line
 
-WAITING_MAX = 5
-CRAFT_SEC = 60       # 화면의 제작 길을 기다리는 시간. 풀이 뒤에 결과 둘까지 거래소에서 찾는다
-SAY_SEC = 20
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"), encoding="utf-8") as _f:
+    _JC = json.load(_f)["judging"]
+
+WAITING_MAX = _JC["waiting_max"]
+CRAFT_SEC = _JC["craft_sec"]
 LATE = "시간 안에 못 풂"
-BESIDE_SEC = 15      # 옛 판정이 검색까지 끝내는 데 9초쯤 걸린다
-UNDONE_SEC = 180     # 꺼지면서 끊긴 판정을 다시 켜진 뒤 이어서 하는 것은 이 안에 복사한 것만
+BESIDE_SEC = _JC["beside_sec"]
+UNDONE_SEC = _JC["undone_sec"]
 
 
 def say(slot: str, *lines: str) -> OverlayCard:
-    return OverlayCard(slot=slot, title=None, lines=lines, tiles=(), ttl_sec=SAY_SEC)
+    ttl = base.config().overlay_ttl
+    return OverlayCard(slot=slot, title=None, lines=lines, tiles=(), ttl_sec=ttl.get(slot, ttl.get("info", 20)))
 
 
 def money(ex: float) -> str:

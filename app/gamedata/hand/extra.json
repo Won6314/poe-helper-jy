@@ -1,0 +1,54 @@
+{
+  "classes": {
+    "melee1": ["OneHandSword", "OneHandAxe", "OneHandMace", "Spear", "Dagger", "Flail"],
+    "melee2": ["TwoHandSword", "TwoHandAxe", "TwoHandMace", "Warstaff", "Talisman"],
+    "ranged_extra": ["Bow", "Crossbow", "TrapTool"],
+    "caster": ["Staff", "Wand", "Sceptre"],
+    "shield": ["TowerShield", "Buckler", "Targe", "CrestShield"],
+    "armour_base": ["Helmet", "BodyArmour", "Gloves", "Boots"],
+    "jewellery_extra": ["Ring", "Amulet", "Belt", "Quiver"]
+  },
+  "no_row": {
+    "side": "P",
+    "group": "EssenceGrantedPassive",
+    "level": 1,
+    "weights": [["default", 0]],
+    "stats": [],
+    "range": [0.0, 0.0],
+    "spans": [],
+    "lord": null
+  },
+  "defence_mods": [
+    "LocalIncreasedPhysicalDamageReductionRatingPercent",
+    "LocalIncreasedEvasionRatingPercent",
+    "LocalIncreasedEnergyShieldPercent",
+    "LocalIncreasedArmourAndEvasion",
+    "LocalIncreasedArmourAndEnergyShield",
+    "LocalIncreasedEvasionAndEnergyShield"
+  ],
+  "attr_mods": ["Strength", "Dexterity", "Intelligence"],
+  "outcomes": {
+    "lesser-essence-of-enhancement": ["defence_mods", 2, 1],
+    "essence-of-enhancement": ["defence_mods", 4, 1],
+    "greater-essence-of-enhancement": ["defence_mods", 5, 1],
+    "lesser-essence-of-the-infinite": ["attr_mods", 2, 1],
+    "essence-of-the-infinite": ["attr_mods", 4, 1],
+    "greater-essence-of-the-infinite": ["attr_mods", 6, 1],
+    "perfect-essence-of-the-infinite": ["attr_percent", 1, 50]
+  },
+  "alloys": {
+    "prismatic-alloy": ["Prismatic Alloy", [["Gloves", "AlloyElementalPenetration1"], ["@martial", "AlloyAilmentMagnitude1"], [["Staff", "Wand", "Focus"], "AlloyExposureEffect1"], ["Sceptre", "AlloyMinionDamagingAilmentMagnitude1"]]],
+    "swift-alloy": ["Swift Alloy", [["Gloves", "AlloyCastSpeedGloves1"], ["Ring", "AlloyAttackSpeedRing1"], ["@shield_focus", "AlloyTotemPlacementSpeed1"]]],
+    "mystic-alloy": ["Mystic Alloy", [["Helmet", "AlloySpellAreaOfEffect1"], ["Gloves", "AlloyAttackAreaOfEffect1"], ["Boots", "AlloySpiritOnBoots1"], ["Quiver", "AlloyChanceToChain1"], ["@caster", "AlloyMaximumElementalInfusions1"]]],
+    "expansive-alloy": ["Expansive Alloy", [["Gloves", "AlloyRemnantPickupRange1"], ["BodyArmour", "AlloyPresenceAreaOfEffect1"], ["Helmet", "AlloyManaCostEfficiency1"], ["Boots", "AlloyTemporaryMinionSkillLimit1"]]],
+    "cyclonic-alloy": ["Cyclonic Alloy", [["BodyArmour", "AlloyReducedSlowPotency1"], ["Boots", "AlloySkillEffectDuration1"], ["Gloves", "AlloyDamagingAilmentDuration1"], ["Helmet", "AlloyArchonDuration1"]]],
+    "adaptive-alloy": ["Adaptive Alloy", [["Staff", "AlloyDamageAsExtraFireTwoHandWhileMissingRunicWard1"], ["Wand", "AlloyDamageAsExtraFireWhileMissingRunicWard1"], ["Gloves", "AlloyAttackSpeedIfMissingWardRecently1"]]],
+    "protective-alloy": ["Protective Alloy", [["Belt", "AlloyRecoverRunicWardOnCharmUse1"], ["@weapon_all", "AlloyMaximumRunicWardWeapon1"], ["@shield", "AlloyRunicWardOnBlock1"]]],
+    "runic-alloy": ["Runic Alloy", [["Ring", "AlloyMaximumRunicWard1"], ["Amulet", "AlloyMaximumRunicWardPercent1"], ["Belt", "AlloyRunicWardRechargeRate1"]]],
+    "sovereign-alloy": ["Sovereign Alloy", [["@weapon_all", "AlloyEffectOfSocketedAugments1"], ["@armour", "AlloyLocalWardIncreasePercent1"], [["Ring", "Amulet", "Belt"], "AlloyEffectOfResistanceMods1"]]],
+    "transcendent-alloy": ["Transcendent Alloy", [["@martial", "AlloyAttributeIncreasedLocalPhysicalDamageHybrid1"], ["Staff", "AlloyCastSpeedDamageAsExtraColdHybrid1"], [["Focus", "Wand"], "AlloyCastSpeedDamageAsExtraColdHybridOneHand1"]]],
+    "celestial-alloy": ["Celestial Alloy", [[["Staff", "Wand"], "AlloySpellLevelManaHybrid1"], ["@martial", "AlloyAccuracyCritChanceHybrid1"]]],
+    "the-runebinders-alloy": ["The Runebinder's Alloy", [["Staff", "AlloyNaturesArchon1"], ["Wand", "AlloyElementalSkillLimit1"], ["Sceptre", "AlloyPuppeteerStacks1"], ["Crossbow", "AlloyBallistaLimit1"], ["Bow", "AlloyMarkEffect"]]],
+    "the-runefathers-alloy": ["The Runefather's Alloy", [[["OneHandMace", "TwoHandMace"], "AlloyRetainGlory1"], ["Warstaff", "AlloyBellLimit1"], ["Spear", "AlloyMeleeStrikeRange1"], ["Talisman", "AlloyLightningDamageIgnites1"]]]
+  }
+}

@@ -8,10 +8,12 @@ from app import base
 from app.base import ToolError, dto
 from app.contracts import Money, PriceTable
 
-URL = 'https://poe.ninja/poe2/api/economy/exchange/current/overview?'
-TYPES = ('Currency', 'Ritual', 'Abyss', 'Essences', 'Breach', 'Delirium', 'Runes', 'SoulCores', 'Idols', 'Forgemarks', 'Expedition',
-         'Fragments', 'UncutGems', 'Verisium', 'LineageSupportGems')
-RETRY_S = 3600          # 하나도 못 받았으면 이만큼 지나야 저절로 다시 해 본다
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _EC = json.load(_f)['economy']
+
+URL = _EC['url']
+TYPES = tuple(_EC['types'])
+RETRY_S = _EC['retry_s']
 KST = datetime.timezone(datetime.timedelta(hours=9))
 
 

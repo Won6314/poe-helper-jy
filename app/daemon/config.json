@@ -1,0 +1,14 @@
+{
+  "judging": {
+    "waiting_max": 5,
+    "craft_sec": 60,
+    "beside_sec": 15,
+    "undone_sec": 180
+  },
+  "chores": {
+    "node_quiet_sec": 20,
+    "refresh_gap_sec": 60,
+    "old_death_sec": 120,
+    "retry_sec": 600
+  }
+}

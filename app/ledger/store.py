@@ -11,8 +11,10 @@ from app import base
 from app.base import ToolError, dto
 from app.contracts import LedgerItem, Sale
 
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"), encoding="utf-8") as _f:
+    KEEP = json.load(_f)["keep_backups"]
+
 V = 2
-KEEP = 30           # 남겨 두는 묶음의 수. 하루에 하나
 MOVE = "python3 -m app.ledger.migrate"
 
 

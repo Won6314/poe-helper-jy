@@ -20,13 +20,16 @@ from .held import JUNK_KO, KIND_KO
 from .numbers import LOCK, MADE, OFFER, PLAIN, PLAIN_MARKS, RARITIES, codes, pack
 from .table import MARKS, Book, fits, named
 
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _GC = json.load(_f)['goals']
+
 ROW = np.dtype([('lo', '<u8'), ('hi', '<u8'), ('goal', '<i4'), ('action', '<i4'), ('value', '<f8'), ('p', '<f8'), ('cost', '<f8'), ('example', '<u8', 2), ('cut', '<u8', 2)])
 SIDE_KO = ('접두', '접미')
-FLOOR = 5e-4                # 완성품 값의 이만큼도 안 되는 상태는 버린다. 풀이가 반으로 준다
-TURNS, SELDOM, FAINT = 8, 0.15, 0.005      # 갈래 그림에 남길 고비의 수, 이보다 드물게 지나는 곳은 접고, 이보다 드문 갈래는 안 그린다
-QUALITY, CANDIDATES = 20, 8  # 기폭제로 올리는 품질, 보일 후보의 수
-RARELY = 1e-3               # 가진 아이템에서 한 번 만들 때 이만큼도 안 지나는 곳은 줄의 실제 요구 레벨을 따지지 않는다
-MAX_QUALITY, TOP_LINE = 'stat_2039822488', 20      # 최대 퀄리티 #% 줄. 균열의 에센스로 붙고 늘 20이다
+FLOOR = _GC['floor']
+TURNS, SELDOM, FAINT = _GC['turns'], _GC['seldom'], _GC['faint']
+QUALITY, CANDIDATES = _GC['quality'], _GC['candidates']
+RARELY = _GC['rarely']
+MAX_QUALITY, TOP_LINE = _GC['max_quality_stat'], _GC['top_line']
 
 
 @dataclass(frozen=True, eq=False)

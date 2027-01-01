@@ -1,10 +1,10 @@
-from app import pc
+from app import base, pc
 from app.base import stdin
 from app.base.cmd import Cmd
 from app.contracts import OverlayCard
 from app.pc import demo
 
-TTL = {"guide": 12 * 3600, "rare": 20, "info": 20}
+SLOTS = ("guide", "rare", "info")
 SWITCH = {"tree": "노드 안내", "judge": "복사 판정", "info": "알림", "stash": "창고 재산", "temple": "사원 배치", "timer": "타격 타이머", "sound": "타이머 소리", "deathcap": "사망 캡처"}
 
 
@@ -24,19 +24,20 @@ def sent(ok):
 
 
 def say_args(p):
-    p.add_argument("slot", choices=list(TTL), help="guide는 패시브 화면이 열려 있을 때만 보인다")
+    p.add_argument("slot", choices=list(SLOTS), help="guide는 패시브 화면이 열려 있을 때만 보인다")
     p.add_argument("text", nargs="*", help="한 줄. -면 표준 입력의 줄들, 비우면 그 칸을 지운다")
     p.add_argument("--ttl", type=int, help="초")
 
 
 def say(a):
     lines = stdin().splitlines() if a.text == ["-"] else [" ".join(a.text)] if a.text else []
-    return pc.show(OverlayCard(a.slot, None, tuple(x for x in lines if x.strip()), (), a.ttl or TTL[a.slot]))
+    ttl = a.ttl if a.ttl is not None else base.config().overlay_ttl.get(a.slot, 20)
+    return pc.show(OverlayCard(a.slot, None, tuple(x for x in lines if x.strip()), (), ttl))
 
 
 def off(_a):
     ok = pc.close_panel(None)
-    for slot in TTL:
+    for slot in SLOTS:
         ok = pc.show(OverlayCard(slot, None, (), (), 0)) or ok
     return ok
 

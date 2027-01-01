@@ -25,18 +25,9 @@ class Table:
     without: str        # 이 표가 없으면 안 되는 것
 
 
-SOURCES = {
-    'PoB': Source('setup.sh가 받은 PoB의 폴더', base.POB_VERSION, '옵션, 베이스, 고유, 젬, 에센스, 트리, 문구, 레벨표. 판은 app/base/files.py에서 바꾼다'),
-    '카카오 거래소': Source('기계 설정의 kakao.base + /data/<stats, items, static>', '지금', '거래소 옵션, 품목, 재료의 번호와 한국어 이름. 로그인이 필요 없다'),
-    '게임 표': Source('https://raw.githubusercontent.com/repoe-fork/dat-export/{판}/current/poe2/heuristics/csv/{표}.csv', 'bf1623fedaa7e8610e997bfe9577735e69580995',
-                   '게임 파일의 표 그대로(영어와 한국어 이름, 기절 한계). 이 판은 게임 1.0.1.2.2. 새 판은 그 저장소의 커밋 목록에 게임 판과 함께 적힌다'),
-    '게임 트리': Source('https://raw.githubusercontent.com/repoe-fork/poe2/{판}/data/passive_skill_trees/Default.json', 'cc38b76790fe8acd7443188a16d52139c8c7eba8',
-                    '게임 파일에 적힌 노드의 자리. 이 판은 게임 1.0.1.2.2. PoB 1.0.1의 자료는 궤도 반지름이 0.4~2.4% 달라 게임 화면과 어긋난다'),
-    'poe2db': Source('https://poe2db.tw/{말}/{쪽}', '지금', '보스의 체력·방어도·저항, 사원, 대탐험, 룬형태, 촉매, 베이스의 한국어 이름, 혈통 젬과 고유의 목록'),
-    'poe2db 트리': Source('https://poe2db.tw/data/passive-skill-tree/{판}/data_{말}.json', '1.0', '노드와 직업의 한국어 이름'),
-    'poe2db 그림': Source('https://cdn.poe2db.tw/image/Art/2DArt/UIImages/InGame/Incursion2/{그림}', '지금', '사원의 방과 메달리온 그림'),
-    'Craft of Exile': Source('https://www.craftofexile.com/json/poe2/main/poec_data.json', '지금', '옵션이 붙는 비중(추정값)'),
-}
+with open(os.path.join(HAND, 'sources.json'), encoding='utf-8') as _f:
+    _SRC_DATA = json.load(_f)['sources']
+SOURCES = {k: Source(v[0], base.POB_VERSION if v[1] is None else v[1], v[2]) for k, v in _SRC_DATA.items()}
 # 적힌 차례로 받는다. 기대는 표가 늘 앞에 있다
 TABLES = {
     '이름': Table(('static.json', 'bases.json', 'classes.json', 'trade_types.json'), ('카카오 거래소', '게임 표', 'PoB', 'poe2db', 'poe2db 트리'), '아이템을 읽는 모든 것: judge, find, price, share, swap, weights, craft, 게임 화면의 판정'),

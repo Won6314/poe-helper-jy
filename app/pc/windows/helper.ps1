@@ -846,6 +846,8 @@ function Hide-All([bool]$hide) {
 try {
   $j = Settings-Read
   foreach ($k in @('x', 'y', 'width', 'opacity', 'font_size', 'overlay_hotkey')) { if ($null -ne $j.$k) { $S[$k] = $j.$k } }
+  if ($j.game_process) { $GameProcess = [string]$j.game_process }
+  foreach ($k in @('isle_python', 'isle_port', 'expedition_area_prefix')) { if ($null -ne $j.$k) { $S[$k] = $j.$k } }
   SW-Load $j
 } catch { $G.lastError = 'settings: ' + $_.Exception.Message }
 

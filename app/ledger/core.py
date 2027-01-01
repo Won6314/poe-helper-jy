@@ -5,6 +5,8 @@ import collections
 import dataclasses
 import datetime
 import difflib
+import json
+import os
 import re
 from typing import Literal
 
@@ -13,6 +15,9 @@ from app.base import ToolError
 from app.contracts import FindQuery, Item, ItemLine, LedgerItem, LedgerMoney, LedgerStep, LedgerSummary, Listing, Money, Sale, ToolStatus
 
 from . import count, store
+
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"), encoding="utf-8") as _f:
+    _LC = json.load(_f)
 
 SAID, SEARCHED, HISTORY, ADVISED = "사용자 말", "거래소 조회", "상인 이력", "권함"
 SOURCES = ("복사 글", SAID, "판매 화면", HISTORY, SEARCHED, count.GUESS)
@@ -23,9 +28,9 @@ ITEM_KO = {"이름": "name", "베이스": "base", "종류": "category", "레벨"
 STEP_KO = {"재료": "used", "재료비": "cost_ex", "선택지": "offered", "고른것": "pick", "옵션": "after", "시각": "at", "메모": "note"}
 PART_KO = ("시각", "출처", "근거", "ex")       # '판값.시각'처럼 돈 칸 뒤에 붙인다
 NONE = "없음"
-FRESH_H = 6         # 시세와 이만큼 안의 일만 시세로 ex를 매긴다
+FRESH_H = _LC["fresh_h"]
 KST = datetime.timezone(datetime.timedelta(hours=9))
-CLIP_MIN = 14 * 24 * 60
+CLIP_MIN = _LC["clip_min"]
 NOT_MOD = ("implicit", "rune", "enchant")
 
 

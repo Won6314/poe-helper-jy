@@ -1,8 +1,11 @@
 """세팅이 앞뒤가 맞는지. 적의 종류와 수치는 boss와 mob에서만 정한다(설계 5.3)."""
-import collections, re
+import collections, json, os, re
 
 from app.base import ToolError
 from app.contracts import SLOT_KO
+
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _RC = json.load(_f)
 
 # PoB의 enemy… 설정은 모두 적의 종류나 수치다. 아래 것만 적의 상태나 거리라서 된다
 STATE = ('enemyDistance', 'enemyCondition', 'enemyInRFOrScorchingRay', 'enemyCriticalWeaknessStacks', 'enemyMultiplierEnemyPresenceSeconds')
@@ -10,7 +13,7 @@ ELSEWHERE = {'resistancePenalty': 'rules.res_penalty', 'customMods': 'rules.line
 WHO = re.compile(r'\b(enem(y|ies)|monsters?)\b', re.I)
 NUMBER = re.compile(r"\b(have|has|deals?|lose)\b.*\b(resistances?|armour|life|damage|curses?|exposure|level)\b|\benem(y|ies)('s)? (level|armour|life|\w+ resistances?)\b", re.I)
 BROKEN = re.compile(r'\b(fully )?broken armour\b', re.I)
-TREE = ('ps', 'bossEHP', 'physMax', 'eleMax', 'stampede', 'slam', 'slamCry', 'slamAfter', 'slamCryAfter', 'hammer', 'mobEHP', 'stun', 'rareAnchor', 'parts.blastBroken.hit')     # 노드 표에 짝이 있는 값(설계 5.4)
+TREE = tuple(_RC['tree_allowed_keys'])
 TARGET = '적은 poe setting target으로만 정합니다'
 
 

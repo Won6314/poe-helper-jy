@@ -79,9 +79,12 @@ def card(picks: tuple[str, ...], notes: dict[str, str]) -> str:
 
 def share(picks: tuple[str, ...], title: str, notes: dict[str, str]) -> tuple[bool, str]:
     """notes = 매물 번호 → 그 매물 밑에 붙일 글"""
+    import json
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as f:
+        cc = json.load(f)['cards']
     text = card(picks, notes)
     try:
-        p = subprocess.run([os.path.expanduser('~/.local/bin/mc-out'), '--title', title], input=text, capture_output=True, text=True, timeout=30)
+        p = subprocess.run([os.path.expanduser(cc['mc_out_bin']), '--title', title], input=text, capture_output=True, text=True, timeout=cc['share_timeout_s'])
         ok, said = p.returncode == 0, (p.stderr or p.stdout).strip()
     except (OSError, subprocess.TimeoutExpired) as e:
         ok, said = False, str(e)

@@ -14,22 +14,23 @@ from app.base import ToolError
 from . import icons
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# 아래 치수는 모두 1920×1080 화면의 픽셀
-SIZE = 53                                       # 게임 그림을 화면에 그리는 크기
-R = 23                                          # 칸을 견주는 창의 반폭
-FULL, GHOST = (2, 2, 29), (16, 11, 4)           # 물건이 있는 칸과, 흐린 그림만 있는 빈 칸의 바탕색
-NUMBER, WORD = (-20.5, -20.5), (21.5, 8.5)      # 칸의 가운데에서 개수의 왼쪽 위와 등급 글자의 오른쪽 위까지
-WIDE = {**dict.fromkeys('0123456789', 8), 'I': 4, 'V': 8, 'X': 8}      # 글자마다 차지하는 너비
-FAR = 4                                         # 화면이 이만큼 어긋난 것까지 맞춘다
+with open(os.path.join(HERE, 'config.json'), encoding='utf-8') as _f:
+    _WC = json.load(_f)
+
+SIZE = _WC['size']
+R = _WC['r']
+FULL, GHOST = tuple(_WC['full']), tuple(_WC['ghost'])
+NUMBER, WORD = tuple(_WC['number']), tuple(_WC['word'])
+WIDE = {**dict.fromkeys('0123456789', 8), 'I': 4, 'V': 8, 'X': 8}
+FAR = _WC['far']
 HALF = (-1, -.5, 0, .5, 1)
-ICON = np.ones((2 * R, 2 * R), bool)            # 그림을 견줄 자리. 개수와 등급 글자의 자리는 뺀다
+ICON = np.ones((2 * R, 2 * R), bool)
 ICON[:17, :35] = ICON[-18:, -34:] = False
-CORNERS = np.s_[:3, -3:], np.s_[:3, :3], np.s_[-3:, :3], np.s_[-3:, -3:]      # 오른쪽 위부터
+CORNERS = np.s_[:3, -3:], np.s_[:3, :3], np.s_[-3:, :3], np.s_[-3:, -3:]
 ROMAN = [a + b for a in ('', 'X') for b in ('', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX')] + ['XX']
-# 믿는 정도. check.py가 견본을 흐리게, 어긋나게, 밝게, 가려 보며 틀린 것을 안 내는지 본다
-SAME, GHOSTLY, EMPTY = .85, .55, .7             # 물건의 그림, 빈 칸의 흐린 그림, 자유 칸의 빈 무늬
-DIGIT, DIGIT_GAP = .8, .08                      # 숫자, 둘째 후보와의 차이
-TAIL = 30                                       # 숫자가 끝난 뒤의 자리와 게임 그림의 밝기 차이
+SAME, GHOSTLY, EMPTY = _WC['same'], _WC['ghostly'], _WC['empty']
+DIGIT, DIGIT_GAP = _WC['digit'], _WC['digit_gap']
+TAIL = _WC['tail']
 
 
 @dataclass(frozen=True)

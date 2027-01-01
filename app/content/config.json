@@ -1,0 +1,99 @@
+{
+  "runes": {
+    "same_ratio": 1.15,
+    "tags": {
+      "아주 희귀한 고유 아이템": "초희귀 고유(대박)",
+      "희귀한 고유 아이템": "희귀 고유(5룬)",
+      "고유 허리띠": "도박(최대 404d)",
+      "고유 마법봉": "도박(최대 194d)",
+      "고유 갑옷": "도박(최대 53d+)",
+      "고유 반지": "도박(최대 34d)",
+      "고유 장신구": "도박(최대 34d)",
+      "고유 장갑": "도박(최대 14d)",
+      "고유 투구": "랜덤 고유(최대 7d)",
+      "고유 검": "랜덤 고유(최대 5d)",
+      "고유 활": "랜덤 고유(최대 4d)",
+      "고유 목걸이": "랜덤 고유(대부분 1ex)",
+      "고유 장화": "랜덤 고유(대부분 1ex)",
+      "고유 방패": "랜덤 고유(대부분 1ex)",
+      "고유 양손 철퇴": "랜덤 고유(대부분 1ex)",
+      "고유 한손 철퇴": "랜덤 고유(대부분 1ex)",
+      "고유 석궁": "랜덤 고유(대부분 1ex)",
+      "고유 창": "랜덤 고유(대부분 1ex)",
+      "고유 지팡이": "랜덤 고유(대부분 1ex)",
+      "고유 육척봉": "랜덤 고유(대부분 1ex)",
+      "고유 셉터": "랜덤 고유(대부분 1ex)",
+      "고유 집중구": "랜덤 고유(대부분 1ex)",
+      "고유 화살통": "랜덤 고유(대부분 1ex)",
+      "고유 부적": "랜덤 고유(대부분 1ex)",
+      "메드베드의 은혜": "보스 은혜(10룬)",
+      "우트레드의 은혜": "보스 은혜(10룬)",
+      "보라나의 은혜": "보스 은혜(10룬)",
+      "올로스의 은혜": "보스 은혜(10룬)",
+      "크릴슨의 만 열쇠": "크릴슨 열쇠(10룬)",
+      "알두르의 영웅담": "알두르 영웅담(7룬)",
+      "무작위 화폐 5개": "무작위 화폐×5",
+      "베리시움 더미": "베리시움 더미",
+      "스킬 레벨 20: 원통한 망자": "L20젬 ~14 ex",
+      "스킬 레벨 20: 칼날의 비": "L20젬 ~4 ex",
+      "스킬 레벨 20: 트리스켈리온의 폭포": "L20젬 ~3 ex"
+    },
+    "gem_prefixes": {
+      "스킬 레벨 20: ": "L20젬 ~1~2 ex",
+      "스킬: ": "젬 ~1 ex",
+      "보조: ": "보조젬 ~1 ex"
+    }
+  },
+  "castles": {
+    "url": "https://web.poecdn.com/api/endgame-castles/",
+    "user_agent": "poe-helper-jy (+https://github.com/Won6314/poe-helper-jy)",
+    "auto_sec": 1800,
+    "gap_sec": 300,
+    "most_wait_sec": 21600,
+    "keep_sec": 2592000,
+    "ko": {"Karui": "카루이", "Ezomyte": "에조미어", "Maraketh": "마라케스"},
+    "state": {"UnderAttack": "공격받는 중", "Destroyed": "무너짐"},
+    "sides": ["동쪽", "북동쪽", "북쪽", "북서쪽", "서쪽", "남서쪽", "남쪽", "남동쪽"]
+  },
+  "expedition": {
+    "colors": {
+      "희귀화폐": "#ffe000", "화폐": "#ffa040", "고유": "#ff5040", "동굴": "#ff70ff",
+      "무작위": "#ffffff", "지도": "#c8c8ff", "갑옷": "#b0b0b0", "무기": "#b0b0b0",
+      "장신구": "#b070ff", "보석": "#40d0a0", "룬": "#4060ff", "조각": "#c04040",
+      "탐험": "#d0d0ff", "정수": "#d0d0ff", "잔존물": "#5aa0ff", "특수": "#00e5ff"
+    },
+    "squash": 0.791,
+    "step": 5,
+    "hand": 0.95,
+    "body": [11, 15],
+    "rounds": 6,
+    "seconds": 2.5,
+    "top": 3
+  },
+  "temple": {
+    "view_at": [370.0, 62.0],
+    "colors": {"path": "#ffd23c", "room": "#5adcff", "medal": "#b4ff78"},
+    "icons": {
+      "garrison": "IconGarrison", "armoury": "IconArmoury", "commander": "IconCommander",
+      "spymaster": "IconViperSpymaster", "smithy": "IconSmithy", "alchemy": "IconAlchemyLab",
+      "legion": "IconViperLegionBarracks", "transcendent": "IconTranscendentBarracks",
+      "synth": "IconSynthflesh", "surgeon": "IconFleshSurgeon", "golem": "IconGolemWorks",
+      "thaumaturge": "IconThaumaturge", "corruption": "IconCorruption",
+      "sacrifice": "IconSacrificialChamber", "generator": "IconGenerator",
+      "vault": "IconVault", "architect": "IconArchitect", "access": "IconAccessChamber",
+      "reward": "IconRewardCurrency", "gems": "IconRewardGem", "augments": "IconRewardSocketable",
+      "tablets": "IconRewardTablet", "uniques": "IconRewardUnique",
+      "extraction": "IconRewardExtract", "sacrificial": "SacrificeRoom",
+      "Water": "IconBiomeWater", "Mountain": "IconBiomeMountain", "Grass": "IconBiomeGrass",
+      "Forest": "IconBiomeForest", "Swamp": "IconBiomeSwamp", "Desert": "IconBiomeDesert"
+    },
+    "medals": {
+      "lock": ["PreventDeletionOfRoom", "무너짐 1회 방지"],
+      "upgrade": ["LevelUpRoom", "방 등급 올림"],
+      "reroll": ["RerollRemainingRewardRoom", "방 카드 바꿈"],
+      "extra": ["ExtraRewardRoom", "제한된 방 하나 더"],
+      "reward": ["RerollRewardRoom", "제한된 방 바꿈"],
+      "waystone": ["RandomWaystoneModifier", "경로석 속성 추가"]
+    }
+  }
+}

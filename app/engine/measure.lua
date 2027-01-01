@@ -33,7 +33,7 @@ end
 local parseMod = modLib.parseMod
 function modLib.parseMod(line, ...)
   local mods, extra = parseMod(line, ...)
-  if mods and line:lower():find("^causes .*stun buildup") then for _, m in ipairs(mods) do
+  if mods and line:lower():find(ENGINE_CFG.local_stun_pattern) then for _, m in ipairs(mods) do
     if m.name == "EnemyHeavyStunBuildup" then table.insert(m, { type = "Condition", var = "{Hand}Attack" }) end end end
   return mods, extra
 end

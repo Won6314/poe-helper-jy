@@ -1,7 +1,7 @@
 """값을 본 검색을 사람이 읽는 글로. FindQuery를 글로 바꾸는 곳은 여기 하나다. 거래소에 묻지 않는다.
 
 글은 ReadySearch.query.note에 줄로 넣어 보낸다. poe price와 창의 [최근 판정]은 그 줄을 그대로 보인다."""
-import dataclasses, re
+import dataclasses, json, os, re
 
 from app import gamedata
 from app.base import ToolError
@@ -9,11 +9,10 @@ from app.contracts import PriceReport
 from app.value.fit import affixes
 from app.value.rare import DEFENCES, LOCAL_DEF, RES_SUM
 
+with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'base', 'categories.json'), encoding='utf-8') as _cf:
+    PARTS = dict(json.load(_cf)['parts_ko'])
+
 RARITY = {'rare': '레어', 'magic': '마법', 'normal': '일반', 'unique': '고유', 'nonunique': '고유 아닌 것'}
-PARTS = {'armour.helmet': '투구', 'armour.chest': '갑옷', 'armour.gloves': '장갑', 'armour.boots': '장화', 'armour.shield': '방패', 'armour.focus': '집중구', 'armour.quiver': '화살통', 'armour.buckler': '버클러',
-         'accessory.belt': '허리띠', 'accessory.amulet': '목걸이', 'accessory.ring': '반지', 'jewel': '주얼', 'sanctum.relic': '유물', 'weapon.twomace': '양손 철퇴', 'weapon.twosword': '양손 검', 'weapon.twoaxe': '양손 도끼',
-         'weapon.onemace': '한손 철퇴', 'weapon.onesword': '한손 검', 'weapon.oneaxe': '한손 도끼', 'weapon.bow': '활', 'weapon.crossbow': '쇠뇌', 'weapon.spear': '창', 'weapon.flail': '도리깨', 'weapon.claw': '클로',
-         'weapon.dagger': '단검', 'weapon.warstaff': '육척봉', 'weapon.staff': '지팡이', 'weapon.wand': '마법봉', 'weapon.sceptre': '셉터', 'weapon.talisman': '부적', 'weapon.trap': '덫'}
 WITHIN = {'1hour': '1시간', '3hours': '3시간', '12hours': '12시간', '1day': '하루', '3days': '3일', '1week': '1주', '2weeks': '2주', '1month': '한 달', '2months': '두 달'}
 FLIP = {'증가': '감소', '감소': '증가', '증폭': '감폭', '감폭': '증폭'}
 

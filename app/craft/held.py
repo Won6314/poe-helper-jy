@@ -2,7 +2,7 @@
 
 남는 돈 = 배수 × (결과의 어림 − 지금의 어림) − 재료비. 배수는 지금 값 ÷ 지금의 어림이라 아무것도 안 하면 0이다.
 """
-import functools, re
+import functools, json, os, re
 from collections import Counter
 from dataclasses import dataclass, replace
 
@@ -14,18 +14,21 @@ from . import numbers
 from .numbers import codes
 from .table import MARKS, NO_WEIGHTS, Book, named
 
-STATES, CELLS = 800, 40000      # 펼칠 상태와 값을 매길 상태의 수. 닿을 가망이 큰 것부터이고, 못 펼친 것은 판다고 본다. 2만이면 쓸 수 있는 제작이 많은 투구에서 남는 길을 놓친다
-JUNK, TIER = 1.15, 1.5          # 가장 덜 보태는 줄의 이 배수까지는 꽝, 같은 묶음의 등급은 이 배수까지 하나로 본다
-FORGE = 2                       # 징표로 한꺼번에 바꾸는 줄. 셋부터는 결과가 수만 가지라 보지 않는다
-THIN = 0.5                      # 근거가 모자란 결과가 지금보다 비싸면 이득을 로그로 이만큼만 인정한다
-WORST = 0.01                    # '가장 망했을 때'는 가장 나쁜 이만큼을 뺀 자리
-TRUST = 2.0                     # 어림이 지금 값과 이 배수 안이어야 남는 돈을 셈한다. 결과를 거래소에서 확인할 것(plan.prove)은 가리지 않는다
-LEAST = 1.0                     # 이보다 적게 남는 길은 뺀다(ex)
-MOST = 8                        # 보일 길
-HOPES = 4                       # 거래소에서 확인해 볼 만한 결과
-LIKELY = 0.03                   # 이보다 드문 대박은 확인할 결과로 고르지 않고, 평균에서도 고른 결과의 값까지만 친다
-TRIED, WORN = 8, 3              # 내가 낄 때: 끼워 재 볼 제작, 보일 제작
-HEAVIER = (1.0, 1.5, 2.5, 5.0, 10.0)     # 재료비가 예산을 넘으면 재료비를 이만큼 무겁게 보고 다시 정한다
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _HC = json.load(_f)['held']
+
+STATES, CELLS = _HC['states'], _HC['cells']
+JUNK, TIER = _HC['junk'], _HC['tier']
+FORGE = _HC['forge']
+THIN = _HC['thin']
+WORST = _HC['worst']
+TRUST = _HC['trust']
+LEAST = _HC['least']
+MOST = _HC['most']
+HOPES = _HC['hopes']
+LIKELY = _HC['likely']
+TRIED, WORN = _HC['tried'], _HC['worn']
+HEAVIER = tuple(_HC['heavier'])
 JUNK_KO, KIND_KO = '쓸모 적은 옵션', {numbers.LOCK: '분열', numbers.OFFER: '훼손', numbers.MADE: '제작'}
 GEAR = ('armour.', 'weapon.', 'accessory.')
 

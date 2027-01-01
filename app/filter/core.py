@@ -143,7 +143,7 @@ def _build(s, hidden, stage=None, strictness=None, version=None, pending=None):
     version = version or s.have
     if not version:
         raise ToolError('not_set', '받은 NeverSink 판이 없습니다', FETCH)
-    rule = setting.get('내빌드').pickup
+    rule = setting.get(base.config().default_setting).pickup
     stage, strictness = stage or rule.stage, strictness or rule.strictness
     text, tiers = blocks.render(_raw(version, strictness), version, strictness, rule, stage, hidden, base.now(), _same_version(version))
     base.write(_built(), text)
@@ -247,7 +247,7 @@ def _list(table, s, only=None):
     if not version:
         raise ToolError('not_set', '받은 NeverSink 판이 없습니다', FETCH)
     cfg = _cfg()
-    below, rule, at = setting.get('내빌드').pickup.hide_unique_below_chaos, _rule(), collections.defaultdict(list)
+    below, rule, at = setting.get(base.config().default_setting).pickup.hide_unique_below_chaos, _rule(), collections.defaultdict(list)
     for r in table.rows:
         at[r.base].append(r)
     ko = {u.en: u.ko for u in gamedata.names('Unique')}      # gamedata.name은 이름이 같은 재료를 먼저 준다(Temporalis)

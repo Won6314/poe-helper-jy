@@ -131,14 +131,14 @@ def copy(name: str, new: str) -> UserSetting:
 
 
 # ── 남의 빌드의 첫 세팅 ──
-LIFE = (('ehp', 'TotalEHP', '버티는 양(EHP)'), ('physMax', 'PhysicalMaximumHitTaken', '한 방 한계 물리'), ('fireMax', 'FireMaximumHitTaken', '한 방 한계 화염'), ('coldMax', 'ColdMaximumHitTaken', '한 방 한계 냉기'),
-        ('lightningMax', 'LightningMaximumHitTaken', '한 방 한계 번개'), ('chaosMax', 'ChaosMaximumHitTaken', '한 방 한계 카오스'), ('life', 'Life', '생명력'), ('es', 'EnergyShield', '에너지 보호막'),
-        ('armour', 'Armour', '방어도'), ('evasion', 'Evasion', '회피'))
+with open(os.path.join(HERE, 'config.json'), encoding='utf-8') as _f:
+    _SC = json.load(_f)
+
+LIFE = tuple(tuple(r) for r in _SC['life'])
 SHEET = (*((f'res.{k}', f'{k.title()}Resist', f'{ko} 저항') for k, ko in ELE.items()),
          *((f'{k.lower()}.{a}', p + k, ko + b) for k, ko in (('Str', '힘'), ('Dex', '민첩'), ('Int', '지능')) for a, p, b in (('have', '', ''), ('need', 'Req', ' 요구'))),
          ('spirit.free', 'SpiritUnreserved or Spirit or 0', '남은 정신력'))
-ASSUME = ('강력 기절, 포위, 방어구 파괴는 없음', '늘 켜 두는 버프와 오라만 들어감. 충전, 격노, 함성, 최근에 했을 때 붙는 효과는 꺼짐', '호신부와 플라스크 효과는 뺌',
-          '피해는 명중률을 넣은 한 타의 평균. 한 번 쓸 때 여러 번 때리는 스킬은 그 수를 곱하지 않음')
+ASSUME = tuple(_SC['assume'])
 
 
 def _skills(words, sheet):
@@ -168,7 +168,7 @@ def draft(name: str, skills: list[str], sheet: BuildSheet) -> UserSetting:
             results.append(ResultRule(f'{key}{i}', f's{i}', ('Minion.' if k.kind == 'minion' else '') + out, f'{label} {ko}', False))
     rows = tuple(x.key for x in results) + tuple(k for k, _, _ in LIFE)
     results += [ResultRule(k, 's1', v, ko, False) for k, v, ko in (*LIFE, *SHEET)]
-    rules = MeasureRules(always={'misc_buffMode': 'EFFECTIVE', 'DisableEHPGainOnBlock': True}, groups={}, off_slots=('Flask', 'Charm'), toggles={}, res_penalty=mine.rules.res_penalty,
+    rules = MeasureRules(always=dict(_SC['always']), groups={}, off_slots=tuple(_SC['off_slots']), toggles={}, res_penalty=mine.rules.res_penalty,
                          scenes=tuple(scenes), results=tuple(results), lines=(), swaps=(), fixes=(), assume=ASSUME)
     s = dataclasses.replace(mine, name=name, rules=rules, goals={},
                             score=ScoreRule(rows=rows, wear=(), wear_min_pct=mine.score.wear_min_pct, keep_res=mine.score.keep_res, belt_charms=0, carry=mine.score.carry),

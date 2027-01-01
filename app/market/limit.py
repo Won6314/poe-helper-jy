@@ -13,23 +13,21 @@ from app.contracts import LimitState
 
 HOME = base.home('helper', 'helper-autosave')
 KST = datetime.timezone(datetime.timedelta(hours=9))
-RULES = {
-    # 로그인한 PoB로 글로벌 거래소에 보낸 것. 매물 찾기는 이것만 센다
-    'search_pob': [[3, 5, 60], [8, 10, 60], [15, 60, 120], [60, 300, 1800], [600, 21600, 3600]],
-    'fetch_pob': [[6, 4, 10], [12, 4, 10], [16, 12, 300], [100, 300, 300], [1000, 10800, 1800]],
-    # 카카오에 보낸 것. 웹 화면만 쓴다
-    'search': [[5, 10, 60], [15, 60, 300], [30, 300, 1800], [600, 21600, 3600]],
-    'fetch': [[12, 4, 10], [16, 12, 300], [50, 300, 300], [1000, 21600, 1800]],
-    'history': [[5, 60, 60], [10, 600, 120], [15, 10800, 3600]],
-}
 OWN = ('history', 'search_pob', 'fetch_pob')      # 로그인 계정의 한도라 막힌 때를 저마다 갖는 것. 나머지 둘은 함께 막힌다
-KEEP = 21600
-PATIENT_SEC = 60            # 급하지 않은 것도 이보다 오래는 기다리지 않는다(사용자 12-29)
-LONG = 10800                # 이 이상의 구간은 몫으로 나누고, 짧은 구간은 몰아치기만 막는다
 NAMES = {'search_pob': '검색', 'fetch_pob': '받기', 'search': '카카오 검색(웹 화면만)', 'fetch': '카카오 받기(웹 화면만)', 'history': '상인 이력'}
 LANES = {'batch': '급하지 않은', 'realtime': '공용', 'user': '사용자'}
-SHARE = {'batch': 0.5, 'realtime': 0.75, 'user': 1.0}      # 긴 구간에서 멈추는 선. 6시간 600번이면 300, 450, 600
 _urgent = contextvars.ContextVar('urgent', default=False)
+
+
+def _kakao():
+    return base.config().kakao
+
+
+def _rules():
+    return _kakao()['rules']
+
+
+RULES = base.files._blank()['kakao']['rules']
 
 
 @contextlib.contextmanager
@@ -121,12 +119,13 @@ def _state(save=True):
                 st = json.load(f)
         except FileNotFoundError:
             st = {}
-        for k, r in RULES.items():
+        for k, r in _rules().items():
             st.setdefault('policies', {}).setdefault(k, {'rules': r, 'hits': []})
         yield st
         if save:
+            keep = _kakao()['keep_sec']
             for p in st['policies'].values():
-                p['hits'] = [t for t in p['hits'] if t > time.time() - KEEP]
+                p['hits'] = [t for t in p['hits'] if t > time.time() - keep]
             base.write(path, json.dumps(st, ensure_ascii=False, indent=1))
 
 
@@ -144,10 +143,11 @@ def span(s):
 
 def line(count, period, policy, lane):
     """거래소가 count번 허락한 구간에서 이 몫이 멈추는 선"""
-    r = base.config().kakao['ratio']
-    if period < LONG:
+    k = _kakao()
+    r = k['ratio']
+    if period < k['long_sec']:
         return cap(count, r['pob' if policy.endswith('_pob') else 'batch' if lane == 'batch' else 'realtime'])
-    return cap(count, SHARE[lane])
+    return cap(count, k['share'][lane])
 
 
 def _lines(ps, policy, lane):
@@ -156,21 +156,24 @@ def _lines(ps, policy, lane):
 
 def _spent(ps, policies, lane, now):
     """가장 오래 기다리게 하는 구간 -> (무엇을 몇 번 다 썼나, 다음 몫으로는 몇 번 더 되나 | None)"""
+    kcfg = _kakao()
+    long_sec = kcfg['long_sec']
     used = lambda k, s: sum(t > now - s for t in ps[k]['hits'])
     k, (n, period) = max(((k, x) for k in policies for x in _lines(ps, k, lane)), key=lambda x: wait_for(ps[x[0]]['hits'], [x[1]], now))
-    why = f"{LANES[lane] + ' ' if period >= LONG else ''}{NAMES[k]}의 몫 {n}번을 다 씀({span(period)}에 {used(k, period)}번)"
+    why = f"{LANES[lane] + ' ' if period >= long_sec else ''}{NAMES[k]}의 몫 {n}번을 다 씀({span(period)}에 {used(k, period)}번)"
     up = 'realtime' if lane == 'batch' else 'user' if lane == 'realtime' and k.endswith('_pob') and os.environ.get('POE_MARKET') != 'kakao' else None      # 웹 화면과 상인 이력에는 --urgent가 없다
-    if not up or max(wait_for(ps[p]['hits'], _lines(ps, p, up), now) for p in policies) > base.config().kakao['realtime_max_wait_sec']:
+    if not up or max(wait_for(ps[p]['hits'], _lines(ps, p, up), now) for p in policies) > kcfg['realtime_max_wait_sec']:
         return why, None
-    left = min(m - used(p, s) for p in policies for m, s in _lines(ps, p, up) if s >= min(period, LONG))
+    left = min(m - used(p, s) for p in policies for m, s in _lines(ps, p, up) if s >= min(period, long_sec))
     say = '급한 것(--wait 없이)은' if up == 'realtime' else '사용자가 직접 시킨 한 건이면 poe find나 poe price에 --urgent를 붙여'
     return why, f'{say} {left}번 더 된다' if left > 0 else None
 
 
 def reserve(policies, patient=False):
     """이 정책들로 하나씩 보낼 자리를 한꺼번에 잡는다. 못 잡으면 하나도 세지 않는다. patient면 급하지 않은 것의 선까지만 쓴다.
-    곧(patient는 1분, 아니면 realtime_max_wait_sec) 풀릴 것만 기다리고, 더 걸리면 바로 blocked로 멈춘다"""
-    lane, end = _lane(patient), time.time() + (PATIENT_SEC if patient else base.config().kakao['realtime_max_wait_sec'])
+    곧(patient는 patient_sec, 아니면 realtime_max_wait_sec) 풀릴 것만 기다리고, 더 걸리면 바로 blocked로 멈춘다"""
+    kcfg = _kakao()
+    lane, end = _lane(patient), time.time() + (kcfg['patient_sec'] if patient else kcfg['realtime_max_wait_sec'])
     while True:
         with _state() as st:
             now, ps = time.time(), st['policies']
@@ -238,7 +241,7 @@ def limits() -> list[LimitState]:
     """정책과 구간마다 하나. limit은 거래소가 정한 수이고 우리는 그 일부만 쓴다"""
     with _state(save=False) as st:
         now, out = time.time(), []
-        for k in RULES:
+        for k in _rules():
             p, until = st['policies'][k], _block(st, k).get('blocked_until', 0)
             out += [LimitState(k, sum(t > now - s for t in p['hits']), n, s, iso(until) if until > now else None) for n, s, _ in sorted(p['rules'], key=lambda r: r[1])]
         return out

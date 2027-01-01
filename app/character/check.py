@@ -18,6 +18,9 @@ def _room():
     with tempfile.TemporaryDirectory(prefix='poe-character-') as d:
         for part in ('var', 'settings'):
             shutil.copytree(os.path.join(E2E, part), os.path.join(d, part))
+        cfg = base.settings('config.json')
+        if os.path.exists(cfg) and not os.path.exists(os.path.join(d, 'settings', 'config.json')):
+            shutil.copy(cfg, os.path.join(d, 'settings', 'config.json'))
         os.environ.update(POE_VAR=os.path.join(d, 'var'), POE_SETTINGS=os.path.join(d, 'settings'), POE_MARKET='saved')
         try:
             yield

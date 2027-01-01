@@ -1,0 +1,37 @@
+{
+  "sorts": ["공격", "방어", "회복", "생명력·자원", "상태 이상", "그 밖"],
+  "unsorted": "분류 안 됨",
+  "tag_sort": {
+    "resistance": "방어",
+    "block": "방어",
+    "critical": "공격",
+    "attribute": "그 밖",
+    "minion": "그 밖",
+    "drop": "그 밖",
+    "flask": "회복"
+  },
+  "tag_doubt": "\\b(?:when|while|if|on|with|against|per (?!use)|during|take|instead|transformed|for each|enem(?:y|ies)|allies|nearby|passives|penetrates?)\\b",
+  "aside": [
+    ["\\bwhen hit(?= recouped)|^(?:when|while|after|if) [^,]*,|\\bwithin radius of .*?(?=\\bhave\\b)|\\bagainst targets [^,]*?(?=\\bbreak\\b)", ""],
+    ["\\b(?:when|while|after|during|against (?!you have)|within|equal to|based on|instead of|modified by|for each|if (?!possible|you would)|per (?!second)|on (?!you\\b|enemies to\\b))\\b.*", ""],
+    ["\\bwith (?:hits|attacks|maces|critical hits|two[- ]handed)\\b.*", ""],
+    ["\\bcooldown recovery(?: rate)?|\\bcooldown does not recover|\\bspirit of the \\w+|\\b(?:surrounded|presence) area of effect|\\bof maximum life as\\b|\\bnon-ailment\\b", ""],
+    ["\\b(?:normal |equipped )?body armour(?: grants)?\\b|\\bfrom armour\\b|\\bconsumes? fully broken armour\\b|^wall segments have .*", ""],
+    ["\\bbreak(?:s|ing)?\\b.*\\barmour\\b|\\barmour (?:break|broken)\\b|\\bsundered armour\\b|\\bfully broken armour(?: you inflict also increases .*)?", "〈방어구 파괴〉"],
+    ["^(?:\\w+ )?enemies\\b.*\\bhave\\b.*\\bresistances?\\b.*|^enemies in your \\w+ resist .*|\\benemy monster .*\\bresistances?\\b|\\bresistances? of enemies\\b", "〈적 저항〉"],
+    [".*\\bdamage (?:from hits )?(?:is )?taken (?:as|from)\\b.*", "〈피해 전환〉"],
+    ["\\benergy shield recharge(?: rate)?", "〈보호막 재충전〉"],
+    ["\\bdamage prevented\\b|\\btake [\\d.]+%? .*\\bdamage\\b", ""]
+  ],
+  "word_sort": [
+    ["공격", "damage|\\bthorns\\b|\\bcritical\\b|\\bpenetrat|\\battack speed|\\bskill speed|\\barea of effect|\\bradius (?:is|are)\\b|\\bbase radius|\\bstrike range|\\bexplosion length",
+     "damage taken|damage reduction|appl(?:y|ies) to|contributes? to|\\bextra damage from critical|damage of enemies hitting you|\\bagainst you\\b|\\bleech|\\brecoup"],
+    ["공격", "〈방어구 파괴〉|〈적 저항〉|\\bexposure\\b|\\baccuracy\\b|\\bevaded\\b|\\bcast speed|\\bcrush|\\baftershock", null],
+    ["방어", "\\barmour\\b|\\bblock chance|\\bchance to block|\\bresistances?\\b|damage reduction|(?:less|reduced) [\\w ]*damage taken|\\brunic ward|\\bextra damage from critical|damage of enemies hitting you|\\bhits against you have\\b", "\\bpenetrat|\\bcosts?\\b"],
+    ["방어", "〈피해 전환〉|\\bevasion\\b|\\bevade\\b|\\bdeflect|\\benergy shield\\b", null],
+    ["회복", "〈보호막 재충전〉|\\brecover|\\bregenerat|\\bleech|\\brecoup|\\bflasks?\\b|\\b(?:gain|grants?) [\\d.]+ (?:life|mana)\\b|\\blife gained\\b", null],
+    ["생명력·자원", "(?:\\bto|increased|reduced|more|less|[\\d.]+) maximum (?:life|mana)\\b|\\bspirit\\b|\\brage\\b|\\bglory\\b|\\bcosts?\\b|\\breserv|\\byou have no mana", "\\bevery (?:[\\d.]+ )?rage\\b|^consuming |^enemies "],
+    ["상태 이상", "\\bstun|\\bdaze|\\bignit|\\bflammability|\\bbleed|\\bpoison|\\bfreez|\\bfrozen|\\bchill|\\bshock(?!wave)|\\belectrocut|\\bailment|\\bimmun|\\bunaffected|\\bslow(?:s|ed|ing)?\\b", null],
+    ["그 밖", "\\bmovement (?:speed|penalt)|\\bto (?:strength|dexterity|intelligence|all attributes|any attribute)\\b|(?:increased|reduced) (?:strength|dexterity|intelligence|attributes)\\b|\\blevel of\\b|\\brarity of items|\\bminions?\\b", null]
+  ]
+}

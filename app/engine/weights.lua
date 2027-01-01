@@ -9,7 +9,7 @@ local function rowsOf(keys)   -- 장면 -> 그 장면에서 읽을 식
 end
 local function slotFor(slots, set) for _, s in ipairs(slots) do if (s:find("Swap") and 2 or s:find("^Weapon") and 1 or set) == set then return s end end return slots[1] end
 local function blank(slot)
-  local old = IT.items[IT.slots[slot].selItemId]; local name = old and old.baseName or slot:find("Jewel") and "Ruby" or error("bad_input|빈 칸이라 어느 베이스에 붙일지 모른다: " .. slot, 0)
+  local old = IT.items[IT.slots[slot].selItemId]; local name = old and old.baseName or slot:find("Jewel") and ENGINE_CFG.default_jewel or error("bad_input|빈 칸이라 어느 베이스에 붙일지 모른다: " .. slot, 0)
   local it = new("Item"):Item("Rarity: RARE\nStat Tester\n" .. name .. ((old and old.base.armour or old and old.base.weapon) and "\nQuality: 20" or ""))
   if old and (old.jewelSocketCount or 0) > 0 then it.jewelSocketCount = old.jewelSocketCount; it:BuildAndParseRaw() end
   return it, old
@@ -26,7 +26,7 @@ local function spawnable(it, gen, extra)
   for _, k in ipairs(pools) do for _, m in pairsSortByKey(data.itemMods[k]) do if m.tradeHashes and it:GetModSpawnWeight(m) > 0 then gen:ProcessMod(m, me, me) end end end
   local function add(id) local m = data.itemMods.Item[id or ""]; if m and m.tradeHashes then gen:ProcessMod(m, me, me) end end
   for _, e in pairsSortByKey(data.essences) do local id = e.mods[it.base.type]; add(id)
-    if id == "EssenceDisplayAttributes5" then for _, k in ipairs { "Strength", "Dexterity", "Intelligence" } do add("EssencePercent" .. k .. "1") end end end   -- 셋 가운데 하나가 붙는 에센스. PoB에는 설명 글뿐인 옵션으로 적혀 있다
+    if id == "EssenceDisplayAttributes5" then for _, k in ipairs(ENGINE_CFG.essence_display_attrs) do add("EssencePercent" .. k .. "1") end end end   -- 셋 가운데 하나가 붙는 에센스. PoB에는 설명 글뿐인 옵션으로 적혀 있다
   local had = {}; for h in pairs(gen.modData.Explicit) do had[h] = true end
   for _, id in ipairs(extra) do local m; for _, k in ipairs(POOLS) do m = m or data.itemMods[k][id] end; if not m then UNREAD[id] = { stat = id, text = "PoB에 없는 옵션", why = id }; m = {} end
     local new = {}; for h, l in pairs(m.tradeHashes or {}) do if not had[tostring(h)] then new[h] = l end end

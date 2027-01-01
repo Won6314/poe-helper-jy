@@ -1,0 +1,21 @@
+{
+  "name": "poe2-web",
+  "port": 8080,
+  "first_net": "10.231.79.0/28",
+  "nets": 64,
+  "max_hours": 12,
+  "open_sec": 260,
+  "walls": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16"],
+  "wall_sec": 75,
+  "tunnel_sec": 30,
+  "tunnels": 4,
+  "named_sec": 100,
+  "names": ["kevin.ns.cloudflare.com", "marjory.ns.cloudflare.com"],
+  "wrong": 5,
+  "waiting": 3,
+  "text_max": 20480,
+  "ask_max": 65536,
+  "shot_max": 15728640,
+  "wide": 3840,
+  "high": 2160
+}

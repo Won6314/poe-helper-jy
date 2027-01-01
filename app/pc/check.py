@@ -34,8 +34,8 @@ def check() -> ToolStatus:
         bad.append(f"지도 아이콘 견본 부족: {sorted(have)}")
     if not (set(device.ISLE) <= set(files)):
         bad.append("지도 엔진 파일 누락")
-    if f"python = '{device.PYTHON}'".encode() not in files["isle.ps1"]:
-        bad.append("isle.ps1 파이썬 경로 불일치")
+    if b"isle_python" not in files["isle.ps1"] or b"game_process" not in files["helper.ps1"]:
+        bad.append("isle.ps1/helper.ps1 설정 연동 누락")
     line = link.reader(GAME=q("PathOfExile_KG"), LOG=q("C:\\" + "x" * 90), LOGOFF="100000000", CLIP=q("C:\\" + "x" * 70), REQ=q("C:\\" + "x" * 70), STASH=q("C:\\" + "x" * 70), PREFILTER=q("x" * 80))
     if len(base64.b64encode((link.PRE + line).encode("utf-16-le"))) >= 8000:
         bad.append("reader.ps1 명령 줄 길이 초과")

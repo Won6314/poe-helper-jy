@@ -1,0 +1,17 @@
+{
+  "overlay_size": {"small": 50, "attribute": 50, "notable": 74, "jewel": 66, "keystone": 112},
+  "score": {
+    "floor_w": 100.0,
+    "pen_attr": 100.0,
+    "pen_res": 100.0,
+    "slope_neg_exp": 1.5,
+    "slope_pos_exp": 3.0,
+    "slope_pos_div": 3.0
+  },
+  "search": {
+    "cpu": 4,
+    "reach": 14,
+    "step": 0.05,
+    "turn": 8
+  }
+}

@@ -112,11 +112,16 @@ def _tier_blocks(rule, plan, junk, hidden, cfg):
     def full(t, unique=junk):
         return [l for m in t.match for l in (unique if m == junk_token else [m])]
     out = []
-    if hidden:      # 단계와 off_look에 상관없이 숨긴다. 최하위 고유와 같은 조건이라 타락, 바알, 품질 초과, 홈을 더한 것은 남는다
+    if hidden:      # 단계와 off_look에 상관없이 숨긴다. 양손 무기·갑옷은 기본 2홈이라 Sockets <= 2(3홈 특출난만 보임), 나머지는 Sockets <= 1(2홈 특출난만 보임)
         src = next((t for t in rule.tiers if junk_token in t.match), None)
         if src is None:
             raise ToolError('bad_input', f'줍기 등급에 {junk_token} 블록이 없어 고유를 숨길 조건을 모릅니다', 'poe setting show pickup.tiers')
-        out.append(('숨긴 고유 · 복사해 보니 싼 베이스', 'Hide', full(src, [_line('BaseType', sorted(hidden))]) + list(off_cfg['hide'][2])))
+        base_lines = full(src, [_line('BaseType', sorted(hidden))])
+        two_cls = cfg.get('two_socket_classes') or ()
+        if two_cls and any(l.strip() == 'Sockets <= 1' for l in base_lines):
+            two_lines = ['Sockets <= 2' if l.strip() == 'Sockets <= 1' else l for l in base_lines]
+            out.append(('숨긴 고유 · 양손·갑옷(기본 2홈 이하)', 'Hide', [_line('Class', two_cls), *two_lines] + list(off_cfg['hide'][2])))
+        out.append(('숨긴 고유 · 복사해 보니 싼 베이스', 'Hide', base_lines + list(off_cfg['hide'][2])))
     for tier, group in itertools.groupby(rule.tiers, key=lambda t: t.tier):
         group = list(group)
         state, cap = plan[tier]

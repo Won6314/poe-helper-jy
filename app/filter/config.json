@@ -24,6 +24,10 @@
       "Staves", "Talismans", "Targes", "Tower Shields", "Traps", "Two Hand Maces",
       "Two Hand Swords", "Wands"
     ],
+    "two_socket_classes": [
+      "Body Armours", "Bows", "Crossbows", "Quarterstaves", "Staves",
+      "Talismans", "Traps", "Two Hand Maces", "Two Hand Swords"
+    ],
     "off": {
       "small": ["작게", "Show", ["SetFontSize 26", "SetBorderColor 0 0 0 0", "SetBackgroundColor 20 20 0 140", "DisableDropSound True"]],
       "hide": ["숨김", "Hide", ["SetFontSize 18", "SetBorderColor 0 0 0 0", "SetBackgroundColor 20 20 0 0", "DisableDropSound True"]]

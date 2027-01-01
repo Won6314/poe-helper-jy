@@ -9,9 +9,12 @@ from app import base
 from app.base import ToolError
 from .economy import KST, age_h, saved_only
 
-SITE = 'https://poe.ninja'
-GAP = 3.0
-OK = ('/api/protected/poe2/builds/', '/api/protected/characters/poe2/', '/api/lookup/poe2/builds/', '/poe2/api/', '/poe2/pob/raw/')
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _WC = json.load(_f)['web']
+
+SITE = _WC['site']
+GAP = _WC['gap']
+OK = tuple(_WC['ok_prefixes'])
 FETCH = """async () => { const r = await fetch(%s, {credentials: 'include'}); const b = new Uint8Array(await r.arrayBuffer());
  let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
  return [r.status, btoa(s)]; }"""

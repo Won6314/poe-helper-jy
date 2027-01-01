@@ -2,15 +2,18 @@
 
 닌자의 값은 이름과 베이스마다 하나다. 굴림이나 고른 옵션이 좋은 것이 얼마인지는 모른다.
 """
-import dataclasses, re
+import dataclasses, json, os, re
 
 from app import base
 from app.contracts import UniquePrice, UniqueTable
 
 from . import economy
 
-URL = 'https://poe.ninja/poe2/api/economy/stash/current/item/overview?'
-TYPES = ('UniqueWeapons', 'UniqueArmours', 'UniqueAccessories', 'UniqueFlasks', 'UniqueCharms', 'UniqueJewels', 'UniqueTablets')      # UniqueRelics는 404다
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _UC = json.load(_f)['uniques']
+
+URL = _UC['url']
+TYPES = tuple(_UC['types'])
 ROLL = re.compile(r'\(-?[\d.]+--?[\d.]+\)')
 
 

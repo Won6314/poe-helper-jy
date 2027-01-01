@@ -3,11 +3,16 @@ from __future__ import annotations
 
 import numpy as np
 
+from app import base
 from app.base import ToolError
 from app.contracts import TreeSpec
 
 SET_KO = {0: "공용", 1: "세트 1", 2: "세트 2"}
 ATTR_KO = {"Strength": "힘", "Dexterity": "민첩", "Intelligence": "지능"}
+
+
+def _default_attr() -> str:
+    return base.config().build["default_attr"]
 
 
 def plain(n) -> bool:
@@ -138,8 +143,9 @@ class Graph:
         got = {self.ids[k]: int(m[k]) - 1 for k in range(1, self.n) if m[k]}
         nodes = {**self.fix, **got}
         slots = [i for i in sorted(nodes) if i in self.info and self.info[i].kind == "attribute"]
+        default_attr = _default_attr()
         if attr is None:
-            pick = {i: self.spec.attr[i] for i in slots if self.spec.attr.get(i, "Strength") != "Strength"}
+            pick = {i: self.spec.attr[i] for i in slots if self.spec.attr.get(i, default_attr) != default_attr}
             free = [i for i in slots if i not in pick and nodes[i] == 0]
             for word, more in (("Dexterity", dex), ("Intelligence", int_)):
                 want = sum(1 for v in self.spec.attr.values() if v == word) + more
@@ -149,7 +155,7 @@ class Graph:
             pick = attr
         jewels = tuple(i for i in self.spec.jewels if i in nodes)
         fill = {i: self.new_jewel for i in got if self.sock[self.ix[i]] and i not in jewels} if self.new_jewel else {}
-        return TreeSpec(level=self.level, nodes=nodes, attr={i: pick.get(i, "Strength") for i in slots}, jewels=jewels, fill=fill, anoint=self.anoint)
+        return TreeSpec(level=self.level, nodes=nodes, attr={i: pick.get(i, default_attr) for i in slots}, jewels=jewels, fill=fill, anoint=self.anoint)
 
     # 모양
     def reach(self, m, loose=True):

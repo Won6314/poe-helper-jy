@@ -1,0 +1,57 @@
+{
+  "builds": {
+    "groups": [
+      ["반지", ["Ring", "Ring2"], ["ring1", "ring2"]],
+      ["목걸이", ["Amulet"], ["amulet"]],
+      ["허리띠", ["Belt"], ["belt"]],
+      ["투구", ["Helm"], ["helmet"]],
+      ["갑옷", ["BodyArmour"], ["body"]],
+      ["장갑", ["Gloves"], ["gloves"]],
+      ["장화", ["Boots"], ["boots"]],
+      ["무기", ["Weapon", "Weapon2"], ["weapon1", "weapon1_swap"]],
+      ["보조 무기", ["Offhand", "Offhand2"], ["weapon2", "weapon2_swap", "shield"]],
+      ["주얼", ["PassiveJewels"], ["gloves_jewel", "jewel"]]
+    ],
+    "kinds": ["fractured", "explicit", "crafted", "desecrated"],
+    "made": {"fractured": "분열", "crafted": "제작", "desecrated": "훼손"},
+    "share": 0.3,
+    "classes": 10,
+    "top_age_s": 21600,
+    "most": 100,
+    "people_age_s": 3600,
+    "people_keep": 100,
+    "text_patterns": {
+      "냉각면역": "immune to chill",
+      "동결불가": "cannot be frozen",
+      "부패": "decompose",
+      "원소적용": "armour also applies to elemental damage"
+    }
+  },
+  "economy": {
+    "url": "https://poe.ninja/poe2/api/economy/exchange/current/overview?",
+    "types": [
+      "Currency", "Ritual", "Abyss", "Essences", "Breach", "Delirium", "Runes",
+      "SoulCores", "Idols", "Forgemarks", "Expedition", "Fragments",
+      "UncutGems", "Verisium", "LineageSupportGems"
+    ],
+    "retry_s": 3600
+  },
+  "uniques": {
+    "url": "https://poe.ninja/poe2/api/economy/stash/current/item/overview?",
+    "types": [
+      "UniqueWeapons", "UniqueArmours", "UniqueAccessories", "UniqueFlasks",
+      "UniqueCharms", "UniqueJewels", "UniqueTablets"
+    ]
+  },
+  "web": {
+    "site": "https://poe.ninja",
+    "gap": 3.0,
+    "ok_prefixes": [
+      "/api/protected/poe2/builds/",
+      "/api/protected/characters/poe2/",
+      "/api/lookup/poe2/builds/",
+      "/poe2/api/",
+      "/poe2/pob/raw/"
+    ]
+  }
+}

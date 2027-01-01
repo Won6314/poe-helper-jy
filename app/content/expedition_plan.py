@@ -1,6 +1,7 @@
 """대탐험의 배치 찾기: 벽이 정해진 지도 한 장에서 폭약 놓을 자리를 찾는다. 벽은 받은 그대로 믿는다."""
 import base64
 import io
+import json
 import os
 import time
 from dataclasses import dataclass
@@ -14,10 +15,13 @@ from app import base
 from app.base import CPUS, ToolError
 from app.contracts import ExpeditionRules, IsleAsk, IslePlan
 
-SQUASH = .791                               # 지도의 세로가 눌린 비율
-STEP = 5                                    # 폭약을 놓아 볼 자리의 간격
-HAND = .95                                  # 최대 거리의 이만큼까지만 써서 손으로 놓을 때 덜 막히게 한다
-BODY = (11, 15)                             # 지도에 그려진 폭탄이 차지하는 가로와 세로의 반
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json'), encoding='utf-8') as _f:
+    _EXP = json.load(_f)['expedition']
+
+SQUASH = _EXP['squash']
+STEP = _EXP['step']
+HAND = _EXP['hand']
+BODY = tuple(_EXP['body'])
 BLOCKED = '폭탄 둘레가 벽으로 막혀 있습니다'
 WORKERS = int(os.environ.get('POE_CONTENT_WORKERS', max(2, CPUS)))      # 하나는 다듬고 하나는 새로 찾으므로 둘은 있어야 한다
 
@@ -221,7 +225,10 @@ def _work(job):
     return _plan.search(n, seed, seconds, line=line)
 
 
-def improve(ask: IsleAsk, scores: list[float], rules: ExpeditionRules, top=3, rounds=6, seconds=2.5):
+def improve(ask: IsleAsk, scores: list[float], rules: ExpeditionRules, top=None, rounds=None, seconds=None):
+    top = _EXP['top'] if top is None else top
+    rounds = _EXP['rounds'] if rounds is None else rounds
+    seconds = _EXP['seconds'] if seconds is None else seconds
     """배치를 찾으며 (한 만큼 0~100, 그때까지의 상위 IslePlan들)을 차례로 낸다. scores는 ask.icons의 차례다."""
     global _plan
     m, must = land(ask), list(ask.must)
