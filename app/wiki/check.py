@@ -64,7 +64,7 @@ def check() -> ToolStatus:
         return core.health()
     bad, before = core.problems(), os.environ.get('POE_WIKI')
     n = len(core.tree())
-    with tempfile.TemporaryDirectory(prefix='.check-', dir=os.path.dirname(os.path.abspath(__file__))) as tmp:
+    with tempfile.TemporaryDirectory(prefix='poe-wiki-check-') as tmp:
         for name in FILES:
             shutil.copy(os.path.join(book.folder(), name), tmp)
         os.environ['POE_WIKI'] = tmp

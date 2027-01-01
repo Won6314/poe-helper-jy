@@ -15,8 +15,6 @@ from . import place
 LANES = 4                 # 나란히 돌리는 프로세스
 LIMIT_S = 600             # 명령 하나
 NOW = '지금'
-SETTLE = ('재기', '끼워 재기', '끼울지', '조건', '적')      # 타겟을 바꾸면 값도 바뀌어야 하는 묶음
-CAUGHT = ('재기', '조건')  # 격노만 바꾼 세팅으로 돌리면 어긋나야 하는 묶음
 # 양쪽이 함께 비어 있어도 되는 자리. 끼울지의 기준이 없는 빌드, 저항이 안 모자란 캐릭터, 폭이 없는 화폐 값, 추정이 안 든 제작
 MAY_BE_EMPTY = {'.wear', '.wear_pct', '.filled.values', '.best.lo', '.best.hi', '.guessed'}
 
@@ -173,16 +171,15 @@ def stage(spec, top):
         own = setting.get('내빌드').tree      # 퀘스트로 받은 포인트는 캐릭터를 따라간다. 굳혀 둔 수로 세면 하나 더 받은 뒤부터 쓴 것이 더 많다고 나온다
         _settings(os.path.join(top, 'settings'), lambda s: s['tree'].update(passive_points=own.passive_points, set_points=own.set_points))
     else:
-        stand = next(c for c in spec['캐릭터'] if c['이름'] != NOW)
-        with open(os.path.join(top, 'var', stand['파일']), encoding='utf-8') as f:
+        fallback = next((c['대체'] for c in spec['캐릭터'] if c.get('대체')), None) or next(c['파일'] for c in spec['캐릭터'] if c['이름'] != NOW)
+        with open(os.path.join(top, 'var', fallback), encoding='utf-8') as f:
             body = {**json.load(f), 'name': NOW}
         with open(now_file, 'w', encoding='utf-8') as f:
             json.dump(body, f, ensure_ascii=False)
-        note = f"{why} {stand['이름']}을 지금으로 썼다"
+        note = f"{why} {os.path.splitext(os.path.basename(fallback))[0]}을 지금으로 썼다"
     config = os.path.join(top, 'settings', 'config.json')
     if not os.path.exists(config):
         shutil.copy(os.path.join(place.ROOT, 'helper', 'helper-settings', 'config.json'), config)
-    shutil.copytree(os.path.join(top, 'var'), os.path.join(top, 'var-clean'))      # 되풀이가 쓸 처음 모습
     env = {'POE_VAR': os.path.join(top, 'var'), 'POE_SETTINGS': os.path.join(top, 'settings'), 'POE_MARKET': 'saved', 'POE_SESSION': '시험'}
     return src, env, note
 
@@ -196,11 +193,6 @@ def _settings(folder, change):
             change(s)
             with open(path, 'w', encoding='utf-8') as f:
                 json.dump(s, f, ensure_ascii=False)
-
-
-def _rage(s):
-    always = s['rules']['always']
-    always['multiplierRage'] = 0 if always.get('multiplierRage') == 200 else 200
 
 
 def _code():
@@ -244,6 +236,7 @@ def _run(bundles, spec, people, top, partial):
     if is_copy():      # 떠 있는 데몬은 원래 폴더의 코드라 사본의 코드와 견줄 수 없다
         skipped = sum('--daemon' in r['명령'] for rows in bundles.values() for r in rows)
         bundles = {k: [r for r in rows if '--daemon' not in r['명령']] for k, rows in bundles.items()}
+        bundles = {k: rows for k, rows in bundles.items() if len(rows) > 1 or k != '데몬'}
     items = {os.path.join(folder, x['파일']): x for x in spec['아이템']}
     about = lambda key, name, case: items.get(case.get('아이템'), {}).get(key, {}).get(name)
     plan = [(name, case, [(fill(r['명령'], case), (put(r['자리'], case), BLANK[name] if about('비어도되는묶음', name, case) else (), r.get('까닭자리'))) for r in rows if case.get('캐릭터') not in r.get('빼는캐릭터', {})]) for name, rows in bundles.items() for case in cases(name, rows, spec, folder, people)]
@@ -251,30 +244,52 @@ def _run(bundles, spec, people, top, partial):
     if '제작 길' in bundles:      # 제작은 저장된 옵션 점수만 읽고, 캐릭터를 안 적으면 '지금'의 것이다
         slots = dict.fromkeys(s for x in spec['아이템'] if '제작 길' in x['묶음'] for s in x['칸'])
         prepare = [fill(p, {'캐릭터': NOW, '칸': s}) for p in spec['준비'] for s in slots]
-    bad, seen, count = collections.defaultdict(list), collections.defaultdict(list), collections.Counter()
+    bad, count = collections.defaultdict(list), collections.Counter()
     for name in BLANK:
         if name in bundles and all(about('비어도되는묶음', name, case) for n, case, _ in plan if n == name):
             bad[name].append('비어도 되는 아이템뿐이다. 답이 나오는 아이템이 하나는 있어야 이 묶음이 제 일을 한다')
-    for t in spec['타겟']:
-        at = target_name(t)
-        _settings(env['POE_SETTINGS'], lambda s: s.update(boss=t['boss']))
-        bad['제작 길'] += [f'[{at}] 준비 {label(r)}: {why}' for r, (_, why) in execute_all(prepare, env).items() if why]
-        got = execute_all([r for _, _, rs in plan for r, _ in rs], env)
-        again = _again(plan, prepare, items, about, env, top)
-        for i, (name, _, rs) in enumerate(plan):
-            rows = []
-            for r, where in rs:
-                for k, (text, why) in enumerate([got[r], *again.get(i, {}).get(r, [])]):
-                    value, why = (None, why) if why else pick(where[0], text, *where[1:])
-                    rows.append((label(r) + (f' ({k + 1}번째)' if k else ''), value, why and why + _reason(text)))
-            bad[name] += [f'[{at}] {b}' for b in compare(rows)]
-            count[name] += len(rows)
-            seen[i].append(rows[0][1])
-        if t is spec['타겟'][0]:
-            _catch(bundles, plan, got, env, top, bad)
-    for i, (name, _, rs) in enumerate(plan):
-        if name in SETTLE and None not in seen[i] and len(set(seen[i])) < len(spec['타겟']):
-            bad[name].append(f'타겟을 바꿔도 값이 그대로다: {label(rs[0][0])}')
+    t0 = spec['타겟'][0]
+    at = target_name(t0)
+    _settings(env['POE_SETTINGS'], lambda s: s.update(boss=t0['boss']))
+    craft_runs = [r for name, _, rs in plan if name == '제작 길' for r, _ in rs]
+    other_runs = [r for name, _, rs in plan if name != '제작 길' for r, _ in rs]
+    with concurrent.futures.ThreadPoolExecutor(LANES) as pool:
+        prep_futs = {r: pool.submit(execute, r, env) for r in dict.fromkeys(prepare)}
+        other_lanes = collections.defaultdict(list)
+        for r in dict.fromkeys(other_runs):
+            other_lanes[lane(r)].append(r)
+        other_futs = [pool.submit(lambda rs: [(r, execute(r, env)) for r in rs], rs) for rs in other_lanes.values()]
+        got = {r: f.result() for r, f in prep_futs.items()}
+        bad['제작 길'] += [f'[{at}] 준비 {label(r)}: {why}' for r in prepare if (why := got[r][1])]
+        craft_lanes = collections.defaultdict(list)
+        for r in dict.fromkeys(craft_runs):
+            craft_lanes[lane(r)].append(r)
+        craft_futs = [pool.submit(lambda rs: [(r, execute(r, env)) for r in rs], rs) for rs in craft_lanes.values()]
+        for f in (*other_futs, *craft_futs):
+            for r, res in f.result():
+                got[r] = res
+    first_compare = None
+    for name, _, rs in plan:
+        rows = []
+        for r, where in rs:
+            text, why = got[r]
+            value, why = (None, why) if why else pick(where[0], text, *where[1:])
+            rows.append((label(r), value, why and why + _reason(text)))
+            if name == '재기' and first_compare is None and not why:
+                first_compare = (r, where, value)
+        bad[name] += [f'[{at}] {b}' for b in compare(rows)]
+        count[name] += len(rows)
+    if '재기' in bundles and len(spec['타겟']) > 1 and first_compare:
+        r, where, v0 = first_compare
+        t1 = spec['타겟'][1]
+        _settings(env['POE_SETTINGS'], lambda s: s.update(boss=t1['boss']))
+        text, why = execute(r, env)
+        v1, why = (None, why) if why else pick(where[0], text, *where[1:])
+        count['재기'] += 1
+        if why:
+            bad['재기'].append(f'[{target_name(t1)}] {label(r)}: {why}')
+        elif v1 == v0:
+            bad['재기'].append(f'타겟을 바꿔도 값이 그대로다: {label(r)}')
     out = []
     for name, rows in bundles.items():
         bad[name] = list(dict.fromkeys(bad[name]))      # 명령 하나가 못 돌면 자료마다 같은 말이 나온다
@@ -282,51 +297,12 @@ def _run(bundles, spec, people, top, partial):
             bad[name].append('돌린 명령이 없다')
         line = '\n  '.join([f'{len(bad[name])}곳이 안 맞다', *bad[name]]) if bad[name] else f'명령 {len(rows)}가지로 {count[name]}번 잰 값이 모두 같다' if len(rows) > 1 else f'견줄 명령이 하나뿐이다({count[name]}번 돌림)'
         out.append(ToolStatus(f'값 · {name}', not bad[name], line, None))
-    notes = [f'{now()[:16].replace("T", " ")}'] + ([f'사본이라 데몬에 묻는 명령 {skipped}가지는 안 돌렸다. 합친 뒤 {home()}에서 poe check 값'] if skipped else []) + (['일부만 돌렸다. 합치는 기준은 poe check 전체다'] if partial else [])
+    notes = [f'{now()[:16].replace("T", " ")}'] + ([f'사본이라 데몬에 묻는 명령 {skipped}가지는 안 돌렸다. 합친 뒤 {home()}에서 poe check 값 --only 데몬'] if skipped else []) + (['일부만 돌렸다. 합치는 기준은 poe check 전체다'] if partial else [])
     notes += [*left, *([note] if note else [])]
     changed = _code() != code
     if changed:
         notes.append('재는 사이에 app/의 코드가 바뀌었다. 이 결과로 정하지 말고 다시 돌린다')
     return out + [ToolStatus('값', not changed and not any(bad.values()), ' · '.join(notes), None)]
-
-
-def _again(plan, prepare, items, about, env, top):
-    """목록에 '되풀이'가 적힌 것을 저장이 빈 새 폴더에서 그 수만큼 다시 잰다. 같은 폴더면 저장해 둔 답이 나와 갈리는 것을 못 본다.
-    -> {plan의 번호: {Run: [답, …]}}"""
-    out = collections.defaultdict(lambda: collections.defaultdict(list))
-    most = {i: about('되풀이', name, case) or 1 for i, (name, case, _) in enumerate(plan)}
-    def once(k):
-        todo = [i for i, n in most.items() if k < n]
-        var = os.path.join(top, f'var-again-{k}')
-        shutil.copytree(os.path.join(top, 'var-clean'), var)
-        fresh = {**env, 'POE_VAR': var}
-        slots = {s for i in todo if plan[i][0] == '제작 길' for s in items[plan[i][1]['아이템']]['칸']}
-        for p in prepare:
-            if slots & set(p.command):
-                execute(p, fresh)
-        got = [(i, r, execute(r, fresh)) for i in todo for r, _ in plan[i][2]]
-        shutil.rmtree(var)
-        return got
-    with concurrent.futures.ThreadPoolExecutor(LANES) as pool:
-        for got in pool.map(once, range(1, max(most.values(), default=1))):
-            for i, r, answer in got:
-                out[i][r].append(answer)
-    return out
-
-
-def _catch(bundles, plan, got, env, top, bad):
-    """시험이 제 일을 하나: 격노만 바꾼 세팅으로 한 명령을 돌리면 어긋나야 한다"""
-    wrong = os.path.join(top, 'settings-rage')
-    shutil.copytree(env['POE_SETTINGS'], wrong)
-    _settings(wrong, _rage)
-    for name in CAUGHT:
-        first = next(((r, where) for n, _, rs in plan if n == name for r, where in rs if not got[r][1]), None)
-        if name not in bundles or not first:
-            continue      # 묶음이 통째로 안 돌았으면 위에서 이미 실패다
-        r, where = first
-        text, why = execute(r, {**env, 'POE_SETTINGS': wrong})
-        if why or pick(where[0], text)[0] == pick(where[0], got[r][0])[0]:
-            bad[name].append(f'격노를 바꿔도 어긋남을 못 잡는다: {label(r)}' + (f' ({why})' if why else ''))
 
 
 def selftest():

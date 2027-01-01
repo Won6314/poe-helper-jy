@@ -1,4 +1,4 @@
-"""filter의 함수. 상태는 filter/state.json(FilterState), 받은 판은 filter/ns/<판>/, 만든 것은 filter/built/에 있다."""
+"""filter의 함수. 상태는 filter/state.json(FilterState), 정책·예외 설정은 app/filter/config.json, 사용자 추가/해제는 filter/hides.json(HideRule), 받은 판은 filter/ns/<판>/, 만든 것은 filter/built/에 있다."""
 import collections, dataclasses, hashlib, io, json, os, re, urllib.error, urllib.request, zipfile
 
 from app import base, gamedata, ninja, pc, setting
@@ -6,18 +6,22 @@ from app.base import ToolError, dto, locked
 from app.contracts import FilterState, HideList, HideRow, HideRule, ToolStatus
 from app.filter import blocks
 
-REPO = 'NeverSinkDev/NeverSink-Filter-for-PoE2'
-NAME = 'poe2-helper-ns.filter'      # 게임 PC에는 이 이름만 쓴다. 다른 필터는 건드리지 않는다
-WAIT_S = 10                         # 다른 프로세스가 만들고 까는 동안 기다리는 시간
 FETCH = 'poe filter fetch <판>'
-# 닌자의 값은 이름마다 하나라 굴림이 좋은 것은 더 비싸다. 2027-01-01 창고에서 1 ex부터 기준(5 카오스)까지이고 손 안 댄 매물이 다섯 이상인 유니크 84개의
-# 가장 비싼 호가는 닌자 값의 3배 안이 75개, 6배 안이 79개다. 넘는 다섯은 배수로 못 막는다
-ROOM = 6.0
-ENOUGH = 50                         # 매물이 이보다 적으면 닌자의 값을 믿지 않는다
-# 닌자 값은 싸지만 주울 만한 확률로 기준보다 비싼 것. 거래소에서 그 굴림의 호가를 보고 적는다. 범위가 있다는 것만으로는 적지 않는다(사용자 01-01).
-# 2027-01-01에 최고 굴림의 가장 싼 호가가 기준(91 ex)에 못 미쳐 뺀 것: 물결 분쇄기 근접 +3 3 ex, 참호목 소환수 +2 18 ex, 생명의 가지 주문 +3, 앗지리의 통치 +5, 아코의 대답 근접 +3, 충성의 법령 최대 카오스 저항 +5 1 ex.
-# 주는 스킬의 레벨은 보지 않는다: 20레벨이 비싼 것은 Perfect Flux로 올린 값이다
-GOOD_ROLLS = {"Adonia's Ego": '권능 충전 최대치 +1이면 12 카오스부터(타락 안 한 매물 692개, 2027-01-01)'}
+CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json')
+
+
+def _cfg():
+    """설정 JSON을 매번 새로 읽는다. 코드 수정·데몬 재시작 없이 즉시 반영된다."""
+    with open(CONFIG_PATH, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def _name():
+    return _cfg()['name']
+
+
+def _wait():
+    return _cfg()['wait_s']
 
 
 def _file():
@@ -25,12 +29,12 @@ def _file():
 
 
 def _built():
-    return base.var('filter', 'built', NAME)
+    return base.var('filter', 'built', _name())
 
 
 def _on_pc():
     """게임 PC에 깐 것과 같은 글을 남겨 두는 자리"""
-    return base.var('filter', 'installed', NAME)
+    return base.var('filter', 'installed', _name())
 
 
 def _from_old(d):
@@ -39,7 +43,7 @@ def _from_old(d):
     return FilterState(v=1, have=d.get('ns_tag'), latest=d.get('latest_tag'), checked_at=d.get('ns_checked_at'),
                        strictness=d.get('strictness') or '', stage=d.get('stage') or '',
                        built_md5=d.get('built_md5'), installed_md5=d.get('installed_md5'),
-                       loaded=(d['loaded'].get('loaded') == NAME) if d.get('loaded') else None,
+                       loaded=(d['loaded'].get('loaded') == _name()) if d.get('loaded') else None,
                        tiers={r['tier']: '켬' if r['state'] == '항상' else r['state'] for r in rows},
                        hidden={en: x['ko'] for en, x in (d.get('hidden') or {}).items()}, hide_pending=False)
 
@@ -51,7 +55,7 @@ def state() -> FilterState:
     with open(_file(), encoding='utf-8') as f:
         text = f.read()
     old = json.loads(text)
-    return _from_old(old) if 'v' not in old else dto.load(FilterState, json.dumps({'hide_pending': False, **old}))      # hide_pending이 생기기 전에 적은 것도 읽는다
+    return _from_old(old) if 'v' not in old else dto.load(FilterState, json.dumps({'hide_pending': False, **old}))
 
 
 def _save(s, **new):
@@ -74,15 +78,15 @@ def _get(url, missing):
 
 def news() -> FilterState:
     """새 판이 있는지 보기만 한다. 받지도 깔지도 않는다"""
-    tags = json.loads(_get(f'https://api.github.com/repos/{REPO}/tags', 'NeverSink 저장소가 없습니다'))
-    with locked(_file(), WAIT_S):
+    tags = json.loads(_get(f'https://api.github.com/repos/{_cfg()["repo"]}/tags', 'NeverSink 저장소가 없습니다'))
+    with locked(_file(), _wait()):
         return _save(state(), latest=tags[0]['name'] if tags else None, checked_at=base.now())
 
 
 def fetch(version: str) -> FilterState:
     if not re.fullmatch(r'\w[\w.-]*', version):
         raise ToolError('bad_input', f'판의 이름이 아닙니다: {version}. 1.0.3처럼 적습니다')
-    data = _get(f'https://codeload.github.com/{REPO}/zip/refs/tags/{version}', f'NeverSink에 {version} 판이 없습니다')
+    data = _get(f'https://codeload.github.com/{_cfg()["repo"]}/zip/refs/tags/{version}', f'NeverSink에 {version} 판이 없습니다')
     files = {}
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
@@ -94,7 +98,7 @@ def fetch(version: str) -> FilterState:
         raise ToolError('outside', f'받은 {version} 판을 읽지 못했습니다({e})')
     if not files:
         raise ToolError('outside', f'받은 {version} 판에 필터 파일이 없습니다')
-    with locked(_file(), WAIT_S):
+    with locked(_file(), _wait()):
         for name, text in files.items():
             base.write(base.var('filter', 'ns', version, name + '.filter'), text)
         return _save(state(), have=version)
@@ -124,7 +128,7 @@ def _same_version(version):
 
 def _installed(s):
     """게임 PC에 깔린 것의 {version, strictness, stage}. 깐 적이 없거나 그 글이 없으면 {}(유저세팅대로 만든다). 뒤의 자리는 옛 툴이 깐 것"""
-    for path in (_on_pc(), base.var('filter', NAME)):
+    for path in (_on_pc(), base.var('filter', _name())):
         if os.path.exists(path):
             with open(path, 'rb') as f:
                 data = f.read()
@@ -148,7 +152,7 @@ def _build(s, hidden, stage=None, strictness=None, version=None, pending=None):
 
 
 def build(stage: str | None = None, strictness: str | None = None) -> FilterState:
-    with locked(_file(), WAIT_S):
+    with locked(_file(), _wait()):
         s = state()
         return _build(s, s.hidden, stage, strictness)
 
@@ -156,9 +160,10 @@ def build(stage: str | None = None, strictness: str | None = None) -> FilterStat
 def _rule():
     try:
         with open(base.var('filter', 'hides.json'), encoding='utf-8') as f:
-            return dto.load(HideRule, f.read())
+            old = json.loads(f.read())
+        return dto.load(HideRule, json.dumps({'force': [], **old}))
     except FileNotFoundError:
-        return HideRule(v=1, on=False, keep=())
+        return HideRule(v=1, on=False, keep=(), force=())
 
 
 def _save_rule(rule):
@@ -166,7 +171,7 @@ def _save_rule(rule):
 
 
 def _ko(base_en, names):
-    """베이스의 한국어 이름. 그 베이스의 유니크에서 읽는다. 모르면 영어 그대로"""
+    """베이스의 한국어 이름. 그 베이스의 유니크에서 읽는다. 모르면 게임 자료에서, 그래도 모르면 영어 그대로"""
     for n in names:
         try:
             item = gamedata.unique(n)
@@ -174,6 +179,12 @@ def _ko(base_en, names):
             continue
         if item.base_en == base_en and item.base:
             return item.base
+    try:
+        item = gamedata.read_lines(base_en, [])
+        if item.base_en == base_en and item.base:
+            return item.base
+    except ToolError:
+        pass
     return base_en
 
 
@@ -185,8 +196,28 @@ def _real(base_en):
         return False
 
 
-def _look(base_en, rows, below_ex, keep, known, ko):
+def _resolve_base(name: str, s: FilterState) -> tuple[str, str]:
+    """한국어나 영어 베이스 이름 -> (base_en, base_ko). 없으면 not_found"""
+    for en, ko in s.hidden.items():
+        if name in (en, ko):
+            return en, ko
+    try:
+        item = gamedata.read_lines(name, [])
+        if item.base_en:
+            return item.base_en, item.base or item.base_en
+    except ToolError:
+        pass
+    if s.have:
+        for r in hides().rows:
+            if name in (r.base_en, r.base):
+                return r.base_en, r.base
+    raise ToolError('not_found', f'알 수 없는 베이스입니다: {name}', 'poe filter hide')
+
+
+def _look(base_en, rows, below_ex, keep, known, ko, force=(), cfg=None):
     """-> HideRow. rows = 닌자에 이 베이스로 나온 줄들, below_ex = 기준(모르면 None), known = 필터에 적어도 되는 베이스들, ko = 유니크의 영어 이름 → 한국어"""
+    cfg = cfg or _cfg()
+    room, enough, good_rolls, cheap_options = cfg['room'], cfg['enough'], cfg['good_rolls'], cfg['cheap_options']
     try:
         names = {u.en: u.ko for u in gamedata.uniques(base_en)}
     except ToolError:
@@ -196,16 +227,17 @@ def _look(base_en, rows, below_ex, keep, known, ko):
         names[n] = ko.get(n, n)
     got = sorted(((x, priced.get(n)) for n, x in names.items()), key=lambda x: -x[1].ex if x[1] else float('-inf'))
     prices = [p for _, p in got if p]
-    swings = tuple((x, GOOD_ROLLS[p.name]) for x, p in got if p and p.name in GOOD_ROLLS)
+    swings = tuple((x, good_rolls[p.name]) for x, p in got if p and p.name in good_rolls)
     top = max((p.ex for p in prices), default=0)
-    why = ('값을 모름' if below_ex is None else '비쌈' if top >= below_ex else
-           '값을 모름' if len(prices) < len(got) or not got else
-           '매물이 적음' if min(p.listings for p in prices) < ENOUGH else
-           '옵션마다 값이 다름' if any(p.options > 1 for p in prices) else
-           '여유가 모자람' if top * ROOM >= below_ex else
-           '굴림이 값을 가름' if swings else
+    why = ('필터가 모르는 베이스' if base_en not in known else
+           None if base_en in force else
            '되살림' if base_en in keep else
-           '필터가 모르는 베이스' if base_en not in known else None)
+           '값을 모름' if below_ex is None else '비쌈' if top >= below_ex else
+           '값을 모름' if len(prices) < len(got) or not got else
+           '매물이 적음' if min(p.listings for p in prices) < enough else
+           '옵션마다 값이 다름' if any(p.options > 1 and p.name not in cheap_options for p in prices) else
+           '여유가 모자람' if top * room >= below_ex else
+           '굴림이 값을 가름' if swings else None)
     return HideRow(base=_ko(base_en, names), base_en=base_en, why=why, uniques=tuple(got), swings=swings)
 
 
@@ -214,16 +246,17 @@ def _list(table, s, only=None):
     version = _installed(s).get('version') or s.have
     if not version:
         raise ToolError('not_set', '받은 NeverSink 판이 없습니다', FETCH)
+    cfg = _cfg()
     below, rule, at = setting.get('내빌드').pickup.hide_unique_below_chaos, _rule(), collections.defaultdict(list)
     for r in table.rows:
         at[r.base].append(r)
     ko = {u.en: u.ko for u in gamedata.names('Unique')}      # gamedata.name은 이름이 같은 재료를 먼저 준다(Temporalis)
     known, below_ex = blocks.bases(_same_version(version)), below * table.chaos_ex if table.chaos_ex else None
     # NeverSink가 빠뜨린 베이스(행진 철퇴)는 거래소에 매물이 있고 게임 자료에도 있으면 쓴다. 틀린 이름이 하나라도 있으면 게임이 필터를 안 읽는다
-    known |= {b for b in at if b not in known and _real(b)}
+    known |= {b for b in (*at, *rule.force) if b not in known and _real(b)}
     # 룬벼림한 베이스는 땅에 떨어지지 않고, 필터는 ==로 견주므로 보통 베이스를 숨겨도 걸리지 않는다
-    want = [only] if only else sorted({b for b in at if not re.match('Rune(mastered|forged) ', b)} | s.hidden.keys())
-    return HideList(at=table.at, below_ex=below_ex, room=ROOM, on=rule.on, rows=tuple(_look(b, at[b], below_ex, rule.keep, known, ko) for b in want))
+    want = [only] if only else sorted({b for b in at if not re.match('Rune(mastered|forged) ', b)} | s.hidden.keys() | set(rule.force))
+    return HideList(at=table.at, below_ex=below_ex, room=cfg['room'], on=rule.on, rows=tuple(_look(b, at[b], below_ex, rule.keep, known, ko, rule.force, cfg) for b in want))
 
 
 def hides(base_en: str | None = None) -> HideList:
@@ -231,11 +264,24 @@ def hides(base_en: str | None = None) -> HideList:
     return _list(ninja.unique_prices(), state(), base_en)
 
 
-def hide(base_en: str) -> FilterState:
-    """닌자 시세로 보아 싸면 숨기고 다시 만든다. 아니면 아무것도 안 바꾼다. 깔지는 않는다.
-    뒤이어 저절로 깔리므로, 만들기만 하고 안 깐 것이 딸려 가지 않게 지금 깔린 판, 단계, 엄격함으로 만든다."""
+def hide(base_en: str, force: bool = False) -> FilterState:
+    """force=False: 닌자 시세로 보아 싸면 숨기고 다시 만든다(데몬용). force=True: 한국어나 영어 베이스를 hides.json(force)에 추가해 시세와 무관하게 바로 숨기고 빌드한다(CLI용)."""
+    if force:
+        with locked(_file(), _wait()):
+            s, rule = state(), _rule()
+            version = _installed(s).get('version') or s.have
+            if not version:
+                raise ToolError('not_set', '받은 NeverSink 판이 없습니다', FETCH)
+            en, ko = _resolve_base(base_en, s)
+            known = blocks.bases(_same_version(version))
+            if en not in known and not _real(en):
+                raise ToolError('bad_input', f'필터가 모르는 베이스입니다: {en}')
+            keep = tuple(x for x in rule.keep if x != en)
+            forced = tuple(sorted({*rule.force, en}))
+            _save_rule(dataclasses.replace(rule, keep=keep, force=forced))
+            return _build(s, {**s.hidden, en: ko}, **_installed(s), pending=True)
     table = ninja.unique_prices()
-    with locked(_file(), WAIT_S):
+    with locked(_file(), _wait()):
         s = state()
         if not s.have or base_en in s.hidden or (row := _list(table, s, base_en).rows[0]).why:
             return s
@@ -248,7 +294,7 @@ def hide_all(on: bool = False) -> FilterState:
     if not state().have or not (on or _rule().on):
         return state()
     table = ninja.unique_prices()
-    with locked(_file(), WAIT_S):
+    with locked(_file(), _wait()):
         s, rule = state(), _rule()
         if table.chaos_ex:                 # 카오스의 시세를 모르면 기준도 모른다. 있던 목록을 둔다
             want = {r.base_en: r.base for r in _list(table, s).rows if r.why is None}
@@ -260,26 +306,25 @@ def hide_all(on: bool = False) -> FilterState:
 
 
 def unhide(base: str) -> FilterState:
-    """base는 베이스의 한국어나 영어 이름. 다시 숨기지 않게 적어 둔다. 아직 안 숨긴 베이스도 미리 적을 수 있다"""
-    here = lambda pairs: next((en for en, ko in pairs if base in (en, ko)), None)
-    en = here(state().hidden.items()) or here((r.base_en, r.base) for r in hides().rows)
-    if not en:
-        raise ToolError('not_found', f'숨길 수 있는 베이스가 아닙니다: {base}', 'poe filter hide')
-    with locked(_file(), WAIT_S):
+    """base는 베이스의 한국어나 영어 이름. 다시 숨기지 않게 적어 두고 force에서도 뺀다. 아직 안 숨긴 베이스도 미리 적을 수 있다"""
+    s0 = state()
+    en, _ = _resolve_base(base, s0)
+    with locked(_file(), _wait()):
         s, rule = state(), _rule()
-        _save_rule(dataclasses.replace(rule, keep=tuple(sorted({*rule.keep, en}))))      # 먼저 적는다. 시세를 다시 셈해도 숨기지 않는다
+        forced = tuple(x for x in rule.force if x != en)
+        _save_rule(dataclasses.replace(rule, keep=tuple(sorted({*rule.keep, en})), force=forced))
         left = {k: ko for k, ko in s.hidden.items() if k != en}
         return s if left == s.hidden else _build(s, left, **_installed(s), pending=True)
 
 
 def install() -> FilterState:
-    with locked(_file(), WAIT_S):
+    with locked(_file(), _wait()):
         s = state()
         if not s.built_md5 or not os.path.exists(_built()):
             raise ToolError('not_set', '만든 필터가 없습니다', 'poe filter build')
         with open(_built(), 'rb') as f:
             data = f.read()
-        if not pc.put_filter(NAME, data.decode('utf-8')):
+        if not pc.put_filter(_name(), data.decode('utf-8')):
             raise ToolError('outside', '게임 PC에 필터를 깔지 못했습니다', 'poe pc status')
         base.write(_on_pc(), data.decode('utf-8'))
         return _save(s, installed_md5=hashlib.md5(data).hexdigest(), loaded=None, hide_pending=False)
@@ -289,8 +334,8 @@ def check_loaded() -> FilterState:
     now = pc.status()
     if not now.reachable:
         raise ToolError('outside', '게임 PC에 닿지 못했습니다', 'poe pc status')
-    with locked(_file(), WAIT_S):
-        return _save(state(), loaded=None if now.filter_loaded is None else now.filter_loaded == NAME)
+    with locked(_file(), _wait()):
+        return _save(state(), loaded=None if now.filter_loaded is None else now.filter_loaded == _name())
 
 
 def health() -> ToolStatus:

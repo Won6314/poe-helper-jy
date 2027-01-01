@@ -1574,6 +1574,7 @@ class HideRule:
     v: int                        # 1
     on: bool                      # 한꺼번에 숨기기를 켰나
     keep: tuple[str, ...]         # 사용자가 되살린 베이스(영어). 다시 숨기지 않는다
+    force: tuple[str, ...]        # 사용자가 직접 숨긴 베이스(영어). 시세·옵션과 상관없이 숨긴다
 
 @dataclass(frozen=True)
 class WikiFact:

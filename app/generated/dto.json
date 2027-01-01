@@ -138,7 +138,7 @@
 "FilterState": {"v": "int", "have": "str|null", "latest": "str|null", "checked_at": "str|null", "strictness": "str", "stage": "str", "built_md5": "str|null", "installed_md5": "str|null", "loaded": "bool|null", "tiers": "{str: 켬,일부,끔}", "hidden": "{str: str}", "hide_pending": "bool"},
 "HideRow": {"base": "str", "base_en": "str", "why": "비쌈,값을 모름,매물이 적음,옵션마다 값이 다름,여유가 모자람,굴림이 값을 가름,되살림,필터가 모르는 베이스|null", "uniques": "[(str, UniquePrice|null)]", "swings": "[(str, str)]"},
 "HideList": {"at": "str", "below_ex": "float|null", "room": "float", "on": "bool", "rows": "[HideRow]"},
-"HideRule": {"v": "int", "on": "bool", "keep": "[str]"},
+"HideRule": {"v": "int", "on": "bool", "keep": "[str]", "force": "[str]"},
 "WikiFact": {"name": "str", "value": "str", "unit": "str|null", "state": "확인,자료,미확인,계산", "src": "str", "note": "str|null", "expr": "str|null"},
 "WikiTopic": {"title": "str", "under": "str|null", "book": "게임,내 빌드", "text": "str", "facts": "[WikiFact]"},
 "WebState": {"v": "int", "on": "bool", "already": "bool", "tunnel": "bool", "url": "str|null", "until": "str|null", "entered_at": "str|null", "password": "str|null"},

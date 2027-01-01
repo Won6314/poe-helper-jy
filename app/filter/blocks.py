@@ -1,21 +1,19 @@
-"""필터의 글을 만든다. 파일도 바깥도 모른다.
+"""필터의 글을 만든다. 파일(설정 JSON 읽기 제외)도 바깥도 모른다.
 
 만든 글 = 머리말 + T0 가드(NeverSink 구역을 원본 그대로 한 번 더) + 숨긴 고유 + 줍기 등급 블록 + NeverSink 원본 그대로.
 게임은 먼저 걸리는 블록을 쓴다. 그래서 순서가 곧 뜻이다.
 """
-import hashlib, itertools, re
+import hashlib, itertools, json, os, re
 
 from app.base import ToolError
 from app.contracts import PickupRule
 
-GUARD = ('0200', '0300', '0700')      # Exotic Bases · Exceptional Items · Economy Crafting Bases
-JUNK = '{junk_uniques}'               # PickupTier.match에서 이 줄은 NeverSink의 최하위 고유 목록으로 바뀐다
-GEAR = ('Amulets', 'Belts', 'Body Armours', 'Boots', 'Bows', 'Bucklers', 'Crest Shields', 'Crossbows', 'Daggers', 'Foci', 'Gloves', 'Helmets',
-        'One Hand Maces', 'One Hand Swords', 'Quarterstaves', 'Quivers', 'Rings', 'Sceptres', 'Spears', 'Staves', 'Talismans', 'Targes',
-        'Tower Shields', 'Traps', 'Two Hand Maces', 'Two Hand Swords', 'Wands')
-OFF = {'small': ('작게', 'Show', ('SetFontSize 26', 'SetBorderColor 0 0 0 0', 'SetBackgroundColor 20 20 0 140', 'DisableDropSound True')),
-       'hide': ('숨김', 'Hide', ('SetFontSize 18', 'SetBorderColor 0 0 0 0', 'SetBackgroundColor 20 20 0 0', 'DisableDropSound True'))}
-JUNK_KNOWN = {'Rarity', 'BaseType', 'Class', 'Corrupted', 'TwiceCorrupted', 'AnyEnchantment', 'HasVaalUniqueMod', 'IsVaalUnique', 'Quality', 'Sockets'}
+CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config.json')
+
+
+def _cfg():
+    with open(CONFIG_PATH, encoding='utf-8') as f:
+        return json.load(f)['blocks']
 
 
 def _names(line):
@@ -26,12 +24,12 @@ def _line(key, names):
     return f'{key} == ' + ' '.join(f'"{n}"' for n in names)
 
 
-def _guard(text):
+def _guard(text, guard_secs):
     """-> (구역의 글들, 문제들). 구역의 머리는 같은 번호의 마지막 줄이다(앞의 것은 목차)."""
     lines = text.splitlines(keepends=True)
     heads = [i for i, l in enumerate(lines) if l.startswith('# [[')]
     out, bad = [], []
-    for sec in GUARD:
+    for sec in guard_secs:
         mine = [i for i in heads if lines[i].startswith(f'# [[{sec}]]')]
         end = [j for j in heads if mine and j > mine[-1]]
         if not end:
@@ -44,9 +42,10 @@ def _guard(text):
     return out, bad
 
 
-def _junk(text):
+def _junk(text, cfg):
     """NeverSink의 최하위 고유 블록을 조건 줄로 -> (줄들, 문제들).
     우리 블록이 원본보다 먼저 걸리므로, 원본이 그 앞에서 보여 주는 베이스와 종류는 뺀다. 값으로 갈리는 앞 블록(타락, 품질 …)은 등급의 조건이 막는다."""
+    gear, junk_known = cfg['gear'], set(cfg['junk_known'])
     bases, classes, odd = set(), set(), set()
     for blk in re.split(r'\n(?=#?(?:Show|Hide)\b)', text):
         head, *rest = blk.splitlines()
@@ -61,8 +60,8 @@ def _junk(text):
             keep = [b for b in mine if b not in bases]
             if not keep or set(cond) != {'Rarity', 'BaseType'}:
                 break
-            return [_line('BaseType', keep), _line('Class', [c for c in GEAR if c not in classes])], [f'고유 블록에 모르는 조건: {k}' for k in sorted(odd)]
-        odd |= set(cond) - JUNK_KNOWN
+            return [_line('BaseType', keep), _line('Class', [c for c in gear if c not in classes])], [f'고유 블록에 모르는 조건: {k}' for k in sorted(odd)]
+        odd |= set(cond) - junk_known
         bases |= set(mine)
         if set(cond) == {'Rarity', 'Class'}:
             classes |= set(_names(cond['Class']))
@@ -105,18 +104,19 @@ def _plan(rule, stage):
     return out
 
 
-def _tier_blocks(rule, plan, junk, hidden):
+def _tier_blocks(rule, plan, junk, hidden, cfg):
     """[(제목, 'Show'|'Hide', 줄들)]. 등급마다 켬 블록 다음에 같은 조건의 끔 블록."""
-    word, action, look = OFF[rule.off_look]
+    junk_token, off_cfg = cfg['junk'], cfg['off']
+    word, action, look = off_cfg[rule.off_look]
 
     def full(t, unique=junk):
-        return [l for m in t.match for l in (unique if m == JUNK else [m])]
+        return [l for m in t.match for l in (unique if m == junk_token else [m])]
     out = []
     if hidden:      # 단계와 off_look에 상관없이 숨긴다. 최하위 고유와 같은 조건이라 타락, 바알, 품질 초과, 홈을 더한 것은 남는다
-        src = next((t for t in rule.tiers if JUNK in t.match), None)
+        src = next((t for t in rule.tiers if junk_token in t.match), None)
         if src is None:
-            raise ToolError('bad_input', f'줍기 등급에 {JUNK} 블록이 없어 고유를 숨길 조건을 모릅니다', 'poe setting show pickup.tiers')
-        out.append(('숨긴 고유 · 복사해 보니 싼 베이스', 'Hide', full(src, [_line('BaseType', sorted(hidden))]) + list(OFF['hide'][2])))
+            raise ToolError('bad_input', f'줍기 등급에 {junk_token} 블록이 없어 고유를 숨길 조건을 모릅니다', 'poe setting show pickup.tiers')
+        out.append(('숨긴 고유 · 복사해 보니 싼 베이스', 'Hide', full(src, [_line('BaseType', sorted(hidden))]) + list(off_cfg['hide'][2])))
     for tier, group in itertools.groupby(rule.tiers, key=lambda t: t.tier):
         group = list(group)
         state, cap = plan[tier]
@@ -128,8 +128,8 @@ def _tier_blocks(rule, plan, junk, hidden):
     return out
 
 
-def _stage_line(rule, stage, plan):
-    word, only, out = OFF[rule.off_look][0], {t.tier: t.high_only for t in rule.tiers}, ['T0 항상']
+def _stage_line(rule, stage, plan, cfg):
+    word, only, out = cfg['off'][rule.off_look][0], {t.tier: t.high_only for t in rule.tiers}, ['T0 항상']
     for t, (state, cap) in plan.items():
         if state == '끔':
             out.append(f'{t} 끔({word})')
@@ -145,20 +145,21 @@ def render(raw: bytes, version: str, strictness: str, rule: PickupRule, stage: s
     same_version은 같은 판의 모든 단계의 글. 단계마다 쓰는 낱말이 달라(5단계 파일에는 BaseArmour가 없다) 아는 낱말은 여기서도 모은다."""
     if stage not in rule.off:
         raise ToolError('bad_input', f'모르는 단계: {stage}. 쓸 수 있는 것: {", ".join(sorted(rule.off))}')
+    cfg = _cfg()
     text = raw.decode('utf-8')
-    guard, bad = _guard(text)
-    junk, odd = _junk(text)
+    guard, bad = _guard(text, cfg['guard'])
+    junk, odd = _junk(text, cfg)
     bad += odd
     vocab, plan, body = _vocab(text) | _vocab(same_version) | {('BaseType', b) for b in hidden}, _plan(rule, stage), []
-    for title, action, lines in _tier_blocks(rule, plan, junk, hidden):
+    for title, action, lines in _tier_blocks(rule, plan, junk, hidden, cfg):
         bad += [f'NeverSink에 없는 {kind}: {w}' for l in [action] + lines for kind, w in _words(l) if (kind, w) not in vocab]
         body += [f'# [{title}]', action] + ['\t' + l for l in lines] + ['']
     if bad:
         raise ToolError('bad_input', '필터를 만들지 않았습니다. ' + ' / '.join(dict.fromkeys(bad)))
     head = [f'# poe2-helper 줍기 등급 묶음 ({at}, NeverSink {version} {strictness} md5 {hashlib.md5(raw).hexdigest()}) — 이 머리 블록만 우리 것, 아래는 원본 그대로',
-            f'# {_stage_line(rule, stage, plan)}',
+            f'# {_stage_line(rule, stage, plan, cfg)}',
             '# === poe2-helper 시작 ===',
-            '# --- T0 가드: NeverSink ' + ' · '.join(f'[[{s}]]' for s in GUARD) + ' 구역을 원본 그대로 한 번 더(우리 등급보다 먼저 걸리게) ---']
+            '# --- T0 가드: NeverSink ' + ' · '.join(f'[[{s}]]' for s in cfg['guard']) + ' 구역을 원본 그대로 한 번 더(우리 등급보다 먼저 걸리게) ---']
     out = '\n'.join(head) + '\n' + ''.join(guard) + '\n'.join(body + ['# === poe2-helper 끝 ===']) + '\n\n' + text
     return out, {'T0': '켬'} | {t: s for t, (s, _) in plan.items()}
 

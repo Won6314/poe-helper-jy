@@ -16,8 +16,30 @@ def _build_args(p):
 
 
 def _hide_args(p):
-    p.add_argument('--on', action='store_true', help='한꺼번에 숨기기를 켠다. 필터를 만들기만 하니 이어서 poe filter install. 없으면 숨길 목록만 보인다')
+    p.add_argument('base', nargs='?', help='바로 숨길 고유 베이스(한국어나 영어). 안 적으면 목록만 보인다')
+    p.add_argument('--on', action='store_true', help='한꺼번에 숨기기를 켠다. 없으면 숨길 목록만 보인다')
+    p.add_argument('--install', action='store_true', help='바꾼 필터를 바로 게임 PC에 깐다')
     p.add_argument('--n', type=int, default=20, help='기준에 가까운 것부터 보일 베이스 수')
+
+
+def _unhide_args(p):
+    p.add_argument('base', help='숨긴 고유의 베이스(한국어나 영어)')
+    p.add_argument('--install', action='store_true', help='바꾼 필터를 바로 게임 PC에 깐다')
+
+
+def _run_hide(a):
+    if a.base:
+        s = flt.hide(a.base, force=True)
+        return flt.install() if a.install else s
+    if a.on:
+        s = flt.hide_all(on=True)
+        return flt.install() if a.install else s
+    return flt.hides()
+
+
+def _run_unhide(a):
+    s = flt.unhide(a.base)
+    return flt.install() if a.install else s
 
 
 def _text(s):
@@ -58,6 +80,6 @@ COMMANDS = {
     'filter loaded': Cmd(_none, lambda a: flt.check_loaded(), _text),
     'filter news': Cmd(_none, lambda a: flt.news(), _text),
     'filter fetch': Cmd(lambda p: p.add_argument('version', help='NeverSink 판(1.0.3)'), lambda a: flt.fetch(a.version), _text),
-    'filter hide': Cmd(_hide_args, lambda a: flt.hide_all(on=True) if a.on else flt.hides(), _hide_text),
-    'filter unhide': Cmd(lambda p: p.add_argument('base', help='숨긴 고유의 베이스(한국어나 영어)'), lambda a: flt.unhide(a.base), _text),
+    'filter hide': Cmd(_hide_args, _run_hide, _hide_text),
+    'filter unhide': Cmd(_unhide_args, _run_unhide, _text),
 }

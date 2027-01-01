@@ -233,11 +233,16 @@ def _check(a):
     for n in names:
         if n not in (*OWN, *every):
             raise ToolError('not_found', f'확인할 것이 없다: {n}. 있는 것: {", ".join((*OWN, *every))}')
-    with concurrent.futures.ThreadPoolExecutor(same.LANES) as pool:
-        out = list(pool.map(_check_one, [n for n in names if n != '값']))
-    if '값' not in names:
-        return out
-    return out + (same.run(a.only, a.character) if place.SAMPLES else [ToolStatus('값', True, '견본이 없어 건너뜀', None)])
+    mods = [n for n in names if n != '값']
+    want_same = '값' in names
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        same_fut = pool.submit(same.run, a.only, a.character) if (want_same and place.SAMPLES) else None
+        out = list(pool.map(_check_one, mods))
+        if same_fut is not None:
+            out += same_fut.result()
+        elif want_same:
+            out += [ToolStatus('값', True, '견본이 없어 건너뜀', None)]
+    return out
 
 
 def _who_args(p):

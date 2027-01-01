@@ -18,14 +18,15 @@ GOT = ('app/gamedata/tables/', 'app/pc/windows/dcomp_lib/', 'helper/helper-setti
 OURS = ('.copy', 'helper/helper-autosave/', 'pob-measure/engine.sock')      # 깃이 모르는 파일 가운데 사본에 저절로 생기는 것
 OUTSIDE = {('daemon',), ('copy',), ('pc', 'say'), ('pc', 'resend'), ('pc', 'demo'), ('pc', 'off'), ('pc', 'install'), ('pc', 'rollback'), ('filter', 'install'), ('account', 'logout')}
 WIKI_READ = {'tree', 'show', 'find', 'check'}
+VALUE_MODS = {'engine', 'character', 'judge', 'craft', 'value', 'setting', 'gamedata', 'contracts'}
 
 
 def guard(argv):
     """사본에서 부른 명령. 바깥에 닿는 것은 막고, 나머지는 어디의 자료를 쓰는지 알린다"""
     if not place.COPY or {'-h', '--help'} & set(argv):
         return
-    if tuple(argv[:1]) in OUTSIDE or tuple(argv[:2]) in OUTSIDE or '--daemon' in argv:
-        raise ToolError('bad_input', f'코드 사본에서는 poe {" ".join(argv[:2])}{" --daemon" if "--daemon" in argv else ""}을(를) 하지 않는다', f'원래 폴더({place.HOME})에서 부른다')
+    if tuple(argv[:1]) in OUTSIDE or tuple(argv[:2]) in OUTSIDE or '--daemon' in argv or (tuple(argv[:2]) in {('filter', 'hide'), ('filter', 'unhide')} and '--install' in argv):
+        raise ToolError('bad_input', f'코드 사본에서는 poe {" ".join(argv[:2])}{" --daemon" if "--daemon" in argv else " --install" if "--install" in argv else ""}을(를) 하지 않는다', f'원래 폴더({place.HOME})에서 부른다')
     if argv[0] == 'wiki' and argv[1:2] and argv[1] not in WIKI_READ:
         raise ToolError('bad_input', '위키는 원래 폴더의 것 하나다', f'고치기는 원래 폴더({place.HOME})에서 한다')
     if not os.environ.get('POE_COPY_SAID'):      # 무거운 명령은 CPU 묶음 안에서 다시 시작하므로 두 번 온다
@@ -134,10 +135,28 @@ def _remove(owner, at):
     git('branch', '-d', branch(owner))            # 안 합친 커밋이 있으면 깃이 거절한다
 
 
-def test(at):
-    """합치는 기준: 사본의 코드로 poe check 전부(모듈마다의 확인, 목록과 코드, 어디서 재든 같은 값)"""
+def targets(files):
+    """바뀐 파일에 맞는 check 대상: 바뀐 모듈 + doc, 값 계산 관련 코드가 바뀌었으면 값 1회"""
+    from . import doccheck
+    from .main import MODULES
+    valid = {m[4:] for m in MODULES} | {'cli', 'base'}
+    mods, need_value = set(), False
+    for f in files:
+        hs = doccheck.homes(f)
+        for h in hs:
+            if h in valid:
+                mods.add(h)
+            if h in VALUE_MODS:
+                need_value = True
+            if h == 'contracts':
+                mods.add('base')
+    return ['doc', *sorted(mods), *(['값'] if need_value else [])]
+
+
+def test(at, names):
+    """합치는 기준: 사본의 코드로 바뀐 모듈의 check + doc (+ 값 계산 변경 시 값)"""
     env = {k: v for k, v in os.environ.items() if k not in ('POE_VAR', 'POE_SETTINGS', 'POE_MARKET')}
-    r = subprocess.run([sys.executable, '-m', 'app.cli', 'check'], cwd=at, env=env, capture_output=True, text=True)
+    r = subprocess.run([sys.executable, '-m', 'app.cli', 'check', *names], cwd=at, env=env, capture_output=True, text=True)
     return r.returncode, (r.stdout + r.stderr)[-6000:]
 
 
@@ -155,16 +174,17 @@ def merge(owner, allow=False):
         if odd and not allow:
             raise stop('담당 밖의 파일을 고쳤다. 내용을 보고 괜찮으면 --allow를 붙인다.\n' + '\n'.join(f'- {f} (고치는 담당 {r})' for f, r in odd))
         tip = git('rev-parse', b)
-        code, tail = test(at)
+        checks = targets(files)
+        code, tail = test(at, checks)
         if code:
-            raise stop('poe check가 지나가지 않았다. 원래 폴더와 사본은 그대로다.\n' + tail)
+            raise stop(f'poe check {" ".join(checks)}가 지나가지 않았다. 원래 폴더와 사본은 그대로다.\n' + tail)
         _need(owner)                                                   # 시험하는 사이에 사본이나 원래 폴더가 바뀌지 않았나
         if (git('rev-parse', 'HEAD'), git('rev-parse', b)) != (was, tip):
             raise stop('시험하는 사이에 원래 폴더나 사본에 새 커밋이 생겼다. 다시 부른다')
         git('merge', '--ff-only', '-q', b)
         _remove(owner, at)
-    return f'합치고 사본을 지웠다: {owner} · 파일 {len(files)}개\n' + '\n'.join('- ' + f for f in files) + \
-        '\n데몬이 쓰는 코드가 바뀌었으면 poe daemon restart(게임 중에도 된다). 그 뒤 poe check 값으로 데몬까지 같은지 본다(사본에서는 데몬 줄을 못 돌렸다)'
+    return f'합치고 사본을 지웠다: {owner} · 파일 {len(files)}개 · 확인: {" ".join(checks)}\n' + '\n'.join('- ' + f for f in files) + \
+        '\n데몬이 쓰는 코드가 바뀌었으면 poe daemon restart(게임 중에도 된다). 그 뒤 poe check 값 --only 데몬 으로 대표 1건 데몬 일치를 본다'
 
 
 def drop(owner):
