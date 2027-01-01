@@ -973,14 +973,6 @@ class ModelInfo:
     half_within: float            # 절반이 실제 호가의 몇 배 안인가
     factors: tuple[tuple[str, float, int], ...]   # (옵션, 몇 배, 매물 수)
 
-# value →. 거래소에서 찾은 값만 모은다. 줍기 필터는 이것을 쓰지 않고 닌자의 표(UniqueTable)로 정한다
-@dataclass(frozen=True)
-class BaseUniques:                # 한 베이스에서 나올 수 있는 유니크와 그 값
-    base: str                     # 한국어
-    base_en: str
-    at: str
-    chaos_ex: float | None        # 그때 1 카오스가 몇 ex. 모르면 None(숨기지 않는다)
-    rows: tuple[tuple[str, float | None, str | None], ...]    # (유니크 이름, ex, 모르는 까닭). ex가 None인 것이 하나라도 있으면 남긴다
 
 # judge, cli → craft. 시작이 셋 가운데 하나다: 목표, 아이템, 매물 훑기
 @dataclass(frozen=True)

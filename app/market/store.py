@@ -145,6 +145,12 @@ def recent(ids, hours) -> dict[str, Listing]:
     return {i: x for i, x in get(ids).items() if x.alive is None and x.seen_at >= since}
 
 
+def seen(hours, category=None) -> list[Listing]:
+    """hours 안에 본, 사라진 것을 본 적이 없는 매물. 다시 올린 것은 늦은 것 하나만"""
+    table = _table()
+    return [_listing(r, table) for r in newest(rows('seen_at>=? AND gone_at IS NULL' + ' AND category=?' * bool(category), [ago(hours), *([category] if category else [])]))]
+
+
 def newest(rs):
     """다시 올린 것은 늦은 것 하나만"""
     best = {}

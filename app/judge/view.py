@@ -88,7 +88,7 @@ def _money(ex: float) -> str:
 
 def _basis(b: PriceEstimate) -> str:
     total = b.search.expect if b.search and b.search.expect is not None else b.n
-    text = {"table": "시세표", "model": "어림", "search": f"매물 {total:,}", "salvage": "부수면 나오는 값", "known_junk": "쓰레기로 정한 분류", "none": ""}[b.kind]
+    text = {"table": "닌자 기준 시세", "model": "어림", "search": f"매물 {total:,}", "salvage": "부수면 나오는 값", "known_junk": "쓰레기로 정한 분류", "none": ""}[b.kind]
     text = f"할당 {name} {text}" if (name := _node_names(b)) else text
     return text + (" · 근거가 적음" if b.ex is not None and not b.enough else "")
 

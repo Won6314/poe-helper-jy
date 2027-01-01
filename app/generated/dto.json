@@ -85,7 +85,6 @@
 "PriceEstimate": {"kind": "table,model,search,salvage,known_junk,none", "ex": "float|null", "lo": "float|null", "hi": "float|null", "enough": "bool", "n": "int", "at": "str", "why": "str", "search": "ReadySearch|null"},
 "PriceReport": {"v": "int", "label": "str", "verdict": "sell,junk,unknown", "best": "PriceEstimate", "tried": "[PriceEstimate]", "raw": "Money|null", "left_out": "[str]", "class_key": "str|null"},
 "ModelInfo": {"category": "str", "at": "str", "listings": "int", "half_within": "float", "factors": "[(str, float, int)]"},
-"BaseUniques": {"base": "str", "base_en": "str", "at": "str", "chaos_ex": "float|null", "rows": "[(str, float|null, str|null)]"},
 "CraftAsk": {"goal": "str|null", "setting": "str", "item": "Item|null", "scan": "FindQuery|null", "worth": "PriceEstimate|null", "budget_ex": "float", "min_chance": "float"},
 "CraftStep": {"materials": "[(str, str, int)]", "cost_ex": "float", "lose": "[str]", "gain": "[str]", "chance": "float", "assumed": "bool"},
 "CraftWay": {"chance": "float", "gain": "[str]", "lose": "[str]", "next": "int|null", "end": "완성,버림|null"},

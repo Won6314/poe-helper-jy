@@ -11,7 +11,7 @@ from itertools import permutations, product
 
 import numpy as np
 
-from app import base, gamedata
+from app import base, gamedata, market
 from app.base import ToolError
 from app.contracts import FITS, CraftBranch, CraftChance, CraftPath, CraftStep, CraftWay, GearGoal, Item
 
@@ -58,29 +58,6 @@ def least(v, want):
 
 
 # ---- 가진 아이템의 값 ----
-
-@lru_cache(None)
-def pseudo():
-    return tuple(gamedata.needs(w)[0].stat for w in ('분열수1', '빈접두1', '빈접미1'))
-
-
-def fields(item):
-    """아이템의 값들 {거래소 번호: 값}. 같은 옵션이 두 줄이면 더한다"""
-    out, own = defaultdict(float), [x for x in item.lines if x.side]
-    for x in item.lines:
-        for stat, v in x.stats:
-            if v is not None and (x.side or x.kind == 'implicit'):
-                out[('implicit.' if x.kind == 'implicit' else 'explicit.') + stat] += v
-    locks, prefix, suffix = pseudo()
-    out[locks] = sum(x.kind == 'fractured' for x in own)
-    out[prefix], out[suffix] = (3 - sum(x.side == s for x in own) for s in 'PS')
-    return dict(out)
-
-
-def meets(n, values):
-    v = values.get(n.stat)
-    return v is not None and (n.min is None or v >= n.min) and (n.max is None or v <= n.max)
-
 
 class Targets:
     """목표의 칸들. 칸 하나는 낱말들 가운데 하나다. 옵션은 채우는 칸의 비트로 뭉친다"""
@@ -628,8 +605,8 @@ class Goal:
             raise ValueError('목표에 없는 베이스나 레벨')
         if item.corrupted or item.sanctified or item.rarity not in RARITIES:
             raise ValueError('타락, 성화했거나 고유 아이템')
-        have = fields(item)
-        if not all(meets(n, have) for n in self.implicit):
+        have = market.fields(item)
+        if not all(market.meets(n, have) for n in self.implicit):
             raise ValueError('기본 옵션이 목표와 다름')
         i, b = self.of[item.base, item.ilvl]
         return i, b, b.decode(b.raw(item))

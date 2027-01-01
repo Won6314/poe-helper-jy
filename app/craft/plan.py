@@ -19,7 +19,7 @@ SHOWN = 10                  # 확률을 모르는 길까지 볼 매물
 LOOKS, SEEK = 5, 2         # 목표에서 살 만한 매물이 아직 있는지 이만큼까지 한 번에 보고, 하나도 없을 때 새로 할 검색(사용자 12-29)
 TRIES, SELLERS = 2, 3       # 거래소에서 확인할 결과(사용자 12-27), 값으로 칠 판매자의 수
 HERE = os.path.dirname(os.path.abspath(__file__))
-CODE = ('held.py', 'wearing.py', 'table.py', 'numbers.py', 'plan.py', 'scan.py', 'goals.py', 'shopping.py', *numbers.SOURCES)
+CODE = ('held.py', 'wearing.py', 'table.py', 'numbers.py', 'plan.py', 'scan.py', 'goals.py', 'shopping.py', '../market/match.py', *numbers.SOURCES)
 NOT_SEEN = f'징표로 {held.FORGE + 1}줄 이상 한꺼번에 바꾸기: 안 본 길'
 
 
@@ -326,6 +326,8 @@ def next(no: int, session: str) -> CraftPlan:
     skipped = Counter(x.why for x in shop.samples if x.why)
     outside = len(result.listings) - len(shop.samples)
     notes = [f'{no}번 {len(result.listings)}개 가운데 살 만한 것 {len({x.id for x, _ in (*good, *maybe)})}개'] + [f'{k} {n}개' for k, n in skipped.items()] + ([f'목표 밖의 베이스나 레벨 {outside}개'] if outside else [])
+    old = sum(x.seen_at < result.at for x in result.listings)
+    notes += [f'{old}개의 산 값은 앞서 본 것이라 바뀌었을 수 있다. 사기 전에 poe share로 본다'] if old else []
     notes += [f'순서와 확률은 {_when(need["at"])} 시세로 푼 것'] if time.time() - need['made'] > store.FRESH else []
     notes += [lost] if (lost := _lost(g)) else []
     used = (*(n for n in plan.used if n != no), no)

@@ -38,7 +38,7 @@ def _num(x):
     return '모름' if x is None else f'{x:.0f}' if x >= 10 else f'{x:.3g}'
 
 
-KIND = {'table': '시세표', 'model': '어림', 'search': '매물', 'salvage': '부수기', 'known_junk': '쓰레기로 정함', 'none': '모름'}
+KIND = {'table': '닌자 시세', 'model': '어림', 'search': '매물', 'salvage': '부수기', 'known_junk': '쓰레기로 정함', 'none': '모름'}
 
 
 def _price_text(r):

@@ -7,12 +7,12 @@ import dataclasses, datetime, hashlib, itertools, json, re, time
 
 from app import base, gamedata, market, ninja, setting
 from app.base import ToolError, dto
-from app.contracts import BaseUniques, Item, Money, PriceEstimate, PriceReport
+from app.contracts import Item, Money, PriceEstimate, PriceReport, StatNeed
 from app.value import fit, rare, said
 from app.value.fit import affixes, nothing, query
 from app.value.rare import FIRST, GOOD_ROLL, WITHIN, need as _need, options as _options, short as _short
 
-RULES = 'v5.1-6'       # 값 보는 규칙의 판. 규칙을 바꾸면 올린다. 저장된 답을 안 쓰게 된다
+RULES = 'v5.1-8'       # 값 보는 규칙의 판. 규칙을 바꾸면 올린다. 저장된 답을 안 쓰게 된다
 NTH = 3                 # 셋째로 싼 값
 HOURS = 48
 PILE = 2000             # 1 ex 바닥에 이만큼 쌓였으면 쓰레기(사용자 12-19)
@@ -23,6 +23,10 @@ BANDS = ((None, 78, '~78'), (79, 80, '79~80'), (81, 81, '81'), (82, None, '82+')
 NODE = 'stat_2954116742|'                               # 할당 <큰 노드>
 NODE_BASES = ('Twisted Amulet', 'Distorted Amulet')     # 값은 베이스가 아니라 붙은 노드가 정한다(사용자 12-26)
 PAIRS = 4               # 함께 붙은 노드를 찾는 검색의 한도. 이름이 같은 노드가 두 줄이면 짝이 넷이다
+ONE_OFF = '옵션 가운데 하나'
+FEW = 10                # 닌자가 센 매물이 이보다 적은 유니크는 닌자 값을 안 믿고 거래소에 묻는다
+TOP_LEVEL = 20          # 주는 스킬이 이 레벨 이상인 유니크는 이름만의 값과 크게 다르다
+HIGH = 0.8              # 굴림이 범위의 위쪽 20%면 이름만의 값과 다를 수 있다
 RARITY_KO = {'Normal': '일반', 'Magic': '마법', 'Rare': '레어', 'Unique': '고유', 'Currency': '화폐', 'Gem': '젬', 'Other': '그 밖'}
 CASTER = ('weapon.wand', 'weapon.staff', 'weapon.sceptre')
 
@@ -100,18 +104,20 @@ def queries(item, m):
 
 
 def _plain(item):
-    """좋은 옵션이 없는 것: 붙은 옵션 모두로, 없으면 같은 베이스의 바닥 값"""
-    lines = [(s, v, l.text) for l in affixes(item) for s, v in l.stats]
+    """좋은 옵션이 없는 것: 붙은 옵션 모두로, 하나도 없으면 옵션 하나가 다른 것까지. 맨 베이스의 바닥 값은 옵션이 없을 때만 본다(사용자 01-01)"""
+    needs = tuple(_need(s, v, 1 if '|' in s else FIRST, _short(l.text)) for l in affixes(item) for s, v in l.stats)
     where = dict(base=item.base) if item.base else dict(category=item.category)
-    first = [(query(**where, need=tuple(_need(s, v, 1 if '|' in s else FIRST, _short(t)) for s, v, t in lines), listed_within=WITHIN), None, ())] if lines else []
-    return first + ([(query(base=item.base, listed_within=WITHIN), None, tuple(_short(t) for _, _, t in lines))] if item.base else [])
+    if not needs:
+        return [(query(**where, listed_within=WITHIN), None, ())] if item.base else []
+    more = [(query(**where, some=((len(needs) - 1, needs),), listed_within=WITHIN), None, (ONE_OFF,))] if len(needs) > 1 else []
+    return [(query(**where, need=needs, listed_within=WITHIN), None, ()), *more]
 
 
 def _rare(item, label, m):
     """-> (본 것 [Seen], 고른 Seen, 뺀 옵션)"""
     seen, summed = [], True
     for q, plain, out in queries(item, m):
-        if seen and seen[-1][0].raw and not (q.need or q.some or q.sums or q.props_min):      # 옵션이 맞는 매물을 하나라도 봤으면 맨 베이스 값으로 덮지 않는다(사용자 01-01: 4 div 주얼을 0.3 ex라고 했다)
+        if seen and seen[-1][0].raw and out == (ONE_OFF,):      # 옵션이 다 맞는 매물을 하나라도 봤으면 덜 맞는 것의 값으로 덮지 않는다(사용자 01-01: 4 div 주얼을 0.3 ex라고 했다)
             break
         try:
             try:
@@ -285,22 +291,83 @@ def junk(class_key: str, on: bool) -> None:
 
 # ---- 고유, 유물, 노드 ----
 
-def _unique(item, label):
-    """선택형 옵션과 높은 굴림 → 선택형만 → 이름만. 셋이 모이면 멈춘다."""
-    lines = [(s, v, l.text) for l in affixes(item) for s, v in l.stats]
-    choice = [_need(s, v, 1, _short(t)) for s, v, t in lines if '|' in s]
+def _ninja(name, base_ko, base_en):
+    """닌자의 유니크 표에서 본 값(PriceEstimate)과 그 줄 | None. 표에 없거나, 매물이 적거나, 표를 못 받으면 None"""
+    try:
+        en = {r.en for r in gamedata.names('Unique') if r.ko == name}
+        rows = [r for r in ninja.unique_prices(base_en=base_en, corrupted=False).rows if r.name in en and r.listings >= FEW]      # 영어 베이스를 모르면(서판) 이름만으로. 베이스가 여럿이면 모르는 것
+    except ToolError:
+        return None
+    if len(rows) != 1:
+        return None
+    r = rows[0]
+    return PriceEstimate(kind='table', ex=r.ex, lo=r.ex, hi=r.ex, enough=True, n=r.listings, at=r.at, why=f'닌자 기준 시세 {r.ex:.3g} ex, 매물 {r.listings:,}개', search=_ready(_named(base_ko, name), name)), r
+
+
+def _high(item):
+    """굴림이 범위의 좋은 끝에 있는 줄의 조건. 값이 음수인 옵션은 어느 쪽이 좋은지 몰라 양 끝을 다 보고, 비슷한 값끼리만 견준다"""
     try:
         rolls = gamedata.unique_rolls(item.name)
     except ToolError:                       # 굴림 범위를 모르는 고유
-        rolls = {}
-    high = []
-    for s, v, t in lines:
+        return []
+    out = []
+    for s, v, t in [(s, v, _short(l.text)) for l in affixes(item) for s, v in l.stats if '|' not in s and v is not None]:
         lo, hi = rolls.get(s, (0, 0))
-        if '|' not in s and v is not None and hi > lo and (v - lo) / (hi - lo) >= 0.8:
-            high.append(_need(s, v, 0.9 if v >= 0 else 1.1, _short(t)))
+        at = (v - lo) / (hi - lo) if hi > lo else 0
+        if v >= 0 and at >= HIGH:
+            out.append(_need(s, v, 0.9, t))
+        elif v < 0 and hi > lo and not 1 - HIGH < at < HIGH:
+            out.append(StatNeed(stat=f'explicit.{s}', min=round(v * 1.1, 1), max=round(v * 0.9, 1), label=t))
+    return out
+
+
+def _levels(item):
+    """주는 스킬이 TOP_LEVEL 이상인 것: [(글, 조건 | None)]. 조건이 None이면 거래소 표에 없는 스킬이라 물을 수 없다"""
+    out = []
+    for en, n in item.skills.items():
+        if n >= TOP_LEVEL:
+            try:
+                x = gamedata.stats('부여' + en)[0]
+                text = (x.ko or en).replace('스킬 부여: ', '').replace('#', str(n))
+                out.append((text, StatNeed(stat=x.stat, min=float(n), max=None, label=text)))
+            except ToolError:
+                out.append((f'{n}레벨 {en}', None))
+    return out
+
+
+def _unique(item, label):
+    """닌자 기준 시세로 본다(사용자 01-01: 유니크는 매번 검색할 필요 없다). 닌자 값은 이름마다 하나라 굴림을 모르므로, 아래는 거래소에 묻는다.
+    - 굴림이 높은 줄이 있거나 주는 스킬이 20레벨 이상인 것(물결 분쇄기는 닻 낙하 19레벨이 2 ex, 20레벨이 8,000 ex였다): 그 조건으로 한 번만. 견줄 것이 없으면 닌자 값만으로 팔지 말지 정하지 않는다
+    - 타락, 분열처럼 본디와 다른 것, 고르는 옵션이 있는 것, 1 div 이상인 것, 닌자가 모르는 것: 선택형 옵션과 높은 굴림 → 선택형만 → 이름만
+    -> (본 것, 고른 Seen, 뺀 옵션, 정할 수 없나)"""
+    choice = [_need(s, v, 1, _short(l.text)) for l in affixes(item) for s, v in l.stats if '|' in s]
+    levels, got = _levels(item), None
+    high, blind = _high(item) + [n for _, n in levels if n], [t for t, n in levels if not n]
+    if not (choice or item.corrupted or item.sanctified or any(l.kind in ('fractured', 'desecrated', 'crafted') for l in item.lines)):
+        got = _ninja(item.name, item.base, item.base_en)
+    if got and not got[1].options and got[1].ex < ninja.prices().ex_per_div:
+        est, left = got[0], tuple(n.label for n in high)
+        by = lambda **k: Seen(dataclasses.replace(est, **k), None, est.n, False, False)
+        if blind:
+            return [by()], by(enough=False, why=f"{est.why}. 스킬 레벨({', '.join(blind)})을 조건으로 걸 수 없어 더 비쌀 수 있다"), (*left, *blind), True
+        if not high:
+            return [by()], by(), (), False
+        try:
+            s = _ask(query(base=item.base, unique=item.name, rarity='any', need=tuple(high), listed_within=WITHIN), label)
+        except ToolError as e:
+            if e.code != 'bad_input':
+                raise
+            return [by()], by(enough=False, why=f"{est.why}. 굴림이 높은 옵션({', '.join(left)})으로는 못 찾아 더 비쌀 수 있다"), left, True
+        if s.raw:
+            return [by(), s], s, (), False
+        return [by(), s], by(enough=False, why=f"{est.why}. 굴림이 높은 옵션({', '.join(left)})이 같은 매물이 없어 더 비쌀 수 있다"), left, True
     plans = ([choice + high] if choice and high else []) + ([choice] if choice else [high] if high else []) + [[]]
+    plans = [choice + high] if levels and high else plans      # 20레벨 스킬을 뺀 값으로는 덮지 않는다
     seen = []
     for need in plans:
+        if seen and seen[-1].raw and not need:      # 옵션이 맞는 매물을 하나라도 봤으면 이름만의 값으로 덮지 않는다
+            need = plans[len(seen) - 1]
+            break
         try:
             s = _ask(query(base=item.base, unique=item.name, rarity='any', need=tuple(need), listed_within=WITHIN), label)
         except ToolError as e:
@@ -311,7 +378,7 @@ def _unique(item, label):
         if s.full:
             break
     left = tuple(n.label for n in plans[0] if n not in need)
-    return seen, seen[-1] if seen else None, left if seen else ()
+    return seen, seen[-1] if seen else None, (*left, *blind) if seen else (), bool(blind)
 
 
 def _relic(item, label):
@@ -392,29 +459,6 @@ def _unique_floor(base_ko, name):
     return got
 
 
-def base_uniques(item: Item) -> BaseUniques:
-    """이 베이스에서 나올 수 있는 유니크마다의 값. 하나라도 비싸거나 모르면 어차피 남기므로(filter.hide) 거기서 검색을 멈춘다."""
-    if not item.base:
-        raise ToolError('bad_input', '베이스를 모르는 아이템이다')
-    chaos = ninja.prices().ex.get('chaos')
-    limit = setting.get().pickup.hide_unique_below_chaos * chaos if chaos else None
-    names = [r.ko for r in gamedata.uniques(item.base)]
-    if item.identified and item.name and item.name != item.base and item.name not in names:        # 안 감정한 것의 이름 줄은 유니크 이름이 아니다
-        names.append(item.name)
-    rows, stop = {}, None
-    if limit is None:
-        stop = '카오스의 시세를 몰라 찾지 않음'
-    elif item.rarity == 'Unique' and item.name in names:        # 이름만으로는 싸도 이 물건의 옵션이 좋아 비쌀 수 있다
-        ex = price(item).best.ex
-        if ex is not None and ex >= limit:
-            rows[item.name], stop = (ex, None), f'{item.name}이(가) 비싸 더 찾지 않음'
-    for n in names:
-        if n in rows:
-            continue
-        rows[n] = (None, stop) if stop else _unique_floor(item.base, n)
-        if not stop and (rows[n][0] is None or rows[n][0] >= limit):
-            stop = f'{n}의 값을 몰라 더 찾지 않음' if rows[n][0] is None else f'{n}이(가) 비싸 더 찾지 않음'
-    return BaseUniques(base=item.base, base_en=item.base_en or '', at=base.now(), chaos_ex=chaos, rows=tuple((n, *rows[n]) for n in names))
 
 
 # ---- 한 시간 저장 ----
@@ -554,7 +598,7 @@ def _price(item, label):
         elif item.rarity == 'Rare':
             seen, search, left = _rare(item, label, m)
         elif item.rarity == 'Unique' and item.identified and item.name and item.name != item.base:
-            seen, search, left = _unique(item, label)
+            seen, search, left, doubt = _unique(item, label)
         elif item.rarity == 'Unique':
             return _unidentified(item, tried, report)
         else:
@@ -583,20 +627,35 @@ def _price(item, label):
     return report(est or tried[-1] if tried else nothing('찾을 조건이 없음'), keep=not bad)
 
 
+def _could_be(item):
+    """이 베이스에서 나올 수 있는 유니크의 이름. PoB의 목록에 없는 것(관문파괴자)은 닌자 표에서 더한다"""
+    names = [r.ko for r in gamedata.uniques(item.base)] if item.base else []
+    try:
+        seen = {r.name for r in ninja.unique_prices(base_en=item.base_en, corrupted=False).rows} if item.base_en else set()
+    except ToolError:
+        seen = set()
+    return names + [r.ko for r in gamedata.names('Unique') if r.en in seen and r.ko not in names]
+
+
 def _unidentified(item, tried, report):
     """안 감정한 고유: 나올 수 있는 것마다의 값. 하나뿐이면 그 값, 여럿이면 가장 비싼 것을 말하되 믿을 만하지는 않다."""
-    names = [r.ko for r in gamedata.uniques(item.base)] if item.base else []
+    names = _could_be(item)
     if not names:
         s = _ask(query(base=item.base or item.name, rarity='unique', listed_within=WITHIN), item.base or item.name)
         tried.append(s.est)
         return report(s.est, s.raw, trash=s.junk)
-    rows = [(n, *_unique_floor(item.base, n)) for n in names[:5]]
-    text = ' · '.join(f'{n} {ex:.3g} ex' if ex is not None else f'{n} 모름({why})' for n, ex, why in rows) + (f' · 그 밖에 {len(names) - 5}종' if len(names) > 5 else '')
-    known = [ex for _, ex, _ in rows if ex is not None]
-    est = PriceEstimate(kind='search', ex=max(known), lo=min(known), hi=max(known), enough=len(names) == 1, n=NTH, at=base.now(), why=f'안 감정한 고유, 나올 수 있는 것: {text}', search=None) \
-        if known else nothing(f'안 감정한 고유, 나올 수 있는 것: {text}')
-    each = [PriceEstimate(kind='none' if ex is None else 'search', ex=ex, lo=ex, hi=ex, enough=ex is not None, n=0 if ex is None else NTH, at=est.at, why=why or f'{n}의 셋째 값', search=_ready(_named(item.base, n), n)) for n, ex, why in rows]
-    est = dataclasses.replace(est, search=max(each, key=lambda e: e.ex or 0).search)
-    tried += each if len(each) > 1 else []
+    table = {n: got[0] for n in names if not item.corrupted and (got := _ninja(n, item.base, item.base_en))}
+    rest = [n for n in names if n not in table]
+    each, asked = [], rest[:5]                  # 닌자가 모르는 것만 거래소에 묻는다
+    for n in names:
+        if n in table:
+            each.append((n, table[n]))
+        elif n in asked:
+            ex, why = _unique_floor(item.base, n)
+            each.append((n, PriceEstimate(kind='none' if ex is None else 'search', ex=ex, lo=ex, hi=ex, enough=ex is not None, n=0 if ex is None else NTH, at=base.now(), why=why or f'{n}의 셋째 값', search=_ready(_named(item.base, n), n))))
+    text = ' · '.join(f'{n} {e.ex:.3g} ex' + ('(거래소)' if table and e.kind == 'search' else '') if e.ex is not None else f'{n} 모름({e.why})' for n, e in each) + (f' · 그 밖에 {len(rest) - 5}종' if len(rest) > 5 else '')
+    known, top = [e.ex for _, e in each if e.ex is not None], max((e for _, e in each), key=lambda e: e.ex or 0)
+    est = dataclasses.replace(top, lo=min(known, default=None), hi=max(known, default=None), enough=bool(known) and len(names) == 1, why=f"안 감정한 고유, {'닌자 기준 시세' if table else '나올 수 있는 것'}: {text}")
+    tried += [e for _, e in each] if len(each) > 1 else []
     tried.append(est)
-    return report(est, keep=not any((why or '').startswith(('거래소 한도', '찾지 못함')) for _, _, why in rows))      # 못 물은 것이 있으면 저장하지 않는다(_why의 글)
+    return report(est, keep=not any(e.why.startswith(('거래소 한도', '찾지 못함')) for _, e in each))      # 못 물은 것이 있으면 저장하지 않는다(_why의 글)

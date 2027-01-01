@@ -4,7 +4,7 @@ from dataclasses import replace
 from app import base, gamedata
 from app.base import ToolError, dto
 from app.contracts import FindQuery, FindResult, GearGoal, Listing, Money, ReadySearch, StatNeed
-from . import limit, query, site, store
+from . import limit, match, query, site, store
 
 AGAIN = 4                   # 일부만 온 검색을 상한을 낮춰 다시 찾는 횟수
 FILL_N = 30
@@ -13,6 +13,7 @@ SAME_MIN = 10               # 훑어보는 찾기(browse)는 같은 조건이면
 MANY = 24                   # 합친 목표 검색의 묶음에 거는 옵션 줄의 수. 거래소가 네 묶음에 24줄은 받았고(검색 2371) 36줄은 너무 복잡하다고 거절했다(01-01)
 STORED_H = 24               # 훑어보는 찾기는 창고에서 이 안에 본 매물을 다시 받지 않는다(사용자 01-01)
 COLLECT = 50                # 모아 받는 수의 기본. 검색 한 번이 주는 만큼이다
+SHELF_H = 72                # 창고에서 고를 때(--stock) 이보다 오래된 값은 보지 않는다
 WIDE = 200                  # 맞는 것이 이보다 많으면 앞쪽은 싼 쓰레기일 수 있다고 말한다
 NEAR = 0.97                 # 값을 옮겨 다시 물을 때 겹치게 묻는 만큼
 ENOUGH = 0.9                # 이만큼 모았으면 나머지를 채우려고 검색을 더 쓰지 않는다
@@ -189,6 +190,25 @@ def browse(q: FindQuery, fresh: bool = False, rest: str = '') -> FindResult:
     return _told(find(q, stored=not fresh), rest)
 
 
+def shelf(qs: list[FindQuery], hours: int = STORED_H, keep=None) -> FindResult:
+    """거래소에 묻지 않고 창고에서 고른다: qs 가운데 하나에 맞고 keep(안 주면 모두)이 참인 매물을 싼 순으로 qs[0].count개. 값은 저마다 seen_at에 본 것이다.
+    번호를 붙이되 query가 None이고 via가 창고라, 거래소에 물은 기록이나 10분 안의 앞의 답(_before)으로 쓰이지 않는다"""
+    q = qs[0]
+    if not 1 <= hours <= SHELF_H:
+        raise ToolError('bad_input', f'창고에서 볼 시간은 1~{SHELF_H}시간이다: {hours}')
+    url = query.url(query.body(q)['query'])
+    if no := next(filter(None, map(match.cannot, qs)), None) or (query.impossible(q) if len(qs) == 1 else None):
+        raise no
+    thing = q.base if q.base and not q.base.isascii() else None
+    pool = [x for x in store.seen(hours, q.category) if not thing or thing in (x.item.base, x.item.name)]      # 젬과 화폐는 베이스가 아니라 이름에 적혀 있다
+    hit = sorted((x for x in pool if any(match.matches(p, x) for p in qs) and (not keep or keep(x))), key=_ex)
+    xs, note = hit[:q.count], f'창고에서 고름: {q.note}'
+    r = number(xs, note) if xs else FindResult(v=1, no=0, at=site.now(), query=None, total=0, cut=False, first_is_cheapest=False, via='창고', via_why=None, url=url, listings=(), note=note)
+    where = ' · '.join(filter(None, [q.base or q.category, f'{hours}시간 안에 본 것']))
+    return replace(r, note='\n'.join([note, f'창고 {len(pool)}개({where}) 가운데 {len(hit)}개, 거래소에는 안 물음' + (f'. 싼 {len(xs)}개만 보임(더 보려면 --n)' if len(hit) > len(xs) else ''),
+                                       '여기 없다고 시장에 없는 것은 아니다. 값은 매물마다 적힌 때에 본 것이고 지금 있는지는 모른다']))
+
+
 def _find_each(qs: list[FindQuery], ask=None) -> list[FindResult]:
     """ask(안 주면 find)로 차례로 찾는다. 도중에 한도에 걸리면 찾은 데까지 준다. 게임에 없는 조건은 그 검색만 건너뛴다(모두 그러면 오류다). 까닭은 마지막 것의 note에 적는다"""
     out, said, asked = [], [], [(q, query.impossible(q)) for q in qs]
@@ -277,26 +297,41 @@ def _goal_queries(goal: GearGoal, miss: int, **kw) -> tuple[list[FindQuery], lis
     return [new((), some, f' · {miss}칸까지 모자란 것')] if some else [], [new(need, x, ' · 뺀 칸: ' + ', '.join(drop) if drop else '') for need, x, drop in _split(slots, miss)]
 
 
+def _suits(x, goal, slots, miss) -> bool:
+    """목표의 베이스이고 miss칸까지 모자란 것"""
+    return (len(goal.bases) == 1 or x.item.base in goal.bases) and len(_lacks(x.item, slots)) <= miss
+
+
+def _lacking(xs, slots, miss) -> str:
+    """무엇이 모자란지와 그 매물의 차례"""
+    kinds = collections.defaultdict(list)
+    for x in xs if miss else ():
+        kinds[', '.join(_lacks(x.item, slots)) or '없음'].append(x.no.split('.')[1])
+    return '모자란 칸: ' + ' / '.join(f"{k}({' '.join(v)})" for k, v in kinds.items()) if kinds else ''
+
+
 def _fits(r, goal, miss):
-    """목표의 베이스이고 miss칸까지 모자란 것만 남기고 무엇이 모자란지 적는다. 합친 검색에는 한 칸의 옵션을 둘 가진 헛것이 섞이고, 거래소는 두 줄을 더해 본다. 번호는 그대로다"""
-    slots, kinds, out = _slots(goal), collections.defaultdict(list), []
-    for x in r.listings:
-        bad = _lacks(x.item, slots)
-        if (len(goal.bases) == 1 or x.item.base in goal.bases) and len(bad) <= miss:
-            out.append(x)
-            kinds[', '.join(bad) or '없음'].append(x.no.split('.')[1])
-    said = f'받은 {len(r.listings)}개 가운데 목표에 맞는 것 {len(out)}개' + (' · 모자란 칸: ' + ' / '.join(f"{k}({' '.join(v)})" for k, v in kinds.items()) if miss and out else '')
-    return replace(r, listings=tuple(out), note=f"{r.note or ''}\n{said}")
+    """목표에 맞는 것만 남기고 무엇이 모자란지 적는다. 합친 검색에는 한 칸의 옵션을 둘 가진 헛것이 섞이고, 거래소는 두 줄을 더해 본다. 번호는 그대로다"""
+    slots = _slots(goal)
+    out = tuple(x for x in r.listings if _suits(x, goal, slots, miss))
+    said = ' · '.join(filter(None, [f'받은 {len(r.listings)}개 가운데 목표에 맞는 것 {len(out)}개', _lacking(out, slots, miss)]))
+    return replace(r, listings=out, note=f"{r.note or ''}\n{said}")
 
 
-def find_goal(goal: GearGoal, miss: int = 0, count: int = COLLECT, max_ex: float | None = None, patient: bool = False, fresh: bool = False, min_ex: float | None = None, each: bool = False) -> list[FindResult]:
+def find_goal(goal: GearGoal, miss: int = 0, count: int = COLLECT, max_ex: float | None = None, patient: bool = False, fresh: bool = False, min_ex: float | None = None, each: bool = False, stock: int | None = None) -> list[FindResult]:
     """확정 목표의 완성품. miss = 모자라도 되는 칸 수. 합친 검색 하나로 찾고, each이거나 합칠 수 없거나 거래소가 거절하면 그만큼의 칸을 빼는 조합마다 찾는다(뺀 칸은 query.note).
-    note의 첫 줄은 FindResult의 덧말이고 그 뒤는 사람이 읽는 줄이다. fresh = 앞의 답과 저장된 매물을 쓰지 않는다"""
+    note의 첫 줄은 FindResult의 덧말이고 그 뒤는 사람이 읽는 줄이다. fresh = 앞의 답과 저장된 매물을 쓰지 않는다. stock = 거래소에 묻지 않고 창고에서 이 시간 안에 본 것만 고른다(shelf)"""
     if not 0 <= miss <= 2:
         raise ToolError('bad_input', '모자라도 되는 칸은 0~2개다')
     if not _slots(goal):
         raise ToolError('bad_input', f'{goal.name}: 목표의 옵션이 아직 정해지지 않았다')
     whole, parts = _goal_queries(goal, miss, price_ex=(min_ex, max_ex), count=count, patient=patient)
+    if stock is not None:
+        if patient or fresh or each:
+            raise ToolError('bad_input', '창고에서 고를 때(--stock)는 거래소에 묻지 않으므로 --wait, --fresh, --each와 함께 못 쓴다')
+        slots = _slots(goal)
+        r = shelf([replace(p, note=f'목표 {goal.name}' + (f' · {miss}칸까지 모자란 것' if miss else '')) for p in parts], stock, lambda x: _suits(x, goal, slots, miss))
+        return [replace(r, note='\n'.join(filter(None, [r.note, _lacking(r.listings, slots, miss)])))]
     rest = f"비싼 칸이 빠진 것은 안 보일 수 있다 → --each(검색 {sum(not query.impossible(p) for p in parts) * math.ceil(count / query.PAGE)}번) 또는 --min(값의 아래 한도, ex)"
     ask = lambda q: browse(q, fresh, rest if q in whole else '')
     try:
@@ -344,7 +379,8 @@ def fill(q: FindQuery) -> tuple[bool, str]:
 # ---- 누르기만 하면 되는 검색 ----
 
 def ready(q: FindQuery, label: str, expect: int | None = None) -> ReadySearch:
-    return ReadySearch(label=label, command=query.command(q), url=query.url(query.body(q)['query']), query=q, expect=expect)
+    """값을 매기거나 살 것을 고르려고 누르는 검색. 나온 값으로 남는 돈을 세므로 명령은 늘 새로 받는다(--fresh)"""
+    return ReadySearch(label=label, command=query.command(q) + ' --fresh', url=query.url(query.body(q)['query']), query=q, expect=expect)
 
 
 # ---- 비슷한 매물을 여는 주소 ----

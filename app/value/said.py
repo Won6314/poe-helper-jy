@@ -87,7 +87,7 @@ def told(rep: PriceReport, item, asked: bool) -> PriceReport:
     new = {}
     for u, e in found.items():
         s, count = e.search, ''
-        if not asked:
+        if not asked or e.kind == 'table':          # 시세표로 본 값에 붙인 주소
             tag = '값을 본 검색 아님'
         elif e.kind == 'none' and s.expect is None:         # 물었으면 나온 수가 있다
             tag = '못 찾음'

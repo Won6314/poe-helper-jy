@@ -14,7 +14,7 @@ import numpy as np
 from app import gamedata, market
 from app.contracts import CraftPath, FindQuery, Listing, ReadySearch, StatNeed
 
-from .goals import Goal, fields, meets, pseudo
+from .goals import Goal
 from .numbers import LOCK, codes
 
 KEEP, LOOSE = 0.2, 0.15     # 살 만한 것은 평균 남는 돈이 완성품 값의 이만큼은 된다(사용자 12-29). 거를 때는 시세가 바뀐 것을 생각해 조금 넉넉히
@@ -54,18 +54,6 @@ class Task:
 def term(stat, low, high=None, word=''):
     label = word + ('' if low is None else f'{low:g}') + ('' if high is None else f'~{high:g}') if word else stat
     return StatNeed(stat, low, high, label)
-
-
-def holds(q: FindQuery, values):
-    """옵션 조건을 모두 채우나"""
-    return (all(meets(n, values) for n in q.need) and not any(meets(n, values) for n in q.without)
-            and all(sum(meets(x, values) for x in xs) >= n for n, xs in q.some))
-
-
-def matches(q: FindQuery, x: Sample):
-    i, (lo, hi), (a, b) = x.listing.item, q.price_ex, q.ilvl
-    return ((q.base in (None, i.base)) and (q.category in (None, i.category)) and i.rarity == 'Rare' and not i.corrupted and (a or 0) <= (i.ilvl or 0) <= (b or 100)
-            and (lo is None or x.ex >= lo) and (hi is None or x.ex <= hi) and holds(q, x.fields))
 
 
 # ---- 모양 ----
@@ -226,7 +214,7 @@ class Shopping:
         for x in listings:
             if not x.price or x.price.ex is None or (x.item.base, x.item.ilvl) not in self.goal.of:
                 continue
-            s = Sample(x, fields(x.item), x.price.ex)
+            s = Sample(x, market.fields(x.item), x.price.ex)
             out.append(s)
             try:
                 i, b, s.key = self.goal.place(x.item)
@@ -290,7 +278,7 @@ class Shopping:
     def _filters(self, shapes):
         """검색에 쓸 수 있는 조건과, 그것을 반드시 채우는 모양들(비트). 음수는 '있으면 뺀다'"""
         mask = lambda which: sum(1 << i for i, s in enumerate(shapes) if which(s))
-        locks, *empty = pseudo()
+        locks, *empty = market.pseudo()
         for n in range(1, 1 + max(s.locks for s in shapes)):
             yield 1, (term(locks, n, None, '분열수'),), mask(lambda s: s.locks >= n)
         yield -1, (term(locks, 1, None, '분열수'),), mask(lambda s: not s.locks)
@@ -358,11 +346,11 @@ class Shopping:
         shapes = sorted(pays, key=lambda s: (pays[s], s))
         live = [x for x in self.samples if x.listing.alive is not False]
         plain = self._query()
-        seen = [x for x in live if matches(plain, x)]
+        seen = [x for x in live if market.matches(plain, x.listing, x.fields)]
         tests = []
         for n, terms, valid in self._filters(shapes):
             if valid:
-                hit = sum(1 << i for i, x in enumerate(seen) if (sum(meets(t, x.fields) for t in terms) >= abs(n)) == (n > 0))
+                hit = sum(1 << i for i, x in enumerate(seen) if (sum(market.meets(t, x.fields) for t in terms) >= abs(n)) == (n > 0))
                 tests.append((n, terms, valid, hit))
         prices = [x.ex for x in seen]
         cap_of = [pays[s] for s in shapes]
@@ -390,7 +378,7 @@ class Shopping:
             low = cap_of[(bits & -bits).bit_length() - 1]
             wide = math.log2(max(1, cap / max(low, 1)))
             strong = max((n for n, t in rules if len(t) > 1), default=0)
-            rare = any(n > 0 and t[0].stat == pseudo()[0] and t[0].min == 2 for n, t in rules)
+            rare = any(n > 0 and t[0].stat == market.pseudo()[0] and t[0].min == 2 for n, t in rules)
             risk = max(0, 4 - strong - sum(slot(bits))) ** 2 * math.log2(1 + cap / 10) * 0.26
             return 1 + size / (PAGE / 2) + (0 if rare else risk + max(0, wide - 3) ** 2 * 0.17)
 
@@ -430,7 +418,7 @@ class Shopping:
             price = (None, math.ceil(cap * 10) / 10)
             make = lambda some: self._query(need=(*base['need'], *need), some=some, without=without, price_ex=price)
             while len(need) + len(base['need']) + len(without) + sum(len(xs) for _, xs in some) > FILTERS and some:
-                some = min((some[:i] + some[i + 1:] for i in range(len(some))), key=lambda x: sum(matches(make(x), y) for y in seen))
+                some = min((some[:i] + some[i + 1:] for i in range(len(some))), key=lambda x: sum(market.matches(make(x), y.listing, y.fields) for y in seen))
             q, same = make(some), (need, some, without)
             known = any(bits >> i & 1 and s in sure for i, s in enumerate(shapes))
             old = tasks.get(same)                   # 조건이 같고 상한만 다르면 높은 쪽 하나로
@@ -442,7 +430,7 @@ class Shopping:
         그런 것이 없으면 걸리는 매물이 있는 것, 그다음 비싸게 사도 되는 것"""
         good = KEEP * self.goal.worth_ex
         for t in tasks:
-            t.found = [x for x in self.samples if matches(t.query, x)]
+            t.found = [x for x in self.samples if market.matches(t.query, x.listing, x.fields)]
             t.expect = sum(x.listing.alive is not False for x in t.found)
         out, seen = [], set()
         while tasks:
@@ -480,4 +468,4 @@ class Shopping:
                 some.append((n, terms))
         q = self._query(need=tuple(need), some=tuple(some), price_ex=(None, round(self.goal.worth_ex, 1)))
         live = [x for x in self.samples if x.listing.alive is not False]
-        return market.ready(q, f'완성품 {goal.name}', sum(matches(q, x) for x in live) or None)
+        return market.ready(q, f'완성품 {goal.name}', sum(market.matches(q, x.listing, x.fields) for x in live) or None)

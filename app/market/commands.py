@@ -5,7 +5,7 @@ from app.base import ToolError
 from app.base.cmd import Cmd
 from app.contracts import FindResult, LimitState, Listing, ReadySearch, TextTable, WatchReport
 from . import cards, query, store
-from .finds import COLLECT, browse, find_tiers, history, off, saved
+from .finds import COLLECT, SHELF_H, STORED_H, browse, find_tiers, history, off, saved, shelf
 from .limit import LANES, NAMES, limits, line, span, urgent
 from .watch import flow, save_watch, watch
 
@@ -37,6 +37,8 @@ def _cut(r):
 
 def _result(r):
     note, *more = (r.note or '').split('\n')
+    if r.via == '창고':
+        return '\n'.join([f'번호 {r.no} · {r.at[5:16]} · {note}' if r.no else note, *more, *(_listing(x, r.at) for x in r.listings)])
     head = f'검색 {r.no} · {r.total}건 중 싼 순 {len(r.listings)}개 · {r.at[5:16]} (호가) · {r.via}' + (f'({r.via_why})' if r.via_why else '') + ''.join(f' · {t}' for t in (r.query and r.query.note, note) if t)
     odd = off(list(r.listings))
     return '\n'.join([head, *_cut(r), *more, *(_listing(x, r.at, odd) for x in r.listings)])
@@ -178,7 +180,7 @@ def _find_args(p):
     p.add_argument('--max', type=float, help='--max-ex와 같다')
     p.add_argument('--div', help='디바인으로 올린 것만 이 값대로 "5~20"')
     p.add_argument('--n', type=int, default=10, help=f'받을 매물 수({query.MOST}까지)')
-    p.add_argument('--collect', nargs='?', const=COLLECT, type=int, metavar='수', help=f'비교하려고 이만큼 모아 받는다(안 적으면 {COLLECT}, {query.MOST}까지). {query.PAGE}개마다 검색 한 번')
+    p.add_argument('--collect', nargs='?', const=COLLECT, type=int, metavar='수', help=f'비교하려고 이만큼 모아 받는다(안 적으면 {COLLECT}, {query.MOST}까지). 처음 {query.PAGE}개는 검색 한 번, 그 뒤는 앞의 값과 겹치게 물어 100개에 2~3번')
     p.add_argument('--wait', action='store_true', help='급하지 않은 검색: 한도의 절반까지만 쓴다. 1분 안에 자리가 안 나면 멈추고 풀리는 시각을 알린다')
     p.add_argument('--urgent', action='store_true', help='사용자가 직접 시킨 한 건에만. 공용 한도가 다 찼을 때 사용자 몫으로 찾는다. --wait, --tiers와 함께 못 쓴다')
     p.add_argument('--tiers', nargs='?', const='~4.9 5~19.9 20~', help='디바인 값대마다 따로 찾는다')
@@ -186,6 +188,7 @@ def _find_args(p):
     p.add_argument('--pool', help='이 이름의 목록에 새 매물만 더하기')
     p.add_argument('--brief', action='store_true', help='몇 번째로 싼 값만 한 줄로')
     p.add_argument('--fresh', action='store_true', help='앞의 답과 저장된 매물을 쓰지 않고 거래소에서 새로 받는다')
+    p.add_argument('--stock', nargs='?', const=STORED_H, type=int, metavar='시간', help=f'거래소에 묻지 않고 창고에서 이 시간 안에 본 매물만 거른다(안 적으면 {STORED_H}, {SHELF_H}까지)')
     p.add_argument('--list', nargs='?', const=20, type=int, help='지난 검색 목록')
 
 
@@ -200,6 +203,10 @@ def _find(a):
     if a.list:
         return _History(history(a.list))
     q = to_query(a)
+    if a.stock is not None:
+        if a.urgent or a.wait or a.fresh or a.brief or a.tiers or a.save or a.pool:
+            raise ToolError('bad_input', '창고에서 고를 때(--stock)는 거래소에 묻지 않는다. --urgent, --wait, --fresh, --brief, --tiers, --save, --pool과 함께 못 쓴다')
+        return shelf([q], a.stock)
     if a.urgent:
         base.log('market', 'urgent', query=q.note)
         with urgent():

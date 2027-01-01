@@ -5,7 +5,7 @@ from unittest import mock
 from app import base, gamedata
 from app.base import ToolError, dto
 from app.contracts import GearGoal, Money, StatNeed, ToolStatus
-from . import finds, limit, query, site, store
+from . import finds, limit, match, query, site, store
 
 SAVED = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'saved')
 EACH = 40                   # 있는 매물을 막지 않는지 볼 때 부위마다 보는 수. 전부는 python3 -m app.market.check
@@ -517,6 +517,56 @@ def gather():
     return bad
 
 
+def alike():
+    """거래소가 준 답을 저장된 것으로 다시 걸러도 모두 맞나 -> (본 매물 수, 거를 수 없는 조건의 검색 수, 어긋난 것)"""
+    n, skipped, bad = 0, 0, []
+    for no in finds._numbers():
+        r = finds.result(no)
+        if not r.query or r.via == '창고' or not r.listings:
+            continue
+        if match.cannot(r.query):
+            skipped += 1
+            continue
+        q = replace(r.query, price_ex=(None, None), listed_within=None)      # 값과 올린 때는 그때의 시세와 시각으로 걸었다
+        for x in r.listings:
+            n += 1
+            if x.item.rarity == 'Unique' and not x.item.name:                     # 미확인 고유는 이름이 안 와서 창고에서 못 가린다
+                continue
+            if not match.matches(q, x) and not match.matches(q, replace(x, item=_again(x.item))):      # 분열 줄의 글과 번호를 엇갈려 읽은 옛 기록은 글로 다시 읽는다
+                bad.append(f'{x.no} {x.item.rarity} {x.item.name} {x.item.base} {r.at[5:10]}: {q.note}')
+    return n, skipped, bad
+
+
+def shelves():
+    """창고에서 고르기: 거래소에 안 묻고, 번호가 붙어 링크와 껴보기로 이어지고, 앞의 답으로 쓰이지 않고, 기간과 사라진 것과 못 거르는 조건을 가리나"""
+    from . import cards
+    bad = []
+    with _apart():
+        q = query.parse(site._answers()[0]['body']['query'], count=20)
+        found, at = finds.find(q), datetime.datetime.fromisoformat(site.now())
+        here = replace(q, price_ex=(None, None))      # 빈 폴더에는 시세가 없어 ex를 모른다
+        never_ask = mock.Mock(side_effect=AssertionError('거래소에 묻는다'))
+        later = lambda hours: mock.patch.object(site, 'now', lambda: (at + datetime.timedelta(hours=hours)).isoformat(timespec='seconds'))
+        with mock.patch.object(site, 'search', never_ask), mock.patch.object(site, 'fetch', never_ask), later(1):
+            r = finds.shelf([here])
+            if {x.id for x in r.listings} != {x.id for x in found.listings} or finds._before(here) or r.query or any(x.alive is not None or x.seen_at != found.at for x in r.listings):
+                bad.append(f'창고에서 고른 것이 찾은 것과 다르거나 앞의 답이 된다: {len(r.listings)}개')
+            if finds.listing(r.listings[0].no).id != r.listings[0].id or finds.like_url(r.listings[0]) != found.url:
+                bad.append('창고에서 고른 번호가 매물로 이어지지 않는다')
+            store.put([], [r.listings[0].id])
+            if r.listings[0].id in {x.id for x in finds.shelf([here]).listings}:
+                bad.append('사라진 것을 본 매물을 창고에서 고른다')
+        with later(25):
+            if finds.shelf([here]).listings or finds.shelf([here]).no or not finds.shelf([here], 48).listings:
+                bad.append('창고에서 보는 시간이 안 맞는다')
+        if r.listings[1].id not in {x.id for x in finds.recheck([r.listings[1].no])} or found.url not in cards.card((r.listings[1].no,), {}):
+            bad.append('창고에서 고른 번호를 다시 못 묻는다')
+        for words, no in (('총저항50', True), ('빈접두1', False)):
+            if bool(match.cannot(replace(q, need=gamedata.needs(words)))) != no:
+                bad.append(f'못 거르는 조건을 잘못 가린다: {words}')
+    return bad
+
+
 def site_answer():
     return site.Answer(base.now(), 0, False, {}, 'PoB', None, None)
 
@@ -525,14 +575,16 @@ def check() -> ToolStatus:
     t = time.time()
     n, bad = queries()
     missed, whole, met = goals()
-    bad += judge_query() + limits() + stops() + moves() + flow() + roads() + never() + again() + missed + before() + gather()
+    bad += judge_query() + limits() + stops() + moves() + flow() + roads() + never() + again() + missed + before() + gather() + shelves()
+    again_n, _, off = alike()
+    bad += [f'거래소가 준 매물이 저장된 것으로는 조건에 안 맞는다: {x}' for x in off]
     asked, wrong, _ = real(EACH)
     hit, lost, *_ = past()
     bad += [f'있는 매물을 막는다: {x}' for x in wrong] + [f'나왔던 검색을 막는다: {x}' for x in lost]
     read = len(store.stock(None, hours=24 * 365))
     if not read:
         bad.append('창고에서 읽은 매물이 없다')
-    line = f'검색문 {n}개, 창고 매물 {read}개를 읽음, 매물 {sum(asked.values())}개와 나왔던 검색 {hit}개를 안 막음, 목표에 모자란 매물 {whole}개를 합친 검색({met}개가 맞음)이 안 빠뜨림, {time.time() - t:.0f}초' if not bad else f'{len(bad)}곳: ' + ' / '.join(b[:400] for b in bad[:5])
+    line = f'검색문 {n}개, 창고 매물 {read}개를 읽음, 매물 {sum(asked.values())}개와 나왔던 검색 {hit}개를 안 막음, 목표에 모자란 매물 {whole}개를 합친 검색({met}개가 맞음)이 안 빠뜨림, 거래소가 준 매물 {again_n}개가 저장된 것으로도 조건에 맞음, {time.time() - t:.0f}초' if not bad else f'{len(bad)}곳: ' + ' / '.join(b[:400] for b in bad[:5])
     return ToolStatus('market', not bad, line, None if not bad else 'app/market을 고친다')
 
 
@@ -541,4 +593,6 @@ if __name__ == '__main__':      # 창고 전부와 지난 검색 전부
     hit, lost, zero, saved = past()
     print(f'매물 {sum(n.values())}개 가운데 막힘 {len(bad)}, 잘못 읽힌 것 {off}: ' + ', '.join(f'{k} {v}' for k, v in sorted(n.items())), *bad, sep='\n  ')
     print(f'나온 것이 있던 검색 {hit}개 가운데 막힘 {len(lost)}', *lost, sep='\n  ')
+    n, skipped, bad = alike()
+    print(f'거래소가 준 매물 {n}개를 저장된 것으로 다시 거르면 어긋남 {len(bad)}, 못 거르는 검색 {skipped}개', *bad, sep='\n  ')
     print(f'0건이던 검색 {zero}개 가운데 막힘 {len(saved)}', *saved, sep='\n  ')

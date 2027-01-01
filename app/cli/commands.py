@@ -28,6 +28,7 @@ def _goal_args(p):
     p.add_argument('name', help='목표 이름(poe setting show goals)')
     p.add_argument('--setting', default='내빌드', help='목표가 든 유저세팅')
     p.add_argument('--miss', type=int, default=0, help='이만큼 모자란 것까지')
+    p.add_argument('--stock', nargs='?', const=24, type=int, metavar='시간', help='거래소에 묻지 않고 창고에서 이 시간 안에 본 매물만 거른다(안 적으면 24, 72까지)')
     p.add_argument('--each', action='store_true', help='합쳐 묻지 않고 빠진 칸마다 따로 --n개씩 찾는다. 칸이 여섯이면 검색이 --miss 1은 6번, --miss 2는 15번(--n이 50을 넘으면 50개마다 그만큼 더)')
     p.add_argument('--n', type=int, default=50, help='검색마다 모을 매물 수(200까지)')
     p.add_argument('--max', type=float, help='값의 위쪽(ex)')
@@ -40,7 +41,7 @@ def _goal(a):
     goals = need('setting').get(a.setting).goals
     if a.name not in goals:
         raise ToolError('not_found', f'그런 목표가 없다: {a.name}. 있는 것: {", ".join(goals) or "없음"}')
-    return need('market').find_goal(goals[a.name], a.miss, a.n, max_ex=a.max, patient=a.wait, fresh=a.fresh, min_ex=a.min, each=a.each)
+    return need('market').find_goal(goals[a.name], a.miss, a.n, max_ex=a.max, patient=a.wait, fresh=a.fresh, min_ex=a.min, each=a.each, stock=a.stock)
 
 
 def _goal_text(results):
