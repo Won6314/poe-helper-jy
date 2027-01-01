@@ -101,10 +101,51 @@ def _low_one():
     return [] if (band, p.verdict) == ('low', 'unknown') else [f'저점수 레어 오류: {band} {p.verdict}']
 
 
+def _special_cases():
+    """특출난(홈 통상 한계 초과 · 품질 > 20) 고유/레어/일반은 닌자·쓰레기분류·어림을 건너뛰고 sockets/quality/corrupted 고정 쿼리를 쓴다."""
+    bad, asked = [], []
+    now = base.now()
+
+    def fake_find(q, **_):
+        asked.append(q)
+        rows = tuple(Listing(no=None, id=str(i), item=None, price=Money(1000.0 + i * 100, 'exalted', 1000.0 + i * 100),
+                             seller=f'판매자{i}', listed_at=now, seen_at=now, alive=None, gold=None, capped=False, search='', url='') for i in range(3))
+        return FindResult(v=1, no=0, at=now, query=q, total=10, cut=False, first_is_cheapest=True, via='창고', via_why=None, url='', listings=rows, note=None)
+
+    helm = gamedata.read_clip("아이템 종류: 투구\n아이템 희귀도: 고유\n찬란한 슬픔\n레이스 두건\n--------\n홈: S S \n--------\n아이템 레벨: 82\n--------\n스킬 부여: 19레벨 광휘\n--------\n회피 83% 증가\n생명력 최대치 +39\n화염 저항 +28%")
+    if sale.special(helm) != '특출난 · 2홈':
+        bad.append(f'2홈 고유 특출난 판별 오류: {sale.special(helm)!r}')
+    rows = (UniquePrice(name='Radiant Grief', base=helm.base_en, ex=4.2, listings=5000, corrupted=False, options=0, rolls=(), skills=(), at=now),)
+    with mock.patch.object(ninja, 'unique_prices', lambda **_: UniqueTable(1, now, 18.0, rows, {})), \
+            mock.patch.object(market, 'find', fake_find), \
+            mock.patch.object(sale, '_saved', lambda *a: None), mock.patch.object(sale, '_keep', lambda *a: None):
+        p = sale.price(helm)
+        if not asked or p.best.kind != 'search' or asked[-1].sockets_min != 2 or asked[-1].corrupted is not False:
+            bad.append(f'2홈 미타락 고유 쿼리 오류: kind={p.best.kind} q={asked[-1] if asked else None}')
+        corr_q = dataclasses.replace(helm, sockets=1, quality=25, corrupted=True)
+        asked.clear()
+        p2 = sale.price(corr_q)
+        if not asked or p2.best.kind != 'search' or asked[-1].quality_min != 25 or asked[-1].corrupted is not True:
+            bad.append(f'25% 타락 고유 쿼리 오류: kind={p2.best.kind} q={asked[-1] if asked else None}')
+        rare_helm = dataclasses.replace(gamedata.read_lines('레이스 두건', ['회피 10% 증가']), rarity='Rare', identified=True, sockets=2, ilvl=82, corrupted=False)
+        asked.clear()
+        p3 = sale._price(rare_helm, '레이스 두건')[0]
+        if not asked or p3.best.kind != 'search' or not any(q.sockets_min == 2 and q.corrupted is False for q in asked):
+            bad.append(f'2홈 저점수 레어 쿼리 오류: kind={p3.best.kind} q={asked}')
+        chest = dataclasses.replace(gamedata.read_lines('정복자 판금 갑옷', []), rarity='Normal', identified=True, sockets=3, ilvl=82, corrupted=False)
+        ck = sale._class(chest)[0]
+        asked.clear()
+        with mock.patch.object(sale, '_read_classes', return_value={ck: {'by': '검색', 'at': now, 'label': 'x'}}):
+            p4 = sale._price(chest, '정복자 판금 갑옷')[0]
+        if not asked or p4.best.kind != 'search' or asked[-1].sockets_min != 3 or asked[-1].corrupted is not False:
+            bad.append(f'3홈 일반 갑옷 쓰레기분류 우회 실패: kind={p4.best.kind} q={asked}')
+    return bad
+
+
 def check() -> ToolStatus:
     n, bad = _rares_sample()
-    bad += _unique_one() + _low_one()
-    return ToolStatus('value', not bad, ' / '.join(bad) or f'대표 레어 {n}건 + 닌자 유니크 1건 + 저점수 레어 1건 정상', None)
+    bad += _unique_one() + _low_one() + _special_cases()
+    return ToolStatus('value', not bad, ' / '.join(bad) or f'대표 레어 {n}건 + 닌자 유니크 1건 + 저점수 레어 1건 + 특출난 4건 정상', None)
 
 
 if __name__ == '__main__':

@@ -1,6 +1,6 @@
 {
   "sale": {
-    "rules": "v5.1-8",
+    "rules": "v5.1-9",
     "nth": 3,
     "hours": 48,
     "pile": 2000,

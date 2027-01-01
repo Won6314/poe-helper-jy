@@ -45,7 +45,7 @@ def look(clip: Clip, on: str = NOW, slot: Slot | None = None) -> Verdict:
         card = pool.submit(_try, missing, "card", lambda: crafting.card(item, None)) if _craftable(item) else None
     fit = fitted.result() if fitted else None
     verdict = Verdict(
-        v=1, clip_id=clip.id, at=clip.at, by=clip.by, title=view.title(item) + (f" ({extra} · 레벨 {item.ilvl})" if (extra := value.special(item)) else ""), label=fit.table.setup.label if fit else None,
+        v=1, clip_id=clip.id, at=clip.at, by=clip.by, title=view.title(item) + (f" ({extra}" + (f" · 레벨 {item.ilvl}" if item.ilvl else "") + ")" if (extra := value.special(item)) else ""), label=fit.table.setup.label if fit else None,
         lines=(), tiles=(), price=price.result(), slot=fit.slot if fit else None, wear=fit.column if fit else None,
         craft=None, card=(card.result() if card else None) or (), missing=missing, extra=())
     # 게임에서 복사한 것만 데몬이 이어서 제작 길을 푼다
