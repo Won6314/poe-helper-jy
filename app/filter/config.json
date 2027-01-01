@@ -2,7 +2,7 @@
   "repo": "NeverSinkDev/NeverSink-Filter-for-PoE2",
   "name": "poe2-helper-ns.filter",
   "wait_s": 10,
-  "room": 6.0,
+  "room": 1.0,
   "enough": 50,
   "good_rolls": {
     "Adonia's Ego": "권능 충전 최대치 +1이면 12 카오스부터(타락 안 한 매물 692개, 2027-01-01)"
@@ -12,7 +12,8 @@
     "Erian's Cobble": "희귀도 19%와 치명타 25% 이상도 1 ex쯤",
     "Cursecarver": "절망 +4와 시전 속도 19% 이상도 1 ex",
     "Eventide Petals": "4~7 ex",
-    "The Watcher in the Dark": "6~18 ex"
+    "The Watcher in the Dark": "6~18 ex",
+    "Redemption": "물리 398% 고롤도 13 ex(매물 5,556개, 2027-01-02)"
   },
   "blocks": {
     "guard": ["0200", "0300", "0700"],

@@ -19,11 +19,12 @@ def _table(ex=1.0, at_base=BASE, drop=0, **row):
 
 def _whys():
     cfg = core._cfg()
-    bad, edge = [], 50 / cfg['room']
-    for b, t, want, below in ((BASE, _table(), None, 50), (BASE, _table(edge), '여유가 모자람', 50), (BASE, _table(50), '비쌈', 50),
-                              (OTHER, _table(at_base=OTHER, drop=1), '값을 모름', 50), (BASE, _table(listings=3), '매물이 적음', 50),
-                              (BASE, _table(options=2), '옵션마다 값이 다름', 50)):
-        got = core._look(b, [r for r in t.rows if r.base == b], below, (), {BASE, OTHER}, {}, (), cfg).why
+    bad, room_cfg = [], cfg if cfg['room'] > 1 else {**cfg, 'room': 2.0}
+    edge = 50 / room_cfg['room']
+    for b, t, want, below, c in ((BASE, _table(), None, 50, cfg), (BASE, _table(edge), '여유가 모자람', 50, room_cfg), (BASE, _table(50), '비쌈', 50, cfg),
+                                 (OTHER, _table(at_base=OTHER, drop=1), '값을 모름', 50, cfg), (BASE, _table(listings=3), '매물이 적음', 50, cfg),
+                                 (BASE, _table(options=2), '옵션마다 값이 다름', 50, cfg)):
+        got = core._look(b, [r for r in t.rows if r.base == b], below, (), {BASE, OTHER}, {}, (), c).why
         if got != want:
             bad.append(f'숨길지 잘못 정함: {b} → {got}, 바란 것 {want}')
     cheap = core._look(BASE, [dataclasses.replace(_table(options=9).rows[0], name=next(iter(cfg['cheap_options'])))], 50, (), {BASE}, {}, (), cfg)
