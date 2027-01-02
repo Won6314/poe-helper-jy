@@ -13,7 +13,7 @@ from app.base import ToolError, dto
 from app.contracts import CharacterFile, TreeAsk, TreeResult
 from . import search
 from .approx import Layout
-from .graph import Graph, spent
+from .graph import Graph, leap, spent
 from .score import Goal
 
 
@@ -44,6 +44,7 @@ class Run:
             raise ToolError("bad_input", f"{ask.start}이 쓴 포인트(공용 {c}, 세트 {a}/{b})가 받은 것({most}, 세트마다 {self.rule.set_points})보다 많다",
                             "poe setting put tree.passive_points <수>")
         self.T = T = Graph(nodes, self.spec0, ask.level, self.rule, ban=(*self.rule.ban, *ask.ban))
+        T.set_loose(leap(self.build.xml, nodes))
         if ask.anoint:
             T.set_anoint(ask.anoint)
         # 하한과 점수의 0점은 `지금`에서 잰다(사용자 12-27). 남의 빌드처럼 `지금`과 견줄 뜻이 없을 때만 출발 캐릭터에서

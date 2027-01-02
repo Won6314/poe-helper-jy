@@ -1,11 +1,18 @@
 """트리의 모양: 노드 지도 위의 상태 배열(0 안 찍음, 1 공용, 2 세트 1, 3 세트 2)과 그것을 고치는 일. 재지 않는다."""
 from __future__ import annotations
 
+import json
+import os
+import re
+
 import numpy as np
 
 from app import base
 from app.base import ToolError
 from app.contracts import TreeSpec
+
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"), encoding="utf-8") as _f:
+    LEAP = json.load(_f)["leap_radius"]
 
 SET_KO = {0: "공용", 1: "세트 1", 2: "세트 2"}
 ATTR_KO = {"Strength": "힘", "Dexterity": "민첩", "Intelligence": "지능"}
@@ -55,6 +62,16 @@ def adrift(have, start, nodes) -> set[int]:
     return have.keys() - linked(have, have, start, nodes)
 
 
+def leap(xml, nodes) -> set[int]:
+    """허무의 산물이 든 캐릭터가 길 없이 찍을 수 있는 큰 노드: 주얼에 적힌 키스톤의 반경 안. PoB의 셈과 같다(키스톤에서 잰 거리)"""
+    if "From Nothing" not in xml:
+        return set()
+    names = set(re.findall(r"Passives in Radius of (.+?) can be Allocated", xml))
+    keys = [n for n in nodes.values() if n.kind == "keystone" and n.en in names]
+    return {i for i, n in nodes.items() if n.kind == "notable" and plain(n) and not n.locked
+            and any((n.x - k.x) ** 2 + (n.y - k.y) ** 2 <= LEAP ** 2 for k in keys)}
+
+
 class Graph:
     def __init__(self, nodes, spec: TreeSpec, level: int, rule, ban=(), allow=()):
         """nodes: gamedata.nodes(). allow: 잠겼거나 빼기로 한 것이라도 지도에 둘 노드(순서표에서 지금 찍혀 있는 것)"""
@@ -96,7 +113,7 @@ class Graph:
         self.conly = self.sock | np.array([z == "keystone" for z in kind])      # 공용으로만 찍는 것
         self.attr = np.array([z == "attribute" for z in kind])
         self.new_jewel = rule.new_jewel
-        self.loose = frozenset()      # 길이 없어도 되는 칸. 순서표만 채운다(set_loose)
+        self.loose = frozenset()      # 길이 없어도 되는 칸(set_loose)
         self.now, self.lost = self.load(spec)
         self.anoint = spec.anoint
         self.keep = {self.ix[i]: None if s is None else s + 1 for i, s in rule.keep.items()
@@ -276,9 +293,10 @@ class Graph:
     def grow(self, m, ks):
         """ks까지 가까운 것부터 공용으로 잇는다. 길에 있던 세트 노드는 공용이 된다"""
         m, todo = m.copy(), [k for k in ks if m[k] != 1]
-        ok = ~self.pinned | (m == 1)
         while todo:
-            d, before = self.dist([0] + np.flatnonzero(m == 1).tolist(), ok)
+            r = self.reach(m, False)      # 길 없이 찍힌 칸에서는 잇지 못하고, 그 칸을 지나가지도 않는다
+            ok = (~self.pinned | (m == 1)) & ((m == 0) | (r > 0))
+            d, before = self.dist([0] + np.flatnonzero(r == 1).tolist(), ok)
             k = min(todo, key=lambda k: d[k])
             if d[k] == 99:
                 raise ToolError("bad_input", f"{self.name(k)}까지 갈 길이 없다")

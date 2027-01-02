@@ -22,6 +22,7 @@
 # 우리 폴더의 대화들만 읽는 장
 /docs/바탕/고치기.md export-ignore
 /docs/바탕/옛명령.md export-ignore
+/docs/graph export-ignore
 # 개인 설정
 /app/setting/setting-*.json export-ignore
 /app/cli/owners.json export-ignore

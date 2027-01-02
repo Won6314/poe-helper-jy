@@ -1,5 +1,6 @@
 {
   "overlay_size": {"small": 50, "attribute": 50, "notable": 74, "jewel": 66, "keystone": 112},
+  "leap_radius": 840,
   "score": {
     "floor_w": 100.0,
     "pen_attr": 100.0,

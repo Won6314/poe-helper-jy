@@ -60,8 +60,11 @@ def me():
     return role(caller(), t) if t else None
 
 
-def _where(cid):
-    """떠 있으면 uds, 꺼져 있으면 claude:<번호>(보내면 깨어난다)"""
+def _where(cid, host='claude'):
+    """claude 대화는 떠 있으면 uds, 꺼져 있으면 claude:<번호>(보내면 깨어난다). 그 밖의 호스트(antigravity·codex)는 <host>:<번호>"""
+    host = host or conversation(cid).get('host') or 'claude'
+    if host != 'claude':
+        return f'{host}:{cid}'
     pid = conversation(cid).get('pid')
     try:
         with open(f'/proc/{pid}/comm') as f:
@@ -76,10 +79,11 @@ def address(name, t):
     """역할 -> 메시지를 받을 주소. 여럿이 맡으면 켜져 있는 대화부터 모두. 명단에 없으면 None"""
     tf = _tf(t)
     if t['roles'].get(name, {}).get('manager'):
-        ids = [(tf.get('manager') or {}).get('id')]
+        m = tf.get('manager') or {}
+        who = [(m.get('id'), m.get('host'))]
     else:
-        ids = [m.get('id') for m in tf.get('members', []) if plain(m.get('role')) == name and not m.get('removed_at')]
-    return ' 또는 '.join(sorted((_where(i) for i in ids if i), key=lambda a: not a.startswith('uds:'))) or None
+        who = [(m.get('id'), m.get('host')) for m in tf.get('members', []) if plain(m.get('role')) == name and not m.get('removed_at')]
+    return ' 또는 '.join(sorted((_where(i, h) for i, h in who if i), key=lambda a: not a.startswith('uds:'))) or None
 
 
 def tool(argv, t):

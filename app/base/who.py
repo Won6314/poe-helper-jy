@@ -25,7 +25,14 @@ def head() -> str | None:
 
 
 def conversation(cid: str) -> dict:
-    return _read(os.path.join(head(), "state", "conversations", f"claude-{cid}.json")) if head() else {}
+    if not head():
+        return {}
+    folder = os.path.join(head(), "state", "conversations")
+    for name in ("claude", "antigravity", "codex"):
+        d = _read(os.path.join(folder, f"{name}-{cid}.json"))
+        if d:
+            return d
+    return {}
 
 
 def latest() -> dict[int, str]:
@@ -45,7 +52,7 @@ def caller() -> str | None:
         if pid in owner:
             return owner[pid]
         pid = host.parent(pid) or 0
-    return os.environ.get("CLAUDE_CODE_SESSION_ID")
+    return os.environ.get("ANTIGRAVITY_CONVERSATION_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
 
 
 @functools.cache

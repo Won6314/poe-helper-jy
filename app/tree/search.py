@@ -98,14 +98,15 @@ def options(m, x, depth=12, top=10):
     s0 = [tb.part(s, x[s][None])[0] for s in range(len(sets))]
     gain = [tb.part(s, x[s] + G["nD"][s]) - s0[s] for s in range(len(sets))]
     found = []
+    root = T.reach(m, False)[Z] if T.loose else mz      # 길 없이 찍힌 칸에서는 길을 잇지 못한다
     for gr in (1, 2, 3):
         side = (max(a, b), a, b)[gr - 1]
         lim = min(depth, T.total - c - side) if gr == 1 else min(depth, T.setmax - side, T.total - c - side)
         if lim <= 0 or not G["groups"][gr]:
             continue
-        src = (mz == 1) | (mz == gr)
+        src = (root == 1) | (root == gr)
         src[0] = True
-        allow = (~src & ~G["npin"] if gr == 1 and not G["zone"] else mz == 0) & G["nok"]
+        allow = (~src & (mz != 1) & ((mz == 0) | (root > 0)) & ~G["npin"] if gr == 1 and not G["zone"] else mz == 0) & G["nok"]
         if gr > 1:
             allow &= ~G["nconly"]
         gg = sum((gain[s] * (mz != w + 1) if gr == 1 else gain[s] for s, w in enumerate(sets) if gr in (1, w + 1)), np.zeros(n))
@@ -150,6 +151,14 @@ def options(m, x, depth=12, top=10):
                 cnt -= 1
     take(sorted(found, key=lambda q: -q[0]), top)
     take(sorted(found, key=lambda q: -q[1]), 4)
+    c_, a_, b_ = T.size(m)
+    for k in T.loose:      # 길 없이 바로 찍는 큰 노드
+        if m[k] or not T.big[k] or tb.bad[k]:
+            continue
+        for gr, side in ((1, max(a_, b_)), (2, a_), (3, b_)):
+            free = T.total - c_ - side if gr == 1 else min(T.setmax, T.total - c_) - side
+            if free > 0 and G["groups"][gr] and (gr, frozenset([k])) not in seen:
+                paths.append((gr, [k]))
     if not paths:
         return []
     X = [np.stack([x[s] + tb.D[s][[k for k in p if m[k] != w + 1 and gr in (1, w + 1)]].sum(0) for gr, p in paths]) for s, w in enumerate(sets)]
@@ -354,7 +363,8 @@ def toward(B, m, end, groups):
             left = T.total - c - side if g == 1 else min(T.setmax - side, T.total - c - side)
             if left <= 0:
                 continue
-            d, before = T.dist([0] + np.flatnonzero((m == 1) | (m == g)).tolist(), (m == 0) & ~(T.conly & (g > 1)))
+            root = T.reach(m, False)
+            d, before = T.dist([0] + np.flatnonzero((root == 1) | (root == g)).tolist(), (m == 0) & ~(T.conly & (g > 1)))
             for k in [k for k in range(1, T.n) if T.big[k] and not m[k] and d[k] <= REACH]:
                 p, j = [], k
                 while before[j] is not None:

@@ -16,7 +16,7 @@ def args(p):
 
 def pages():
     """{장 이름: 저장소에서의 자리}. 갈래 없이 docs 바로 아래에 있는 것이 앞에 온다"""
-    return {os.path.basename(p)[:-3]: os.path.relpath(p, place.ROOT) for g in ('*.md', '*/*.md') for p in sorted(glob.glob(os.path.join(place.ROOT, 'docs', g)))}
+    return {os.path.basename(p)[:-3]: os.path.relpath(p, place.ROOT) for g in ('*.md', '*/*.md') for p in sorted(glob.glob(os.path.join(place.ROOT, 'docs', g))) if os.path.basename(os.path.dirname(p)) != 'graph'}
 
 
 def spoken(text):
